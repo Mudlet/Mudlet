@@ -1572,6 +1572,8 @@ private slots:
     vu->addSavedVar(var);
     // and as it does when the user hides a variable:
     vu->addHidden(qsl("resetHiddenTestVar"));
+    // and when the user unticks a member of a table the save writes:
+    vu->leftOutVars.insert(qsl("resetSavedTestTable.leftOutMember"));
     QVERIFY(vu->savedVars.contains(qsl("resetSavedTestVar")));
     QVERIFY(vu->hiddenByUser.contains(qsl("resetHiddenTestVar")));
 
@@ -1582,6 +1584,9 @@ private slots:
              "user's saved-variable marking should survive resetProfile()");
     QVERIFY2(newVu->hiddenByUser.contains(qsl("resetHiddenTestVar")),
              "user's hidden-variable preference should survive resetProfile()");
+    QVERIFY2(newVu->leftOutVars.contains(qsl("resetSavedTestTable.leftOutMember")),
+             "user's left-out member should survive resetProfile()");
+    newVu->leftOutVars.remove(qsl("resetSavedTestTable.leftOutMember"));
   }
 
   // End-to-end version of the above: the saved variable must still be

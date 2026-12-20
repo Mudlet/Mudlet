@@ -1319,6 +1319,7 @@ void TNullConsoleFrontend::dropWindows()
 void TNullConsoleFrontend::makeMainCommandLine(const bool savesHistory)
 {
     mpHost->windowRegistry().setMainCommandLineSavesHistory(savesHistory);
+    mpHost->windowRegistry().setMainCommandLinePlaceholder(Host::defaultCommandLinePlaceholder());
     resumeMainCommandLine();
 }
 
@@ -3509,6 +3510,24 @@ std::pair<bool, QString> TNullConsoleFrontend::setCmdLineStyleSheet(const QStrin
     mpHost->windowRegistry().setCommandLineStyleSheet(name, styleSheet);
     restylePlainWindow(name, it->second, true);
     return {true, QString()};
+}
+
+bool TNullConsoleFrontend::setCommandLinePlaceholder(const QString& name, const QString& text)
+{
+    if (mainCommandLine(name)) {
+        mpHost->windowRegistry().setMainCommandLinePlaceholder(text);
+        return true;
+    }
+    if (!mCommandLines.contains(name)) {
+        return false;
+    }
+    mpHost->windowRegistry().setCommandLinePlaceholder(name, text);
+    return true;
+}
+
+bool TNullConsoleFrontend::resetCommandLinePlaceholder(const QString& name)
+{
+    return setCommandLinePlaceholder(name, mainCommandLine(name) ? Host::defaultCommandLinePlaceholder() : QString());
 }
 
 // TConsole::setCmdVisible() makes a console's own command line the first time it is shown, and

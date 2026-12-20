@@ -2,7 +2,7 @@
  *   Copyright (C) 2002-2005 by Tomas Mecir - kmuddy@kmuddy.com            *
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2013-2014, 2017-2019, 2021-2022, 2025-2026              *
- *                              by Stephen Lyons - slysven@virginmedia.com *
+ *                                       by Stephen Lyons - slysven1@pm.me *
  *   Copyright (C) 2014-2017 by Ahmed Charles - acharles@outlook.com       *
  *   Copyright (C) 2015 by Florian Scheel - keneanung@googlemail.com       *
  *   Copyright (C) 2016 by Ian Adkins - ieadkins@gmail.com                 *
@@ -41,9 +41,11 @@
 #include "TMap.h"
 #include "TMedia.h"
 #include "TRoomDB.h"
+#include "TcpRoundTripTime.h"
 #include "GMCPAuthenticator.h"
 #include "TTextCodec.h"
 #include "TEncodingHelper.h"
+#include "TStringUtils.h"
 #include "utils.h"
 #include "discord.h"
 #include "TAppFrontend.h"
@@ -153,6 +155,52 @@ static int textRunEnd(const char* buffer, const int from, const int to)
         ++i;
     }
     return i;
+}
+
+// The bytes that, straight after an ESC, open an OSC, DCS, SOS, PM or APC string sequence in TBuffer::translateToPlainText()
+static bool stringSequenceIntroducer(const char ch)
+{
+    return ch == ']' || ch == 'P' || ch == 'X' || ch == '^' || ch == '_';
+}
+
+// A sequence ends at whichever comes first of a BEL, the String Terminator (ESC \) and the end of its line
+// (endsStringSequence()), as in TBuffer::translateToPlainText(). A sequence longer than TBuffer buffers is still
+// consumed up to one of those, so there is no length limit here.
+void cTelnet::StringSequenceTracker::feed(const char* bytes, const size_t length)
+{
+    const char* const end = bytes + length;
+    const char* next = bytes;
+    while (next < end) {
+        if (mOpen) {
+            // Every byte inside a sequence can be one of its endings or the ESC of its String Terminator, so each
+            // is looked at. An ESC inside one opens nothing: it either starts the String Terminator or is payload.
+            const char ch = *next++;
+            if (ch == TN_BELL || endsStringSequence(ch) || (mEscapePending && ch == '\\')) {
+                mOpen = false;
+                mEscapePending = false;
+            } else {
+                mEscapePending = ch == CHAR_ESC;
+            }
+            continue;
+        }
+        if (mEscapePending) {
+            mEscapePending = false;
+            if (stringSequenceIntroducer(*next)) {
+                mOpen = true;
+                ++next;
+                continue;
+            }
+            // Any other byte leaves the ESC as a CSI, a character set designation, a short escape or a stray
+            // one, none of which can open a sequence with a later byte; another ESC is looked at afresh below.
+        }
+        // Outside a sequence only the byte after each ESC counts, and the ESCs are found a run at a time
+        const auto* escape = static_cast<const char*>(std::memchr(next, CHAR_ESC, static_cast<size_t>(end - next)));
+        if (!escape) {
+            return;
+        }
+        mEscapePending = true;
+        next = escape + 1;
+    }
 }
 
 // Upper bound on a single telnet subnegotiation (IAC SB ... IAC SE). Real ones
@@ -272,6 +320,7 @@ void cTelnet::reset()
     // After ECHO is released, or a disconnect during the auto-login opens a box
     setAutoLoginPending(false);
     mGA_Driver = false;
+    mNetworkLatencyFromKernel = false;
     forgetPromptEnd();
     // An outstanding measurement belongs to the connection being reset, so the
     // next connection's first packet must not be taken for its reply
@@ -313,6 +362,8 @@ void cTelnet::reset()
     if (auto* pModel = mpHost->mainConsoleModelOrNull()) {
         pModel->buffer.resetSequenceParserState();
     }
+    // In step with TBuffer, so the new game's first BEL is not taken for the end of the old game's sequence
+    mStringSequence.reset();
 
     // A fresh connection: the player has not interacted yet, so an unsolicited Char.Login.URL must
     // not auto-open the browser until they do (see Host::userSentInputThisConnection()).
@@ -1470,6 +1521,13 @@ void cTelnet::slot_socketConnected()
     mpSocket->setReadBufferSize(1024 * 1024);
     reset();
     setKeepAlive(mpSocket->socketDescriptor());
+    // A proxied connection's descriptor is not the game's, whether the proxy is the profile's or one set in the
+    // system's settings
+    mNetworkLatencyFromKernel =
+            mKernelNetworkLatencyAllowed && !mConnectViaProxy && tcpSocketConnectedTo(mpSocket->socketDescriptor(), mpSocket->peerAddress(), mpSocket->peerPort()) && readKernelNetworkLatency();
+    if (mNetworkLatencyFromKernel) {
+        emit signal_networkLatencyKnown();
+    }
 
 #if !defined(QT_NO_SSL)
     if (mCurrent_sslTsl) {
@@ -2476,7 +2534,7 @@ bool cTelnet::socketOutRaw(std::string& data)
 
     // A write made while a measurement is already running does not start
     // another: the reading belongs to the first write still waiting on a reply
-    if (mGA_Driver && !mWaitingForResponse) {
+    if (mGA_Driver && !mNetworkLatencyFromKernel && !mWaitingForResponse) {
         beginNetworkLatencyMeasurement();
     }
 
@@ -2534,6 +2592,18 @@ void cTelnet::abandonNetworkLatencyMeasurement()
     if (mpNetworkLatencyBeatTimer) {
         mpNetworkLatencyBeatTimer->stop();
     }
+}
+
+// The kernel's figure changes only when data Mudlet sent is acknowledged, and
+// every segment from the game holds the acknowledgement of all received by
+// then, so a read is when a new figure can be there.
+bool cTelnet::readKernelNetworkLatency()
+{
+    const auto roundTrip = tcpRoundTripTime(mpSocket->socketDescriptor());
+    if (roundTrip) {
+        networkLatencyTime = std::chrono::duration<double>(*roundTrip).count();
+    }
+    return roundTrip.has_value();
 }
 
 void cTelnet::checkNAWS()
@@ -5286,6 +5356,22 @@ bool cTelnet::parseGUIBaseUiDeclinedFromJSON(const QJsonObject& json)
     return baseUiJSON.isString() && !baseUiJSON.toString().trimmed().compare(qsl("false"), Qt::CaseInsensitive);
 }
 
+// A game whose package keeps itself up to date from Lua offers it with
+// Client.GUI {"upgrade": false}, to have it installed when it is missing and left
+// alone otherwise: the package's own update resets the recorded version, so the
+// next offer would replace the updated copy. The string "false" is taken too, as
+// for "baseui" above.
+bool cTelnet::parseGUIUpgradeDeclinedFromJSON(const QJsonObject& json)
+{
+    const auto upgradeJSON = json.value(qsl("upgrade"));
+
+    if (upgradeJSON.isBool()) {
+        return !upgradeJSON.toBool();
+    }
+
+    return upgradeJSON.isString() && !upgradeJSON.toString().trimmed().compare(qsl("false"), Qt::CaseInsensitive);
+}
+
 // Helper function to download and install the GUI package
 void cTelnet::downloadAndInstallGUIPackage(const QString& packageName, const QString& fileName, const QString& url)
 {
@@ -5350,7 +5436,7 @@ void cTelnet::handleGUIPackageInstallationAndUpgrade(QJsonDocument document)
         // Package is not installed, initiate the download
         mServerPackageVersion = version;
         downloadAndInstallGUIPackage(packageName, fileName, url);
-    } else if (mpHost->mServerGUI_Package_version != version) {
+    } else if (mpHost->mServerGUI_Package_version != version && !parseGUIUpgradeDeclinedFromJSON(json)) {
         // Check if the version is different and handle the upgrade
         postMessage(tr("[ INFO ]  - Upgrading the GUI to new version '%1' from version '%2'\n"
                        "(url='%3').")
@@ -5469,7 +5555,8 @@ void cTelnet::setGMCPVariables(QByteArrayView msg)
         handleGUIPackageInstallationAndUpgrade(document);
 
         if (rawTelnet) {
-            return; // Do not add to the GMCP table
+            // The raw form is not JSON, so gmcp.Client.GUI gets the version and url as JSON would carry them
+            data = document.toJson(QJsonDocument::Compact);
         }
     } else if (packageMessage.startsWith(QLatin1String("Client.Map"), Qt::CaseInsensitive)) {
         mpHost->setMmpMapLocation(fromUtf8KeepingBom(data));
@@ -6685,6 +6772,9 @@ void cTelnet::endReplay(const QString& message)
     if (!message.isEmpty()) {
         postMessage(message);
     }
+    if (mpHost && !mpHost->isClosingDown()) {
+        emit signal_replayEnded();
+    }
     if (auto* replay = MudletReplay::self()) {
         replay->over();
     }
@@ -6710,6 +6800,7 @@ void cTelnet::slot_processReplayChunk()
                 //2. seq. of two IACs
                 iac = false;
                 cleandata += ch;
+                mStringSequence.feed(ch);
                 forgetPromptEnd();
                 command = "";
             } else if (iac && (!insb) && ((ch == TN_WILL) || (ch == TN_WONT) || (ch == TN_DO) || (ch == TN_DONT))) {
@@ -6762,12 +6853,14 @@ void cTelnet::slot_processReplayChunk()
             // bell, so the run branch would measure an empty run and put the loop
             // back on the same byte for ever.
             cleandata += ch;
+            mStringSequence.feed(ch);
             forgetPromptEnd();
         } else if (ch != '\r' && ch != '\0') {
             // Nearly all of a chunk is text that goes straight through, so it
             // goes across a run at a time rather than a byte at a time:
             const int runEnd = textRunEnd(loadBuffer, i, datalen);
             cleandata.append(loadBuffer + i, runEnd - i);
+            mStringSequence.feed(loadBuffer + i, static_cast<size_t>(runEnd - i));
             i = runEnd - 1;
             forgetPromptEnd();
         }
@@ -6778,11 +6871,13 @@ void cTelnet::slot_processReplayChunk()
                 mGA_Driver = true;
                 // '\xff' marks the line as a prompt for isPrompt() and prompt triggers, as on the socket path
                 cleandata.push_back('\xff');
+                mStringSequence.feed('\xff');
                 gotPrompt(cleandata);
                 cleandata = "";
                 emit signal_promptReceived();
             } else {
                 cleandata.push_back('\n');
+                mStringSequence.feed('\n');
                 ++forcedOffPrompts;
             }
         }
@@ -6817,7 +6912,9 @@ void cTelnet::slot_socketReadyToBeRead()
         return;
     }
 
-    if (mWaitingForResponse) {
+    if (mNetworkLatencyFromKernel && mpSocket) {
+        readKernelNetworkLatency();
+    } else if (mWaitingForResponse) {
         finishNetworkLatencyMeasurement();
     }
 
@@ -7077,6 +7174,7 @@ void cTelnet::processSocketData(char* in_buffer, int amount, const bool loopback
                 //2. seq. of two IACs
                 iac = false;
                 cleandata += ch;
+                mStringSequence.feed(ch);
                 forgetPromptEnd();
                 command = "";
             } else if (iac && (!insb) && ((ch == TN_WILL) || (ch == TN_WONT) || (ch == TN_DO) || (ch == TN_DONT))) {
@@ -7293,8 +7391,12 @@ Some data loss is likely - please mention this problem to the game admins.)",
             }
         } else if (ch == TN_BELL) {
             // detected here rather than in TTextEdit so it fires once per
-            // received bell, not on every screen refresh
-            emit signal_bell();
+            // received bell, not on every screen refresh; the one that ends a
+            // string sequence is that sequence's terminator, not a bell
+            if (!mStringSequence.open()) {
+                emit signal_bell();
+            }
+            mStringSequence.feed(ch);
             cleandata += ch;
             forgetPromptEnd();
         } else if (ch != '\r' && ch != '\0') {
@@ -7302,6 +7404,7 @@ Some data loss is likely - please mention this problem to the game admins.)",
             // goes across a run at a time rather than a byte at a time:
             const int runEnd = textRunEnd(buffer, i, datalen);
             cleandata.append(buffer + i, runEnd - i);
+            mStringSequence.feed(buffer + i, static_cast<size_t>(runEnd - i));
             i = runEnd - 1;
             forgetPromptEnd();
         }
@@ -7311,6 +7414,7 @@ Some data loss is likely - please mention this problem to the game admins.)",
                 mGA_Driver = true;
 
                 cleandata.push_back('\xff');
+                mStringSequence.feed('\xff');
                 recvdGA = false;
                 gameSpoke = true;
                 gotPrompt(cleandata);
@@ -7320,6 +7424,7 @@ Some data loss is likely - please mention this problem to the game admins.)",
             } else {
                 // Not posted here: a script's trigger for this text has to see this read's GMCP, as it runs after that
                 cleandata.push_back('\n');
+                mStringSequence.feed('\n');
                 recvdGA = false;
                 ++forcedOffPrompts;
             }

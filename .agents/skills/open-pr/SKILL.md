@@ -17,8 +17,9 @@ publishes the current branch to their fork if needed, then opens a PR against up
 `development`.
 
 Agents opening a pull request at the end of their own task use this too; steps 5 and 6 say what to
-do when there is nobody to ask. Either way the branch must be finished first - reviewed, formatted,
-committed - because every push after the PR opens re-runs the automated reviewers.
+do when there is nobody to ask. Either way the branch must be finished first - reviewed with the
+`review-own-change` skill, formatted, committed - because every push after the PR opens re-runs the
+automated reviewers.
 
 ## Procedure
 

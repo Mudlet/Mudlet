@@ -3660,10 +3660,11 @@ end)
 
 describe("getNetworkLatency", function()
   it("reports zero on a profile whose game socket has never been timed", function()
-    -- The latency is measured between a command going out and the game's reply
-    -- being read, and nothing in the suite connects the game socket - so the
-    -- untouched value is what this reads, which is also what pins it to the
-    -- right member. A meaningful reading needs a game server.
+    -- The latency comes from a connected game socket - the operating system's
+    -- round trip for it, or a command timed to the game's reply - and nothing
+    -- ahead of this in the suite connects one, so the untouched value is what
+    -- this reads, which is also what pins it to the right member. A meaningful
+    -- reading needs a game server.
     local latency = getNetworkLatency()
     assert.is_number(latency)
     assert.equals(0, latency)

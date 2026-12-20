@@ -1,6 +1,6 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
- *   Copyright (C) 2013-2026 by Stephen Lyons - slysven@virginmedia.com    *
+ *   Copyright (C) 2013-2026 by Stephen Lyons - slysven1@pm.me             *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2016 by Chris Leacy - cleacy1972@gmail.com              *
  *   Copyright (C) 2016-2018 by Ian Adkins - ieadkins@gmail.com            *
@@ -45,6 +45,7 @@
 #include "TDebugFilterBar.h"
 #include "MudletInstanceCoordinator.h"
 #include "MudletProxyStyle.h"
+#include "MudletWebExport.h"
 #include "TDetachedWindow.h"
 #include "TDockWidget.h"
 #include "TEvent.h"
@@ -118,6 +119,7 @@
 #include <QSettings>
 #include <QShortcut>
 #include <QSplitter>
+#include <QStandardPaths>
 #include <QStyleFactory>
 #include <QStyleHints>
 #include <QTableWidget>
@@ -140,8 +142,10 @@
 #include <QStyle>
 
 #if defined(Q_OS_WINDOWS)
-// GetShortPathNameW() for getShortPathName()
+// For toggleFullScreen()
+#include <QAbstractNativeEventFilter>
 #include <Windows.h>
+#include <dwmapi.h>
 #endif
 
 #if defined(Q_OS_MACOS)
@@ -1562,6 +1566,8 @@ void mudlet::init()
     mpSplitter_profileContainer = new QSplitter(Qt::Horizontal, mpWidget_profileContainer);
     mpSplitter_profileContainer->setContentsMargins(0, 0, 0, 0);
     mpSplitter_profileContainer->setChildrenCollapsible(false);
+    // For the consoles it takes in, which multi-view's tabs follow: see updateProfileTabColumns()
+    mpSplitter_profileContainer->installEventFilter(this);
 
     mpHBoxLayout_profileContainer->addWidget(mpSplitter_profileContainer);
 
@@ -1834,6 +1840,7 @@ void mudlet::init()
     mMenuGlyphs = {{dactionConnect, qsl(":/icons/toolbar-connect.svg"), QString(), uiDesign::scmIdentity_connect},
                    {dactionDisconnect, qsl(":/icons/toolbar-disconnect.svg"), QString()},
                    {dactionReconnect, qsl(":/icons/toolbar-reconnect.svg"), QString(), uiDesign::scmIdentity_reconnect},
+                   {dactionExportToMudletWeb, qsl(":/icons/editor-export.svg"), QString(), uiDesign::scmIdentity_transfer},
                    {dactionCloseProfile, qsl(":/icons/toolbar-close-profile.svg"), QString(), uiDesign::scmIdentity_connect},
                    {dactionCloseApplication, qsl(":/icons/toolbar-quit.svg"), QString(), uiDesign::scmIdentity_delete},
                    {dactionScriptEditor, qsl(":/icons/settings-editor.svg"), QString()},
@@ -1853,6 +1860,7 @@ void mudlet::init()
                    {dactionMuteMedia, qsl(":/icons/toolbar-sound-on.svg"), qsl(":/icons/toolbar-sound-off.svg"), uiDesign::scmIdentity_sound},
                    {dactionMuteAPI, qsl(":/icons/toolbar-sound-on.svg"), qsl(":/icons/toolbar-sound-off.svg"), uiDesign::scmIdentity_sound},
                    {dactionMuteGame, qsl(":/icons/toolbar-sound-on.svg"), qsl(":/icons/toolbar-sound-off.svg"), uiDesign::scmIdentity_sound},
+                   {dactionSilenceSpeech, qsl(":/icons/menu-speech.svg"), qsl(":/icons/menu-speech-off.svg"), uiDesign::scmIdentity_sound},
                    {dactionToggleFullScreen, qsl(":/icons/toolbar-fullscreen.svg"), qsl(":/icons/toolbar-fullscreen-exit.svg")},
                    {dactionMultiView, qsl(":/icons/toolbar-multiview.svg"), QString()},
                    {dactionReattachDetachedWindows, qsl(":/icons/menu-reattach-windows.svg"), QString()},
@@ -1969,6 +1977,7 @@ void mudlet::init()
 #endif
     connect(dactionPackageManager, &QAction::triggered, this, &mudlet::slot_packageManager);
     connect(dactionPackageExporter, &QAction::triggered, this, &mudlet::slot_packageExporter);
+    connect(dactionExportToMudletWeb, &QAction::triggered, this, &mudlet::slot_exportToMudletWeb);
     connect(dactionModuleManager, &QAction::triggered, this, &mudlet::slot_moduleManager);
     connect(dactionMultiView, &QAction::triggered, this, &mudlet::slot_multiView);
     connect(dactionMuteMedia, &QAction::triggered, &mHostManager.media(), &MudletMedia::toggleAllMuted);
@@ -1985,6 +1994,7 @@ void mudlet::init()
     connect(dactionToggleReplay, &QAction::triggered, this, &mudlet::slot_toggleReplay);
     connect(dactionToggleLogging, &QAction::triggered, this, &mudlet::slot_toggleLogging);
     connect(dactionToggleEmergencyStop, &QAction::triggered, this, &mudlet::slot_toggleEmergencyStop);
+    connect(dactionSilenceSpeech, &QAction::triggered, this, &mudlet::slot_toggleSpeechSilenced);
 
     // we historically use Alt on Windows and Linux, but that is uncomfortable on macOS
 #if defined(Q_OS_MACOS)
@@ -2064,6 +2074,9 @@ void mudlet::init()
     mpShortcutsManager->registerShortcut(qsl("Toggle Replay"), tr("Toggle Replay"), &mKeySequenceToggleReplay);
     mpShortcutsManager->registerShortcut(qsl("Toggle Logging"), tr("Toggle Logging"), &mKeySequenceToggleLogging);
     mpShortcutsManager->registerShortcut(qsl("Toggle Emergency Stop"), tr("Toggle Emergency Stop"), &mKeySequenceToggleEmergencyStop);
+    // No default: every free combination types a character on some keyboard layout
+    //: Name of the shortcut in Preferences that turns all speech (text-to-speech, announcements, reading of incoming text) off and on again
+    mpShortcutsManager->registerShortcut(qsl("Silence speech"), tr("Silence speech"), &mKeySequenceSilenceSpeech);
     mpShortcutsManager->registerShortcut(qsl("Next profile"), tr("Next profile"), &mKeySequenceNextProfile);
     mpShortcutsManager->registerShortcut(qsl("Previous profile"), tr("Previous profile"), &mKeySequencePreviousProfile);
     for (int i = 0; i < 9; ++i) {
@@ -2974,6 +2987,100 @@ void mudlet::showPackageManager(Host* pH, QWidget* pOpener)
     // that may restore its position after being shown
     QWidget* console = pH->mainConsoleView();
     widgetutils::forceRepositionDialogOnParentScreen(packageManager, console ? console : this);
+}
+
+void mudlet::slot_exportToMudletWeb()
+{
+    if (Host* pHost = getActiveHost()) {
+        exportToMudletWeb(pHost, this);
+    }
+}
+
+void mudlet::exportToMudletWeb(Host* pHost, QWidget* dialogParent)
+{
+    auto alreadyRunning = [this, dialogParent]() {
+        if (!mpMudletWebExport) {
+            return false;
+        }
+        //: Title of the message shown when "Export profile" is chosen while an earlier export is still being written.
+        const QString title = tr("Export profile");
+        //: Shown when "Export profile" is chosen while an earlier export is still being written.
+        QMessageBox::information(dialogParent, title, tr("A profile export is already being written. Please wait for it to finish."));
+        return true;
+    };
+    if (alreadyRunning()) {
+        return;
+    }
+    const QPointer<Host> host = pHost;
+    const QString profileName = pHost->getName();
+    QString downloads = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+    if (downloads.isEmpty()) {
+        downloads = QDir::homePath();
+    }
+    //: Title of the file dialog that picks where to save an exported profile.
+    const QString title = tr("Export profile");
+    //: File type filter in the dialog that picks where to save an exported profile.
+    const QString filter = tr("Zip archives (*.zip)");
+    QFileDialog dialog(dialogParent, title, QDir(downloads).filePath(MudletWebExport::suggestedFileName(profileName)), filter);
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    // Added by the dialog rather than afterwards, so its "replace it?" check
+    // asks about the file that will really be written
+    dialog.setDefaultSuffix(qsl("zip"));
+    if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty()) {
+        return;
+    }
+    // The dialog runs an event loop: the profile may have closed, or another export begun
+    if (!host) {
+        //: Shown when the profile being exported was closed while its file dialog was open. %1 is the profile's name.
+        QMessageBox::warning(dialogParent, title, tr("Profile %1 was closed, so it was not exported.").arg(profileName));
+        return;
+    }
+    if (alreadyRunning()) {
+        return;
+    }
+    const QString fileName = dialog.selectedFiles().constFirst();
+
+    auto exporter = new MudletWebExport(host, fileName, this);
+    mpMudletWebExport = exporter;
+    QPointer<QWidget> parent = dialogParent;
+    connect(exporter, &MudletWebExport::finished, this, [this, exporter, fileName, profileName, parent](bool ok, const QString& error, const QStringList& warnings) {
+        exporter->deleteLater();
+        // Cleared now: deleteLater() waits for an event loop the dialogs below hold up
+        mpMudletWebExport.clear();
+        QApplication::restoreOverrideCursor();
+        if (!ok) {
+            //: Title of the message shown when exporting a profile fails.
+            QMessageBox::warning(parent ? parent.data() : this, tr("Profile export failed"), error);
+            return;
+        }
+
+        QMessageBox box(parent ? parent.data() : this);
+        box.setIcon(warnings.isEmpty() ? QMessageBox::Information : QMessageBox::Warning);
+        //: Title of the message shown once a profile has been exported.
+        box.setWindowTitle(tr("Profile exported"));
+        //: Shown once a profile has been exported. %1 is the profile's name, %2 the file it was saved to. "Import" is the button in desktop Mudlet's Connect window, "Import .zip…" the one on Mudlet Web's start screen (the browser version of Mudlet), and "Import a profile" the one on Mudlet for Android's profile list.
+        box.setText(tr("<p>Profile <b>%1</b> is saved to:</p><p>%2</p><p>To open it in Mudlet on another computer, choose <b>Import</b> in the Connect window; in Mudlet Web, <b>Import .zip…</b> "
+                       "under the profile list; in Mudlet for Android, <b>Import a profile</b>. Then pick this file.</p>")
+                            .arg(profileName.toHtmlEscaped(), QDir::toNativeSeparators(fileName).toHtmlEscaped()));
+        if (!warnings.isEmpty()) {
+            box.setInformativeText(warnings.join(QLatin1Char('\n')));
+        }
+        //: Button shown once a profile has been exported: opens Mudlet Web, the browser version of Mudlet, in the web browser.
+        auto openButton = box.addButton(tr("Open Mudlet Web"), QMessageBox::AcceptRole);
+        //: Button shown once a profile has been exported: opens the folder the file was saved in.
+        auto showButton = box.addButton(tr("Open folder"), QMessageBox::ActionRole);
+        box.addButton(QMessageBox::Close);
+        box.setDefaultButton(openButton);
+        box.exec();
+        if (box.clickedButton() == openButton) {
+            openWebPage(MudletWebExport::scmMudletWebUrl);
+        } else if (box.clickedButton() == showButton) {
+            QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(fileName).absolutePath()));
+        }
+    });
+    // Saving and compressing a large profile takes a while with nothing else to show for it
+    QApplication::setOverrideCursor(Qt::BusyCursor);
+    exporter->start();
 }
 
 void mudlet::slot_packageExporter()
@@ -4038,6 +4145,7 @@ void mudlet::disableToolbarButtons()
     dactionPackageManager->setEnabled(false);
     dactionModuleManager->setEnabled(false);
     dactionPackageExporter->setEnabled(false);
+    dactionExportToMudletWeb->setEnabled(false);
 
     dactionToggleTimeStamp->setEnabled(false);
     dactionToggleReplay->setEnabled(false);
@@ -4118,6 +4226,7 @@ void mudlet::updateMainWindowToolbarState()
     dactionPackageManager->setEnabled(hasActiveProfileInMainWindow);
     dactionModuleManager->setEnabled(hasActiveProfileInMainWindow);
     dactionPackageExporter->setEnabled(hasActiveProfileInMainWindow);
+    dactionExportToMudletWeb->setEnabled(hasActiveProfileInMainWindow);
 
     dactionToggleTimeStamp->setEnabled(hasActiveProfileInMainWindow);
     dactionToggleReplay->setEnabled(hasActiveProfileInMainWindow);
@@ -4269,6 +4378,7 @@ void mudlet::enableToolbarButtons()
     dactionPackageManager->setEnabled(true);
     dactionModuleManager->setEnabled(true);
     dactionPackageExporter->setEnabled(true);
+    dactionExportToMudletWeb->setEnabled(true);
 
     dactionToggleTimeStamp->setEnabled(true);
     dactionToggleReplay->setEnabled(true);
@@ -6371,6 +6481,11 @@ void mudlet::assignKeySequences()
         mpShortcutToggleEmergencyStop = new QShortcut(mKeySequenceToggleEmergencyStop, this);
         connect(mpShortcutToggleEmergencyStop.data(), &QShortcut::activated, this, &mudlet::slot_toggleEmergencyStop);
         dactionToggleEmergencyStop->setShortcut(QKeySequence());
+
+        delete mpShortcutSilenceSpeech.data();
+        mpShortcutSilenceSpeech = new QShortcut(mKeySequenceSilenceSpeech, this);
+        connect(mpShortcutSilenceSpeech.data(), &QShortcut::activated, this, &mudlet::slot_toggleSpeechSilenced);
+        dactionSilenceSpeech->setShortcut(QKeySequence());
     } else {
         // The menu is shown so tie the QKeySequences to the menu items and it
         // is those that will call the slots:
@@ -6427,6 +6542,9 @@ void mudlet::assignKeySequences()
 
         delete mpShortcutToggleEmergencyStop.data();
         dactionToggleEmergencyStop->setShortcut(mKeySequenceToggleEmergencyStop);
+
+        delete mpShortcutSilenceSpeech.data();
+        dactionSilenceSpeech->setShortcut(mKeySequenceSilenceSpeech);
     }
 }
 
@@ -6536,6 +6654,13 @@ void mudlet::slot_mapper()
         return;
     }
 
+    // An embedded mapper its script has hidden cannot be toggled into view, so the map dock stands in for it
+    const auto pConsole = pHost->mainConsoleView();
+    if (pConsole && pConsole->mpMapper && !pConsole->mapButtonTogglesEmbeddedMapper()) {
+        slot_showMapperDialog();
+        return;
+    }
+
     pHost->showHideOrCreateMapper(true);
 }
 
@@ -6626,9 +6751,11 @@ void mudlet::slot_showMapperDialog()
     // A script-embedded mapper (Lua createMapper()/Geyser.Mapper) lives inside
     // the profile's own UI and is the only widget that map updates reach via
     // TMap::mpMapper; creating a competing dock here would steal that pointer
-    // and leave the embedded mapper stale. Toggle the embedded one instead,
-    // matching what the "Show Map" menu entry does.
-    if (pHost->mainConsoleView() && pHost->mainConsoleView()->mpMapper) {
+    // and leave the embedded mapper stale. Toggle the embedded one instead -
+    // unless its script has hidden it at no size, when showing it shows nothing.
+    // The dock below then draws the map until the script shows its mapper again,
+    // and TMainConsole::createMapper() closes the dock.
+    if (pHost->mainConsoleView() && pHost->mainConsoleView()->mapButtonTogglesEmbeddedMapper()) {
         pHost->showHideOrCreateMapper(true);
         return;
     }
@@ -6799,6 +6926,22 @@ void mudlet::slot_toggleEmergencyStop()
         return;
     }
     pHost->mainConsoleView()->emergencyStop->click();
+}
+
+void mudlet::slot_toggleSpeechSilenced()
+{
+    const bool silenced = !TLuaInterpreter::speechSilenced();
+    TLuaInterpreter::setSpeechSilenced(silenced);
+    dactionSilenceSpeech->setChecked(silenced);
+    // Assertive, so the confirmation is not queued behind what the screen reader is still reading out
+    if (silenced) {
+        //: Spoken by the screen reader when the player turns "Silence speech" on
+        announce(tr("Speech silenced"), qsl("importantall"), true);
+    } else {
+        //: Spoken by the screen reader when the player turns "Silence speech" off again
+        announce(tr("Speech resumed"), qsl("importantall"), true);
+    }
+    emit signal_speechSilencedChanged(silenced);
 }
 
 void mudlet::slot_notes()
@@ -7437,6 +7580,27 @@ void mudlet::slot_multiView(const bool state)
             mpTabBar->clearActivity(i);
         }
     }
+    updateProfileTabColumns();
+}
+
+// In multi-view each tab stands over its profile's console, as wide as the splitter has made it; otherwise, or with
+// fewer than two consoles on show, the tabs share the bar
+void mudlet::updateProfileTabColumns()
+{
+    if (!mpTabBar || !mpSplitter_profileContainer) {
+        return;
+    }
+    QList<std::pair<QString, QRect>> columns;
+    if (mMultiView) {
+        for (int i = 0, total = mpSplitter_profileContainer->count(); i < total; ++i) {
+            const QWidget* pConsole = mpSplitter_profileContainer->widget(i);
+            const QString profileName = pConsole ? pConsole->property("HostName").toString() : QString();
+            if (pConsole && !pConsole->isHidden() && mpTabBar->tabIndex(profileName) >= 0) {
+                columns.append({profileName, pConsole->geometry()});
+            }
+        }
+    }
+    mpTabBar->setColumnWidths(TTabBar::columnWidthsFor(columns, mpSplitter_profileContainer->rect(), mpSplitter_profileContainer->layoutDirection()));
 }
 
 void mudlet::slot_muteSet(const bool apiNotGame, const bool muted)
@@ -7502,6 +7666,13 @@ void mudlet::slot_compactInputLine(const bool state)
     // The setter runs the event handlers, which may close this profile, so the
     // host is held and re-checked rather than read off the member each time:
     QPointer<Host> pHost = mpCurrentActiveHost;
+    // A main command line a script placed elsewhere comes back to the footer first, leaving the setting as it was
+    if (pHost && pHost->consoleFrontend()->resetMainCommandLineGeometry()) {
+        if (pHost) {
+            dactionInputLine->setChecked(pHost->getCompactInputLine());
+        }
+        return;
+    }
     if (pHost) {
         pHost->setCompactInputLine(state);
         // Make sure players don't get confused when accidentally hiding buttons.
@@ -7582,24 +7753,120 @@ void mudlet::slot_toggleFullScreenView()
     // Althoug this slot can be called from the button on the main toolbar or
     // the main menu bar there are other things that can change the full-screen
     // state outside of Mudlet!
-
-    // In the following calls to setWindowState we must NOT include
-    // Qt::WindowActive in the flags to be applied:
-    auto state = windowState();
-    if (state & Qt::WindowFullScreen) {
-        // Need to remove the Qt::WindowFullScreen AND Qt::WindowActive from the
-        // state and then apply the result
-        setWindowState(state & ~(Qt::WindowFullScreen | Qt::WindowActive));
-    } else {
-        // Need to apply the Qt::WindowFullScreen state after removing
-        // Qt::WindowActive from the flags we might read:
-        setWindowState((state & ~(Qt::WindowActive)) | Qt::WindowFullScreen);
-    }
+    toggleFullScreen(this);
     // Update the controls to reflect the actual state - note that
     // QAction::setChecked(bool) won't cause excution loops as it doesn't
     // cause the QAction::triggered signal to be raised:
     dactionToggleFullScreen->setChecked(windowState() & Qt::WindowFullScreen);
     mpActionFullScreenView->setChecked(windowState() & Qt::WindowFullScreen);
+}
+
+#if defined(Q_OS_WINDOWS)
+namespace {
+// Leaving full screen for maximized, Qt's windows plugin moves the window to its normal frame before it maximizes it, which
+// shows the small window for a moment. Moves and resizes are dropped until the maximize, and the last one is remembered.
+class NormalFrameBlocker : public QAbstractNativeEventFilter
+{
+public:
+    explicit NormalFrameBlocker(HWND hwnd)
+    : mHwnd(hwnd)
+    {
+        qApp->installNativeEventFilter(this);
+    }
+
+    ~NormalFrameBlocker() override { qApp->removeNativeEventFilter(this); }
+    Q_DISABLE_COPY_MOVE(NormalFrameBlocker)
+
+    std::optional<RECT> blockedFrame() const { return mBlockedFrame; }
+
+    // Application filters run before Qt and Windows handle the message, and lParam points at the WINDOWPOS that both then use
+    bool nativeEventFilter(const QByteArray& eventType, void* message, qintptr* result) override
+    {
+        Q_UNUSED(result)
+        if (eventType != "windows_generic_MSG") {
+            return false;
+        }
+        const auto* msg = static_cast<const MSG*>(message);
+        // Windows sets WS_MAXIMIZE before it moves the window for the maximize, so that move goes through
+        if (msg->hwnd != mHwnd || msg->message != WM_WINDOWPOSCHANGING || IsZoomed(mHwnd)) {
+            return false;
+        }
+        auto* pWindowPos = reinterpret_cast<WINDOWPOS*>(msg->lParam);
+        if (!(pWindowPos->flags & (SWP_NOMOVE | SWP_NOSIZE))) {
+            // Qt's own move comes last and replaces any earlier one
+            mBlockedFrame = RECT{pWindowPos->x, pWindowPos->y, pWindowPos->x + pWindowPos->cx, pWindowPos->y + pWindowPos->cy};
+            pWindowPos->flags |= SWP_NOMOVE | SWP_NOSIZE;
+        }
+        return false;
+    }
+
+private:
+    HWND mHwnd;
+    std::optional<RECT> mBlockedFrame;
+};
+
+// The dropped moves leave the window at its full screen frame, and a maximize makes Windows store that frame as the one to restore to
+void restoreNormalFrame(HWND hwnd, const RECT& frame)
+{
+    if (!IsZoomed(hwnd)) {
+        SetWindowPos(hwnd, nullptr, frame.left, frame.top, frame.right - frame.left, frame.bottom - frame.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        return;
+    }
+    WINDOWPLACEMENT placement{};
+    placement.length = sizeof(placement);
+    if (!GetWindowPlacement(hwnd, &placement)) {
+        return;
+    }
+    RECT normalFrame = frame;
+    // rcNormalPosition counts from the work area rather than the screen, except for tool windows, as in Qt's windowPlacementOffset()
+    if (!(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW)) {
+        MONITORINFO monitorInfo{};
+        monitorInfo.cbSize = sizeof(monitorInfo);
+        if (GetMonitorInfoW(MonitorFromRect(&frame, MONITOR_DEFAULTTONEAREST), &monitorInfo)) {
+            OffsetRect(&normalFrame, monitorInfo.rcMonitor.left - monitorInfo.rcWork.left, monitorInfo.rcMonitor.top - monitorInfo.rcWork.top);
+        }
+    }
+    placement.rcNormalPosition = normalFrame;
+    placement.showCmd = SW_SHOWMAXIMIZED;
+    SetWindowPlacement(hwnd, &placement);
+}
+
+void leaveFullScreenForMaximized(QWidget* pWindow, const Qt::WindowStates newState)
+{
+    const auto hwnd = reinterpret_cast<HWND>(pWindow->winId());
+    // Windows would otherwise animate each step
+    BOOL transitionsDisabled = TRUE;
+    DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &transitionsDisabled, sizeof(transitionsDisabled));
+    std::optional<RECT> normalFrame;
+    {
+        NormalFrameBlocker blocker(hwnd);
+        pWindow->setWindowState(newState);
+        normalFrame = blocker.blockedFrame();
+    }
+    // Outside the blocker's scope, so the move in restoreNormalFrame() is not dropped
+    if (normalFrame) {
+        restoreNormalFrame(hwnd, *normalFrame);
+    }
+    transitionsDisabled = FALSE;
+    DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &transitionsDisabled, sizeof(transitionsDisabled));
+}
+} // namespace
+#endif
+
+// showNormal() would also drop a maximized state, so only the full-screen bit is flipped; Qt::WindowActive must never be
+// passed to setWindowState()
+void mudlet::toggleFullScreen(QWidget* pWindow)
+{
+    const Qt::WindowStates oldState = pWindow->windowState();
+    const Qt::WindowStates newState = (oldState & ~Qt::WindowActive) ^ Qt::WindowFullScreen;
+#if defined(Q_OS_WINDOWS)
+    // Only the windows platform plugin gives winId() as an HWND; the tests run on the offscreen one
+    if (QGuiApplication::platformName() == qsl("windows") && pWindow->isVisible() && (oldState & Qt::WindowFullScreen) && (oldState & Qt::WindowMaximized) && !(oldState & Qt::WindowMinimized)) {
+        leaveFullScreenForMaximized(pWindow, newState);
+        return;
+    }
+#endif
+    pWindow->setWindowState(newState);
 }
 
 void mudlet::slot_windowStateChanged(const Qt::WindowStates newState)
@@ -8638,6 +8905,7 @@ void mudlet::setAppStyleSheet(const QString& styleSheet)
     // whose palette the glyphs under the pointer are inked for
     restyleToolBarIcons();
     refreshTabBarsAfterStyleChange();
+    emit signal_appStyleSheetChanged();
 }
 
 // The application style object is replaced in two places - setAppearance()
@@ -10352,6 +10620,27 @@ QDockWidget* mudlet::getMainWindowDockWidget(const QString& mapKey) const
     return mMainWindowDockWidgetMap.value(mapKey);
 }
 
+// An embedded mapper replaces the map dock slot_showMapperDialog() made for the profile, when it is made and when its
+// script shows it again after hiding it. The button shows and hides the embedded one from then on, so the dock would
+// only be left behind as a second map.
+void mudlet::removeMainWindowMapDock(const QString& profileName)
+{
+    const QString mapKey = qsl("map_%1").arg(profileName);
+    const QPointer<QDockWidget> mapDock = mMainWindowDockWidgetMap.take(mapKey);
+    mMainWindowDockWidgetUserPreference.remove(mapKey);
+    if (!mapDock) {
+        return;
+    }
+    if (mpCurrentMapDockWidget == mapDock) {
+        mpCurrentMapDockWidget = nullptr;
+    }
+    // Not a wildcard disconnect(), which also severs Qt's style sheet destroyed() hook
+    disconnect(mapDock, &QDockWidget::visibilityChanged, this, nullptr);
+    removeDockWidget(mapDock);
+    // Later, as this can run in a Lua handler raised while the dock's own map is painting
+    mapDock->deleteLater();
+}
+
 namespace {
 // Left, right, top, bottom; none for a floating dock
 std::optional<size_t> dockSideOf(const QMainWindow* window, const QDockWidget* dock)
@@ -10395,7 +10684,7 @@ int hintedDepth(const size_t side, const QList<QDockWidget*>& docks)
 } // namespace
 
 // User windows and toolbars stay docked whichever profile is in front, but each profile shows only its own map dock
-QSize mudlet::profileContainerSizeFor(const QString& profileName, const QSize containerSize) const
+QSize mudlet::profileContainerSizeFor(const QString& profileName, const QSize containerSize, const QSize consoleLeastSize) const
 {
     std::array<QList<QDockWidget*>, 4> shownNow;
     std::array<QList<QDockWidget*>, 4> shownThen;
@@ -10443,7 +10732,9 @@ QSize mudlet::profileContainerSizeFor(const QString& profileName, const QSize co
     }
     // A window too narrow for its docks squeezes them, never the profile below the least room it needs
     const QSize overhead = centralWidget()->size() - containerSize;
-    return comingBackTo.expandedTo(centralWidget()->minimumSizeHint() - overhead);
+    // The central widget's hint holds the least room of the profile in front, and the foot's follows each profile's own font
+    const QSize least = centralWidget()->minimumSizeHint() - mpSplitter_profileContainer->minimumSizeHint() + consoleLeastSize;
+    return comingBackTo.expandedTo(least - overhead);
 }
 
 // Qt sizes each dock side from its docks' hints until a side's edge is dragged, a dock is dragged into place, or
@@ -10496,6 +10787,23 @@ void mudlet::childEvent(QChildEvent* event)
 
 bool mudlet::eventFilter(QObject* watched, QEvent* event)
 {
+    if (mpSplitter_profileContainer && watched == mpSplitter_profileContainer) {
+        if (event->type() == QEvent::ChildAdded) {
+            // A console's own moves and resizes are where the splitter's layout, a drag of its handle included, shows
+            static_cast<QChildEvent*>(event)->child()->installEventFilter(this);
+        } else if (event->type() == QEvent::ChildRemoved) {
+            // Queued: the splitter still lists the child until it has seen the event, and a deleted one is half gone
+            QMetaObject::invokeMethod(this, &mudlet::updateProfileTabColumns, Qt::QueuedConnection);
+        }
+        return QMainWindow::eventFilter(watched, event);
+    }
+    if (mpSplitter_profileContainer && watched->parent() == mpSplitter_profileContainer) {
+        if (event->type() == QEvent::Move || event->type() == QEvent::Resize || event->type() == QEvent::Show || event->type() == QEvent::Hide) {
+            updateProfileTabColumns();
+        }
+        return QMainWindow::eventFilter(watched, event);
+    }
+
     auto* const dock = qobject_cast<QDockWidget*>(watched);
     if (!dock) {
         return QMainWindow::eventFilter(watched, event);

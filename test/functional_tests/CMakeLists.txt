@@ -40,6 +40,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     AsciiLineBreakTest.cpp
     BringWindowToFrontTest.cpp
     ConsoleFootSeamTest.cpp
+    ConsoleFootDesignTest.cpp
     BlinkRowRepaintTest.cpp
     ConsoleModelExtractionTest.cpp
     ConsoleTextStyleTest.cpp
@@ -77,6 +78,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     TabDetachThresholdTest.cpp
     DetachedWindowDiscordButtonTest.cpp
     MainWindowSizeReportTest.cpp
+    MainCommandLinePlacementTest.cpp
     CommandLineScrollRangeTest.cpp
     CommandLineColorTest.cpp
     DetachedWindowOwnershipTest.cpp
@@ -111,6 +113,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     ProfileSwitchShortcutTest.cpp
     ProfileTabBarStyleTest.cpp
     ProfileTabLabelTest.cpp
+    ProfileTabWidthTest.cpp
     SubCommandLineLifetimeTest.cpp
     ReplaySpeedClampTest.cpp
     WindowBackgroundTest.cpp
@@ -313,6 +316,7 @@ set(EDITOR_GROUP_TEST_SOURCES
 
 # The map: its rooms and areas, its file format, and the mapper widget
 set(MAP_GROUP_TEST_SOURCES
+    AreaComboBoxTest.cpp
     EmbeddedMapperCreationTest.cpp
     MapAutosaveTest.cpp
     MapLabelColourWellTest.cpp
@@ -378,6 +382,8 @@ set(PACKAGE_GROUP_TEST_SOURCES
     ModuleSaveTeardownTest.cpp
     ModuleSyncReloadTest.cpp
     ModuleSyncSaveReentryTest.cpp
+    MudletWebExportTest.cpp
+    MudletWebImportTest.cpp
     PackageDownloadDialogRestyleTest.cpp
     PackageExporterDialogTest.cpp
     PackageExporterShellTest.cpp
@@ -420,6 +426,7 @@ set(SETTINGS_GROUP_TEST_SOURCES
     SettingsDirtyApplyTest.cpp
     SettingsExperimentsTest.cpp
     SettingsHostLifecycleTest.cpp
+    SettingsInputLineFontNoticeTest.cpp
     SettingsInstantApplyTest.cpp
     SettingsLiveSyncTest.cpp
     SettingsMapControlsTest.cpp
@@ -478,6 +485,7 @@ set(MEDIA_GROUP_TEST_SOURCES
     TAudioMixerTest.cpp
     TMediaPanTest.cpp
     TtsInterruptingSpeakTest.cpp
+    SpeechSilenceTest.cpp
     HeadlessMediaDebugTest.cpp
 )
 
@@ -637,6 +645,10 @@ add_test(NAME ProfileSwitchMiniconsoleTestFromDockHints
     COMMAND $<TARGET_FILE:functional_window_tests> ProfileSwitchMiniconsoleTest
         test_aUserWindowDockedBelowTheFrontMapDockReachesAHiddenProfile)
 list(APPEND allFunctionalTestNames ProfileSwitchMiniconsoleTestFromDockHints)
+# The block element fills again at 125%, where the edges between a block's parts fall between device pixels
+add_test(NAME GlyphOverflowTestAt125Percent
+    COMMAND $<TARGET_FILE:functional_window_tests> GlyphOverflowTest test_blockElementsFillExactlyTheirPartOfTheCell)
+list(APPEND allFunctionalTestNames GlyphOverflowTestAt125Percent)
 # The headless blocking calls run again on Qt's own Unix event dispatcher, which, as Windows' and macOS' do, sleeps
 # once it has sent what was posted, where glib's returns: an answer given from a posted event must still end the wait
 if(USE_HEADLESS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -792,6 +804,7 @@ endif()
 # A buffer's default font gives the same row count for its pane's stale and laid-out
 # heights at 96 DPI; 72 DPI tells them apart
 set_property(TEST WindowStateGettersTest APPEND PROPERTY ENVIRONMENT "QT_FONT_DPI=72")
+set_property(TEST GlyphOverflowTestAt125Percent APPEND PROPERTY ENVIRONMENT "QT_SCALE_FACTOR=1.25")
 
 # ResetProfileTest creates a full profile per test method, so it needs a longer
 # timeout than the default 60s
@@ -976,6 +989,7 @@ set_tests_properties(SettingsBannerTest
                      SettingsDeepLinkTest
                      SettingsDirtyApplyTest
                      SettingsHostLifecycleTest
+                     SettingsInputLineFontNoticeTest
                      SettingsInstantApplyTest
                      SettingsLiveSyncTest
                      SettingsMapControlsTest
@@ -1009,8 +1023,8 @@ set_tests_properties(HostWidgetDecouplingTest PROPERTIES TIMEOUT 300)
 set_tests_properties(ConsoleModelExtractionTest PROPERTIES TIMEOUT 600)
 
 # The macOS runner runs ctest at twice its 3 cores beside the Lua suite, which takes
-# these from a ~35s median there to the 60s default or near it
-set_tests_properties(ReadabilityAuditTest EditorChromeTest PROPERTIES TIMEOUT 300)
+# these from a 19-35s median there to the 60s default or near it
+set_tests_properties(ReadabilityAuditTest EditorChromeTest TextZoomTest PROPERTIES TIMEOUT 300)
 if(USE_3DMAPPER)
     set_tests_properties(ModernMapperSceneTest Map3DViewEditingTest Map3DViewInteractionTest PROPERTIES TIMEOUT 300)
 endif()

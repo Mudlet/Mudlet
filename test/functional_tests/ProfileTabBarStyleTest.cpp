@@ -38,10 +38,13 @@
 #include <QPalette>
 #include <QProxyStyle>
 #include <QResizeEvent>
+#include <QMouseEvent>
 #include <QScopeGuard>
 #include <QSet>
 #include <QStyleFactory>
 #include <QStyleOptionTab>
+#include <QToolBar>
+#include <QToolButton>
 #include <QtTest/QtTest>
 
 #include "DarkTheme.h"
@@ -100,7 +103,7 @@ private:
 
     // A flat fill is written rather than blended, so it agrees with the token to a level or two
     static constexpr int scmInkTolerance = 2;
-    // Wider than three short names need, so the hairline has room to run on past the last tab
+    // Wider than three short names need, so every tab is given a share of the spare width
     static constexpr int scmBarWidth = 600;
 
     static QString saidAs(const QColor& colour) { return colour.name(QColor::HexArgb); }
@@ -249,8 +252,13 @@ private:
         return bar.style()->subElementRect(QStyle::SE_TabBarTabText, &option, &bar);
     }
 
-    // Mirrors TStyle::layoutTab(): each tab leads with scmTabStripInset of the gap and trails the rest
-    static QRect contentOf(const QTabBar& bar, const int index) { return bar.tabRect(index).adjusted(uiDesign::scmTabStripInset, 0, uiDesign::scmTabStripInset - uiDesign::scmTabGap, 0); }
+    // Mirrors TStyle::layoutTab(): each tab leads with scmTabStripInset of the gap and trails the rest, or the cross's
+    // square in its place
+    static QRect contentOf(const QTabBar& bar, const int index)
+    {
+        const bool crossed = bar.tabButton(index, QTabBar::RightSide);
+        return bar.tabRect(index).adjusted(uiDesign::scmTabStripInset, 0, crossed ? 0 : uiDesign::scmTabStripInset - uiDesign::scmTabGap, 0);
+    }
     QRect contentOf(const int index) const { return contentOf(*mpTabBar, index); }
 
     static QRect lineOf(const QTabBar& bar, const int index)
@@ -259,17 +267,22 @@ private:
         return QRect(tab.left(), tab.top() + uiDesign::scmTabPaddingTop, tab.width(), tab.height() - uiDesign::scmTabPaddingTop - uiDesign::scmTabPaddingBottom);
     }
 
-    // In the gap a tab trails, on the word's line, where nothing but the surface is drawn
+    // Near the tab's trailing end, on the word's line, past the cross's glyph in its square: where nothing but the
+    // surface is drawn
     QPoint gapSpot(const int index) const
     {
         const QRect tab = mpTabBar->tabRect(index);
         return QPoint(tab.right() - (uiDesign::scmTabGap - uiDesign::scmTabStripInset) / 2, lineOf(*mpTabBar, index).center().y());
     }
 
+    // The indicator leads the word, wherever in its tab the word is centred
     QRect indicatorOf(const int index) const
     {
         const QRect line = lineOf(*mpTabBar, index);
-        return QRect(contentOf(index).left(), line.top() + (line.height() - TStyle::sIndicatorDiameter) / 2, TStyle::sIndicatorDiameter, TStyle::sIndicatorDiameter);
+        return QRect(wordBoxOf(*mpTabBar, index).left() - TStyle::sIndicatorReservedWidth,
+                     line.top() + (line.height() - TStyle::sIndicatorDiameter) / 2,
+                     TStyle::sIndicatorDiameter,
+                     TStyle::sIndicatorDiameter);
     }
 
     QAbstractButton* crossOf(const int index) const { return qobject_cast<QAbstractButton*>(mpTabBar->tabButton(index, QTabBar::RightSide)); }
@@ -340,11 +353,11 @@ private:
         const QColor underTheRest = TestPixels::sampled(strip, QPoint(contentOf(2).center().x(), mpTabBar->tabRect(2).bottom()));
         QVERIFY2(TestPixels::readsAs(underTheRest, tokens.border, scmInkTolerance),
                  qPrintable(qsl("the tab that is not on show stands on %1 rather than the hairline %2").arg(saidAs(underTheRest), saidAs(tokens.border))));
-        const int lastEnd = mpTabBar->tabRect(mpTabBar->count() - 1).right();
-        QVERIFY2(lastEnd < mpTabBar->width() - 2, "SETUP: the tabs fill the bar, so the hairline past them cannot be read");
+        // Under a tab that is not on show, at the bar's far end
+        QVERIFY2(contentOf(mpTabBar->currentIndex()).right() < mpTabBar->width() - 1, "SETUP: the chosen tab's underline reaches the bar's far end, so the hairline there cannot be read");
         const QColor farEnd = TestPixels::sampled(strip, QPoint(mpTabBar->width() - 1, mpTabBar->height() - 1));
         QVERIFY2(TestPixels::readsAs(farEnd, tokens.border, scmInkTolerance),
-                 qPrintable(qsl("at the bar's far end, past every tab, its bottom row reads %1 rather than the hairline %2").arg(saidAs(farEnd), saidAs(tokens.border))));
+                 qPrintable(qsl("at the bar's far end, past every tab's content, its bottom row reads %1 rather than the hairline %2").arg(saidAs(farEnd), saidAs(tokens.border))));
     }
 
     // Nearer the accent's ink than the chrome tone or the full text ink
@@ -385,6 +398,72 @@ private:
         QCoreApplication::processEvents();
     }
 
+    // Read off the two grabs, not worked out: the cross's wash and a flat toolbar button's fill come out as the same
+    // pixels, under the pointer and held down, as the strip paints the same page behind itself as the bar does
+    void crossWashMatchesTheToolbarsFill(const QString& appearance)
+    {
+        const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+        QToolBar bar;
+        bar.setObjectName(qsl("washedBar"));
+        bar.setStyleSheet(uiDesign::toolBarStyleSheet(qsl("QToolBar#washedBar"), uiDesign::ToolBarSeam::Bottom, tokens));
+        QToolButton* pButton = qobject_cast<QToolButton*>(bar.widgetForAction(bar.addAction(qsl("Wash"))));
+        QVERIFY(pButton);
+        bar.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&bar));
+
+        QAbstractButton* pCross = crossOf(2);
+        QVERIFY(pCross);
+
+        // Past the button's rounded corner and above its word; in the cross's wash above its glyph
+        const QPoint buttonSpot(pButton->geometry().left() + uiDesign::scmToolBarButtonRadius + 2, pButton->geometry().top() + 2);
+        const QPoint crossSpot(pCross->geometry().center().x(), pCross->geometry().top() + uiDesign::scmTabCloseWashInset + 1);
+        const QColor barSurface = TestPixels::sampled(TestPixels::shot(&bar), buttonSpot);
+        const QColor stripSurface = TestPixels::sampled(TestPixels::shot(mpTabBar), crossSpot);
+        QVERIFY2(TestPixels::readsAs(barSurface, stripSurface, 0), qPrintable(qsl("%1: SETUP: the bar stands on %2 and the strip on %3").arg(appearance, saidAs(barSurface), saidAs(stripSurface))));
+
+        // As QApplication marks the widget the pointer enters, with the events a button lit by its sheet reacts to
+        const auto pointAt = [](QWidget* pWidget, const bool over) {
+            const QPointF at(pWidget->rect().center());
+            pWidget->setAttribute(Qt::WA_UnderMouse, over);
+            if (over) {
+                QEnterEvent entered(at, at, QPointF(pWidget->mapToGlobal(at.toPoint())));
+                QApplication::sendEvent(pWidget, &entered);
+                QHoverEvent hovered(QEvent::HoverEnter, at, at, QPointF(-1, -1));
+                QApplication::sendEvent(pWidget, &hovered);
+            } else {
+                QEvent left(QEvent::Leave);
+                QApplication::sendEvent(pWidget, &left);
+                QHoverEvent unhovered(QEvent::HoverLeave, QPointF(-1, -1), QPointF(-1, -1), at);
+                QApplication::sendEvent(pWidget, &unhovered);
+            }
+            pWidget->update();
+            QCoreApplication::processEvents();
+        };
+
+        pointAt(pButton, true);
+        pointAt(pCross, true);
+        const QColor buttonHover = TestPixels::sampled(TestPixels::shot(&bar), buttonSpot);
+        const QColor crossHover = TestPixels::sampled(TestPixels::shot(mpTabBar), crossSpot);
+        pButton->setDown(true);
+        pCross->setDown(true);
+        const QColor buttonPressed = TestPixels::sampled(TestPixels::shot(&bar), buttonSpot);
+        const QColor crossPressed = TestPixels::sampled(TestPixels::shot(mpTabBar), crossSpot);
+        pButton->setDown(false);
+        pCross->setDown(false);
+        pointAt(pButton, false);
+        pointAt(pCross, false);
+        qInfo().noquote() << qsl("  %1: on %2 a toolbar button reads %3 under the pointer and %4 held down; the cross %5 and %6")
+                                     .arg(appearance, saidAs(barSurface), saidAs(buttonHover), saidAs(buttonPressed), saidAs(crossHover), saidAs(crossPressed));
+
+        QVERIFY2(!TestPixels::readsAs(buttonHover, barSurface, 0), qPrintable(qsl("%1: SETUP: the toolbar button under the pointer is not washed at all").arg(appearance)));
+        QVERIFY2(TestPixels::readsAs(crossHover, buttonHover, 1),
+                 qPrintable(qsl("%1: under the pointer the cross's wash reads %2 and a toolbar button's fill %3 on the same surface %4")
+                                    .arg(appearance, saidAs(crossHover), saidAs(buttonHover), saidAs(barSurface))));
+        QVERIFY2(TestPixels::readsAs(crossPressed, buttonPressed, 1),
+                 qPrintable(qsl("%1: held down the cross's wash reads %2 and a toolbar button's fill %3 on the same surface %4")
+                                    .arg(appearance, saidAs(crossPressed), saidAs(buttonPressed), saidAs(barSurface))));
+    }
+
 private slots:
     void init()
     {
@@ -393,8 +472,6 @@ private slots:
         // In mudlet.cpp's order: the crosses have to exist before the tabs, or QTabBar silently makes its own
         mpTabBar->setMovable(true);
         mpTabBar->setTabsClosable(true);
-        // A top-level here, with no main window frame to fill the surface behind the tabs
-        mpTabBar->setAutoFillBackground(true);
         for (const QString& profileName : {qsl("Alpha"), qsl("Bravo"), qsl("Delta")}) {
             mpTabBar->setTabData(mpTabBar->addTab(profileName), profileName);
         }
@@ -409,49 +486,58 @@ private slots:
         QApplication::setPalette(mSavedPalette);
     }
 
+    // A square as tall as the tab at its trailing end, so what lights under the pointer is what can be pressed
     void test_theCrossTrailsTheWordAndIsTheDesignsSize()
     {
-        const QSize wanted(uiDesign::scmTabCloseBoxSize, uiDesign::scmTabCloseBoxSize);
         for (int i = 0; i < mpTabBar->count(); ++i) {
             QAbstractButton* pCross = crossOf(i);
             QVERIFY2(pCross, qPrintable(qsl("tab %1 carries no cross on its trailing edge").arg(QString::number(i))));
             QVERIFY2(!mpTabBar->tabButton(i, QTabBar::LeftSide), qPrintable(qsl("tab %1 carries a cross in front of its word, where the platform puts it").arg(QString::number(i))));
-            QVERIFY2(pCross->size() == wanted,
-                     qPrintable(qsl("the cross on tab %1 is %2x%3 rather than the %4x%4 box the design draws it in")
-                                        .arg(QString::number(i), QString::number(pCross->size().width()), QString::number(pCross->size().height()), QString::number(uiDesign::scmTabCloseBoxSize))));
-            QVERIFY2(pCross->geometry().right() == contentOf(i).right(),
-                     qPrintable(qsl("the cross on tab %1 ends at %2 rather than where the tab's own extent does, %3, before the gap to the next tab")
-                                        .arg(QString::number(i), QString::number(pCross->geometry().right()), QString::number(contentOf(i).right()))));
+            const QRect tab = mpTabBar->tabRect(i);
+            const QRect square = pCross->geometry();
+            QVERIFY2(square.size() == QSize(tab.height(), tab.height()),
+                     qPrintable(qsl("the cross on tab %1 is %2x%3 rather than a square as tall as the %4px tab")
+                                        .arg(QString::number(i), QString::number(square.width()), QString::number(square.height()), QString::number(tab.height()))));
+            QVERIFY2(
+                    square.top() == tab.top() && square.right() == tab.right(),
+                    qPrintable(
+                            qsl("the cross on tab %1 stands at %2 rather than at the trailing end of the tab at %3").arg(QString::number(i), TestPixels::describe(square), TestPixels::describe(tab))));
         }
 
         QVERIFY2(mpTabBar->drawBase(), "the strip draws no base, so there is no hairline for its tabs to stand on");
-        QVERIFY2(!mpTabBar->expanding(), "the tabs share the width of the window rather than standing as words from its leading edge");
+        QVERIFY2(!mpTabBar->expanding(), "the designed strip handed the sharing of its width to Qt's expanding, which cannot give each tab the width of its console in multi-view");
         QVERIFY2(mpTabBar->testAttribute(Qt::WA_Hover), "the bar asks for no hover events, so no word can ever light under the pointer");
     }
 
-    void test_theCrossAndTheWordShareOneLine()
+    void test_theWordStandsOnItsLineClearOfTheCross()
     {
         for (int i = 0; i < mpTabBar->count(); ++i) {
             const int lineCentre = lineOf(*mpTabBar, i).center().y();
-
             QAbstractButton* pCross = crossOf(i);
             QVERIFY(pCross);
-            const int crossCentre = pCross->geometry().center().y();
-            QVERIFY2(std::abs(crossCentre - lineCentre) <= 1,
-                     qPrintable(qsl("the cross on tab %1 sits %2px off the word's line").arg(QString::number(i), QString::number(std::abs(crossCentre - lineCentre)))));
-
             const QRect text = wordBoxOf(*mpTabBar, i);
             QVERIFY2(std::abs(text.center().y() - lineCentre) <= 1,
                      qPrintable(qsl("the word on tab %1 sits %2px off its line").arg(QString::number(i), QString::number(std::abs(text.center().y() - lineCentre)))));
-            QVERIFY2(text.right() < pCross->geometry().left(), qPrintable(qsl("the word on tab %1 runs under the cross rather than stopping in front of it").arg(QString::number(i))));
+            const int clear = pCross->geometry().left() - text.right() - 1;
+            QVERIFY2(clear >= uiDesign::scmTabCloseGap,
+                     qPrintable(qsl("the word on tab %1 stops %2px short of the cross's square rather than at least %3")
+                                        .arg(QString::number(i), QString::number(clear), QString::number(uiDesign::scmTabCloseGap))));
         }
     }
 
+    // At the width the tabs were measured at, where no tab is given a share of spare width
     void test_theTabIsTheRecipesSize()
     {
         const int wantedHeight = std::max(mpTabBar->fontMetrics().height(), uiDesign::scmTabCloseBoxSize) + uiDesign::scmTabPaddingTop + uiDesign::scmTabPaddingBottom;
         QCOMPARE(mpTabBar->tabSizeHint(0).height(), wantedHeight);
+        // The cross is as tall as the tab, and a tab with none is as tall as one with
+        ExposedTabBar crossless(nullptr);
+        crossless.setTabData(crossless.addTab(qsl("Alpha")), qsl("Alpha"));
+        QCOMPARE(crossless.tabSizeHint(0).height(), wantedHeight);
 
+        mpTabBar->resize(mpTabBar->sizeHint().width(), mpTabBar->height());
+        layOutAtItsOwnSize(mpTabBar);
+        QCOMPARE(mpTabBar->tabRect(0).height(), wantedHeight);
         QCOMPARE(mpTabBar->tabRect(0).left(), 0);
         QVERIFY2(wordBoxOf(*mpTabBar, 0).left() == uiDesign::scmTabStripInset,
                  qPrintable(qsl("the first name starts at %1 rather than at the strip's inset, %2").arg(QString::number(wordBoxOf(*mpTabBar, 0).left()), QString::number(uiDesign::scmTabStripInset))));
@@ -459,23 +545,54 @@ private slots:
             QVERIFY2(mpTabBar->tabRect(i).left() == mpTabBar->tabRect(i - 1).right() + 1,
                      qPrintable(qsl("tab %1 starts at %2 rather than where the one before it ends, %3 - the gap between them is inside a tab's own rectangle")
                                         .arg(QString::number(i), QString::number(mpTabBar->tabRect(i).left()), QString::number(mpTabBar->tabRect(i - 1).right() + 1))));
+            // The cross's square stands where the tab before would trail the rest of the gap
             const int gap = wordBoxOf(*mpTabBar, i).left() - (contentOf(i - 1).right() + 1);
-            QVERIFY2(gap == uiDesign::scmTabGap,
-                     qPrintable(qsl("tab %1's word starts %2px after the tab before it ends, rather than the design's %3")
-                                        .arg(QString::number(i), QString::number(gap), QString::number(uiDesign::scmTabGap))));
+            QVERIFY2(gap == uiDesign::scmTabStripInset,
+                     qPrintable(qsl("tab %1's word starts %2px after the cross's square of the tab before it, rather than the strip's inset of %3")
+                                        .arg(QString::number(i), QString::number(gap), QString::number(uiDesign::scmTabStripInset))));
         }
 
-        const int lastEdge = mpTabBar->tabRect(mpTabBar->count() - 1).right();
-        QVERIFY2(lastEdge < mpTabBar->width() - 1,
-                 qPrintable(
-                         qsl("three tabs end at %1 on a %2px bar, so they are stretched across it rather than standing as words").arg(QString::number(lastEdge), QString::number(mpTabBar->width()))));
+        // A tab is its inset, its word, the gap before the cross and the cross's square; the 14px box with the trailing
+        // gap after it made it scmTabGap + scmTabCloseBoxSize + scmTabCloseGap past its word
+        const int square = wantedHeight;
+        const QRect word = wordBoxOf(*mpTabBar, 0);
+        const int natural = mpTabBar->naturalTabSizeHint(0).width();
+        QCOMPARE(natural, uiDesign::scmTabStripInset + word.width() + uiDesign::scmTabCloseGap + square);
+        const int before = word.width() + uiDesign::scmTabGap + uiDesign::scmTabCloseBoxSize + uiDesign::scmTabCloseGap;
+        const int glyphBefore = word.right() + 1 + uiDesign::scmTabCloseGap + (uiDesign::scmTabCloseBoxSize - uiDesign::scmTabCloseGlyphSize) / 2;
+        QCOMPARE(crossOf(0)->geometry().left(), word.right() + 1 + uiDesign::scmTabCloseGap);
+        // Read off the cross's own drawing: the glyph stands in the middle of the wash, which the line over the bar and
+        // the hairline under it set half a pixel above the square's middle
+        const QImage drawn = crossOf(0)->grab().toImage().convertToFormat(QImage::Format_ARGB32);
+        const QColor behind = commonestColour(drawn);
+        int inkedFrom = -1;
+        for (int x = 0; x < drawn.width() && inkedFrom < 0; ++x) {
+            for (int y = 0; y < drawn.height(); ++y) {
+                if (TestPixels::distance(QColor(drawn.pixel(x, y)), behind) > 3 * scmInkTolerance) {
+                    inkedFrom = x;
+                    break;
+                }
+            }
+        }
+        QVERIFY2(inkedFrom >= 0, "the cross drew no glyph");
+        const int glyphOffset = qRound(inkedFrom / drawn.devicePixelRatio());
+        QVERIFY2(std::abs(glyphOffset - (square - uiDesign::scmTabCloseGlyphSize) / 2) <= 1,
+                 qPrintable(qsl("the cross's glyph starts %1px into its %2px square, off its middle").arg(QString::number(glyphOffset), QString::number(square))));
+        const int glyphAfter = crossOf(0)->geometry().left() + glyphOffset;
+        qInfo().noquote() << qsl("  a %1px tall tab with a %2px word is %3px wide where it was %4px; its cross's %5px glyph starts at x %6 where it started at %7")
+                                     .arg(QString::number(square),
+                                          QString::number(word.width()),
+                                          QString::number(natural),
+                                          QString::number(before),
+                                          QString::number(uiDesign::scmTabCloseGlyphSize),
+                                          QString::number(glyphAfter),
+                                          QString::number(glyphBefore));
     }
 
     void test_theChosenWordIsSemiboldAndTheStripDoesNotShiftForIt()
     {
         // The same word on both tabs, so only the choice can differ between the two readings
         ExposedTabBar bar(nullptr);
-        bar.setAutoFillBackground(true);
         bar.setTabData(bar.addTab(qsl("Same")), qsl("Same-A"));
         bar.setTabData(bar.addTab(qsl("Same")), qsl("Same-B"));
         bar.resize(scmBarWidth, bar.sizeHint().height());
@@ -529,7 +646,6 @@ private slots:
     void test_anActivityMarkKeyedOnTheProfileNameReachesThePainting()
     {
         ExposedTabBar bar(nullptr);
-        bar.setAutoFillBackground(true);
         bar.setTabData(bar.addTab(qsl("Chosen")), qsl("Chosen"));
         // The same displayed word on both resting tabs, so only the mark can tell them apart; set
         // through QTabBar because TTabBar's own setters escape the '&' the platform would have added
@@ -555,7 +671,7 @@ private slots:
     }
 
     // QTabBar measures a tab once and keeps the answer, so a mark that only repainted would clip the
-    // bold name. Not expanding, as a share of a wide bar leaves room whatever was measured.
+    // bold name. At the width the tabs were measured at, as a share of a wide bar leaves room whatever was measured.
     void test_aTabTurnedBoldByItsMarkIsNotClippedAndDoesNotMove()
     {
 #ifndef INCLUDE_FONTS
@@ -572,13 +688,12 @@ private slots:
         ExposedTabBar bar(nullptr);
         bar.setFont(plain);
         bar.setExpanding(false);
-        bar.setAutoFillBackground(true);
         bar.setTabData(bar.addTab(qsl("Gorbash")), qsl("Gorbash"));
         const int index = bar.addTab(profileName);
         bar.setTabData(index, profileName);
         // The debug tag's prefix, so the mark has to reach the painting by the name in the tab's data
         bar.applyPrefixToDisplayedText(profileName, qsl("[1] "));
-        bar.resize(1000, bar.sizeHint().height());
+        bar.resize(bar.sizeHint().width(), bar.sizeHint().height());
         layOutAtItsOwnSize(&bar);
         bar.setCurrentIndex(0);
         QCoreApplication::processEvents();
@@ -612,7 +727,6 @@ private slots:
     void test_newOutputMarksAnUnchosenTabInTheFullInk()
     {
         ExposedTabBar bar(nullptr);
-        bar.setAutoFillBackground(true);
         bar.setTabsClosable(true);
         bar.setTabData(bar.addTab(qsl("Gorbash")), qsl("Gorbash"));
         bar.setTabData(bar.addTab(qsl("Zugg")), qsl("Zugg"));
@@ -685,7 +799,6 @@ private slots:
     void test_theItalicAndUnderlineMarksArePainted()
     {
         ExposedTabBar bar(nullptr);
-        bar.setAutoFillBackground(true);
         bar.setTabData(bar.addTab(qsl("Chosen")), qsl("Chosen"));
         // No descenders, so nothing of the word stands where the underline is drawn
         bar.setTabData(bar.addTab(qsl("Gorbash")), qsl("Gorbash"));
@@ -809,6 +922,28 @@ private slots:
         QVERIFY2(!TestPixels::readsAs(overIt, tokens.focus, scmInkTolerance), "from the keyboard the underline grows deeper than the design's four pixels");
         QString why;
         QVERIFY2(carriesNoAccent(strip, *mpTabBar, 1, tokens, &why), qPrintable(qsl("with the focus on the bar a tab that is not chosen reads as chosen: %1").arg(why)));
+
+        // The chosen tab's cross under the pointer keeps its wash where it always is: the thickened underline grows up to
+        // its last row, H - 5, and does not reach over it
+        QAbstractButton* pCross = crossOf(0);
+        QVERIFY(pCross);
+        const int crossX = pCross->geometry().center().x();
+        const int lastWashRow = bottom - uiDesign::scmTabFocusUnderlineWidth;
+        const QColor behindTheLastRow = TestPixels::sampled(strip, QPoint(crossX, lastWashRow));
+        pCross->setAttribute(Qt::WA_UnderMouse, true);
+        const QImage hovered = TestPixels::shot(mpTabBar);
+        pCross->setAttribute(Qt::WA_UnderMouse, false);
+        for (int row = bottom - uiDesign::scmTabFocusUnderlineWidth + 1; row <= bottom; ++row) {
+            const QColor read = TestPixels::sampled(hovered, QPoint(crossX, row));
+            QVERIFY2(TestPixels::readsAs(read, tokens.focus, scmInkTolerance),
+                     qPrintable(
+                             qsl("under the hovered cross row %1 of the thickened underline reads %2 rather than the focus colour %3").arg(QString::number(row), saidAs(read), saidAs(tokens.focus))));
+        }
+        const QColor lastRow = TestPixels::sampled(hovered, QPoint(crossX, lastWashRow));
+        const QColor wantedLastRow = TestPixels::composited(tokens.hoverWash, behindTheLastRow);
+        QVERIFY2(TestPixels::readsAs(lastRow, wantedLastRow, scmInkTolerance),
+                 qPrintable(qsl("the hovered cross's wash does not end on row %1, just above the thickened underline: it reads %2 rather than %3")
+                                    .arg(QString::number(lastWashRow - mpTabBar->tabRect(0).top()), saidAs(lastRow), saidAs(wantedLastRow))));
         mpTabBar->clearFocus();
         mpTabBar->hide();
     }
@@ -830,6 +965,117 @@ private slots:
         const QColor ink = strongestInk(strip, wordBoxOf(*mpTabBar, 1));
         QVERIFY2(TestPixels::distance(ink, tokens.text) < TestPixels::distance(ink, tokens.mutedText),
                  qPrintable(qsl("the moved tab's word is written in %1 rather than the mark's text ink %2").arg(saidAs(ink), saidAs(tokens.text))));
+    }
+
+    // The strip paints the page behind itself, under its tabs and wherever none stands, and keeps doing so as the
+    // appearance changes
+    void test_theStripStandsOnThePage()
+    {
+        // theme-fixed: a window colour no appearance has, so only the strip's own paint can make the page
+        QPalette unlike = mpTabBar->palette();
+        unlike.setColor(QPalette::Window, Qt::magenta);
+        mpTabBar->setPalette(unlike);
+        for (const bool dark : {false, true}) {
+            if (dark) {
+                DarkTheme theme;
+                QPalette darkPalette = QApplication::palette();
+                theme.polish(darkPalette);
+                QApplication::setPalette(darkPalette);
+                QCoreApplication::processEvents();
+            }
+            const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+            const QImage strip = TestPixels::shot(mpTabBar);
+            for (const QPoint& at : {QPoint(0, 0), gapSpot(1), QPoint(mpTabBar->width() - 1, 0)}) {
+                const QColor read = TestPixels::sampled(strip, at);
+                QVERIFY2(TestPixels::readsAs(read, tokens.page, 0) && read.alpha() == 255,
+                         qPrintable(qsl("%1: at %2,%3 the strip stands on %4 rather than the page %5")
+                                            .arg(dark ? qsl("dark") : qsl("light"), QString::number(at.x()), QString::number(at.y()), saidAs(read), saidAs(tokens.page))));
+            }
+        }
+    }
+
+    // Qt draws a dragged tab as a see-through pixmap on a widget of its own, over the strip, and leaves its place empty
+    void test_aDraggedTabAndThePlaceItLeftStandOnThePage()
+    {
+        const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+        // theme-fixed: a window colour no appearance has, so only the strip's own paint can make the page
+        QPalette unlike = mpTabBar->palette();
+        unlike.setColor(QPalette::Window, Qt::magenta);
+        mpTabBar->setPalette(unlike);
+        mpTabBar->setCurrentIndex(0);
+        const QRect before = mpTabBar->tabRect(0);
+        const QPoint press(before.left() + before.width() / 4, before.center().y());
+        const auto send = [this](const QEvent::Type type, const Qt::MouseButton button, const Qt::MouseButtons buttons, const QPoint& at) {
+            QMouseEvent event(type, QPointF(at), QPointF(mpTabBar->mapToGlobal(at)), button, buttons, Qt::NoModifier);
+            QApplication::sendEvent(mpTabBar, &event);
+        };
+        const int along = 2 * QApplication::startDragDistance() + 20;
+        send(QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton, press);
+        send(QEvent::MouseMove, Qt::NoButton, Qt::LeftButton, press + QPoint(along / 2, 0));
+        send(QEvent::MouseMove, Qt::NoButton, Qt::LeftButton, press + QPoint(along, 0));
+        const auto release = qScopeGuard([&send, &press, along]() {
+            send(QEvent::MouseButtonRelease, Qt::LeftButton, Qt::NoButton, press + QPoint(along, 0));
+            QCoreApplication::processEvents();
+        });
+
+        // The widget Qt draws the dragged tab on is the bar's one child that is neither a cross nor a scroll button
+        QWidget* pMoving = nullptr;
+        for (QWidget* pChild : mpTabBar->findChildren<QWidget*>(Qt::FindDirectChildrenOnly)) {
+            if (!qobject_cast<QAbstractButton*>(pChild) && !pChild->isHidden()) {
+                pMoving = pChild;
+            }
+        }
+        if (!pMoving) {
+            QSKIP("Qt started no drag of the tab here, so there is no dragged tab to read");
+        }
+        // Qt places the dragged tab's widget while it paints the bar, so the first grab moves it and the second reads it
+        TestPixels::shot(mpTabBar);
+        const QRect moving = pMoving->geometry();
+        const QImage strip = TestPixels::shot(mpTabBar);
+        // In the dragged tab's own leading inset, clear of its word, and in the stretch of its old place it has left
+        const QPoint onTheDraggedTab(moving.left() + 1, lineOf(*mpTabBar, 0).center().y());
+        const QPoint inThePlaceLeft(before.left() + 1, lineOf(*mpTabBar, 0).center().y());
+        qInfo().noquote() << qsl("  the tab dragged from %1 is drawn at %2; it reads %3 and the place it left %4 on the page %5")
+                                     .arg(TestPixels::describe(before),
+                                          TestPixels::describe(moving),
+                                          saidAs(TestPixels::sampled(strip, onTheDraggedTab)),
+                                          saidAs(TestPixels::sampled(strip, inThePlaceLeft)),
+                                          saidAs(tokens.page));
+        QVERIFY2(moving.left() > before.left(), "SETUP: the dragged tab did not move off its place");
+        for (const QPoint& at : {onTheDraggedTab, inThePlaceLeft}) {
+            const QColor read = TestPixels::sampled(strip, at);
+            QVERIFY2(TestPixels::readsAs(read, tokens.page, 0) && read.alpha() == 255,
+                     qPrintable(qsl("during the drag the strip reads %1 at %2,%3 rather than the page %4").arg(saidAs(read), QString::number(at.x()), QString::number(at.y()), saidAs(tokens.page))));
+        }
+    }
+
+    // Scripts set their sheet after the tabs exist; a cross the design made then has the 14px box it had before the
+    // cross became a square as tall as the tab, which under a sheet would make the sheet's tabs taller
+    void test_aCrossMadeBeforeAScriptSheetGoesBackToItsBox()
+    {
+        const int square = mpTabBar->tabRect(0).height();
+        for (int i = 0; i < mpTabBar->count(); ++i) {
+            QCOMPARE(crossOf(i)->size(), QSize(square, square));
+        }
+        const auto restoreSheet = qScopeGuard([this]() {
+            mpTabBar->setStyleSheet(QString());
+        });
+        mpTabBar->setStyleSheet(qsl("QTabBar::tab { padding: 2px; }"));
+        QTRY_VERIFY(mpTabBar->expanding());
+        for (int i = 0; i < mpTabBar->count(); ++i) {
+            QVERIFY2(crossOf(i)->size() == QSize(uiDesign::scmTabCloseBoxSize, uiDesign::scmTabCloseBoxSize),
+                     qPrintable(qsl("under a script's sheet the cross on tab %1 is %2 rather than the %3px box it had before the design's square")
+                                        .arg(QString::number(i), TestPixels::describe(crossOf(i)->size()), QString::number(uiDesign::scmTabCloseBoxSize))));
+        }
+
+        mpTabBar->setStyleSheet(QString());
+        QTRY_VERIFY(!mpTabBar->expanding());
+        const int squareAgain = mpTabBar->tabRect(0).height();
+        for (int i = 0; i < mpTabBar->count(); ++i) {
+            QVERIFY2(crossOf(i)->size() == QSize(squareAgain, squareAgain),
+                     qPrintable(qsl("with the sheet gone the cross on tab %1 is %2, not a square as tall as the %3px tab")
+                                        .arg(QString::number(i), TestPixels::describe(crossOf(i)->size()), QString::number(squareAgain))));
+        }
     }
 
     // A tab bar whose script sheet draws the tabs still shows which profile has text waiting
@@ -1001,6 +1247,206 @@ private slots:
                                          saidAs(surface),
                                          QString::number(chromeReach),
                                          saidAs(QApplication::palette().color(QPalette::WindowText)))));
+    }
+
+    // Washed as a flat toolbar button is under the pointer, in a square centred in the surface between the line over the
+    // bar and the hairline, rows scmTabCloseWashInset to H - 5; what can be pressed is the whole square as tall as the tab
+    void test_aHoveredCrossStandsOnTheToolbarsWash()
+    {
+        const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+        const int inset = uiDesign::scmTabCloseWashInset;
+        mpTabBar->setCurrentIndex(0);
+        for (const int index : {2, 0}) {
+            QAbstractButton* pCross = crossOf(index);
+            QVERIFY(pCross);
+            const QRect square = pCross->geometry();
+            const int side = square.height();
+            QVERIFY2(side == mpTabBar->tabRect(index).height() && square.width() == side,
+                     qPrintable(qsl("SETUP: the cross on tab %1 is %2, not a square as tall as its tab").arg(QString::number(index), TestPixels::describe(square))));
+            const int left = square.left();
+            const int top = square.top();
+            const int x = square.center().x();
+            const int firstRow = top + inset;
+            const int lastRow = top + side - 2 - inset;
+            // Inside the wash's rounded corners, on its first and last rows and its first and last whole columns
+            const QList<QPoint> washed{QPoint(left + inset + 3, firstRow + 3),
+                                       QPoint(left + side - inset - 5, firstRow + 3),
+                                       QPoint(left + inset + 3, lastRow - 3),
+                                       QPoint(left + side - inset - 5, lastRow - 3),
+                                       QPoint(x, firstRow),
+                                       QPoint(x, lastRow),
+                                       QPoint(left + inset + 1, square.center().y()),
+                                       QPoint(left + side - inset - 2, square.center().y())};
+            // Just outside the wash, inside the square, and outside the square
+            const QList<QPoint> unwashed{QPoint(x, firstRow - 1),
+                                         QPoint(x, lastRow + 1),
+                                         QPoint(left + inset - 1, square.center().y()),
+                                         QPoint(left + side - inset, square.center().y()),
+                                         QPoint(left - 1, square.center().y()),
+                                         QPoint(left + side, square.center().y())};
+
+            // The hit area is the whole square
+            for (const QPoint& point : {square.topLeft(), square.topRight(), square.bottomLeft(), square.bottomRight(), square.center()}) {
+                QVERIFY2(mpTabBar->childAt(point) == pCross,
+                         qPrintable(qsl("a press at %1,%2 inside the cross's square on tab %3 misses the cross").arg(QString::number(point.x()), QString::number(point.y()), QString::number(index))));
+            }
+            for (const QPoint& point : {QPoint(left - 1, square.center().y()), QPoint(left + side, square.center().y())}) {
+                QVERIFY2(mpTabBar->childAt(point) != pCross,
+                         qPrintable(
+                                 qsl("a press at %1,%2 outside the cross's square on tab %3 lands on the cross").arg(QString::number(point.x()), QString::number(point.y()), QString::number(index))));
+            }
+
+            const QImage resting = TestPixels::shot(mpTabBar);
+            const QColor surface = commonestColour(resting);
+            // As QApplication marks the widget the pointer enters; a synthetic move does not reach a window nothing composites
+            pCross->setAttribute(Qt::WA_UnderMouse, true);
+            const QImage hovered = TestPixels::shot(mpTabBar);
+            pCross->setDown(true);
+            const QImage pressed = TestPixels::shot(mpTabBar);
+            pCross->setDown(false);
+            pCross->setAttribute(Qt::WA_UnderMouse, false);
+            const QImage released = TestPixels::shot(mpTabBar);
+
+            for (const QPoint& point : washed) {
+                const QColor behind = TestPixels::sampled(resting, point);
+                const QColor wantedHover = TestPixels::composited(tokens.hoverWash, behind);
+                const QColor readHover = TestPixels::sampled(hovered, point);
+                QVERIFY2(TestPixels::readsAs(readHover, wantedHover, scmInkTolerance),
+                         qPrintable(qsl("at %1,%2 in the wash of the cross under the pointer on tab %3 the strip reads %4 rather than the hover wash over %5, %6")
+                                            .arg(QString::number(point.x()), QString::number(point.y()), QString::number(index), saidAs(readHover), saidAs(behind), saidAs(wantedHover))));
+                const QColor wantedPress = TestPixels::composited(tokens.accentWash, behind);
+                const QColor readPress = TestPixels::sampled(pressed, point);
+                QVERIFY2(TestPixels::readsAs(readPress, wantedPress, scmInkTolerance),
+                         qPrintable(qsl("at %1,%2 in the wash of the cross held down on tab %3 the strip reads %4 rather than the pressed wash over %5, %6")
+                                            .arg(QString::number(point.x()), QString::number(point.y()), QString::number(index), saidAs(readPress), saidAs(behind), saidAs(wantedPress))));
+                QVERIFY2(TestPixels::readsAs(TestPixels::sampled(released, point), behind, 0),
+                         qPrintable(qsl("the cross the pointer left on tab %1 keeps a wash at %2,%3").arg(QString::number(index), QString::number(point.x()), QString::number(point.y()))));
+            }
+            for (const QPoint& point : unwashed) {
+                for (const QImage* pLit : {&hovered, &pressed}) {
+                    QVERIFY2(TestPixels::sampled(*pLit, point) == TestPixels::sampled(resting, point),
+                             qPrintable(qsl("the wash of the cross on tab %1 reaches %2,%3, outside rows %4 to %5")
+                                                .arg(QString::number(index), QString::number(point.x()), QString::number(point.y()), QString::number(firstRow), QString::number(lastRow))));
+                }
+            }
+
+            // Above the wash, plain surface up to the bar's top; below it, plain surface down to the hairline, which the
+            // chosen tab's underline covers and grows up from
+            const int lineRows = index == 0 ? uiDesign::scmTabUnderlineWidth : 1;
+            const QColor line = index == 0 ? tokens.accent : tokens.border;
+            for (const QImage* pLit : {&resting, &hovered, &pressed}) {
+                for (int row = top; row <= top + side - 1; ++row) {
+                    if (row >= firstRow && row <= lastRow) {
+                        continue;
+                    }
+                    const QColor read = TestPixels::sampled(*pLit, QPoint(x, row));
+                    const bool onTheLine = row > top + side - 1 - lineRows;
+                    QVERIFY2(TestPixels::readsAs(read, onTheLine ? line : surface, onTheLine ? scmInkTolerance : 0),
+                             qPrintable(qsl("in the cross's square on tab %1 row %2 reads %3 rather than %4")
+                                                .arg(QString::number(index), QString::number(row), saidAs(read), saidAs(onTheLine ? line : surface))));
+                }
+            }
+            qInfo().noquote() << qsl("  tab %1: a %2px square washed on rows %3 to %4, %5px of air over the wash and %6px under it before the %7px line")
+                                         .arg(QString::number(index),
+                                              QString::number(side),
+                                              QString::number(firstRow - top),
+                                              QString::number(lastRow - top),
+                                              QString::number(firstRow - top),
+                                              QString::number(top + side - 1 - lineRows - lastRow),
+                                              QString::number(lineRows));
+        }
+    }
+
+    // At a ratio of 2 an odd half pixel is a whole device pixel, so the glyph can stand in the middle of the wash
+    void test_theCrossGlyphIsCentredInItsWash_data()
+    {
+        QTest::addColumn<int>("side");
+        QTest::addColumn<qreal>("ratio");
+        for (const int side : {28, 29}) {
+            for (const qreal ratio : {1.0, 2.0}) {
+                QTest::newRow(qPrintable(qsl("%1px at ratio %2").arg(QString::number(side), QString::number(ratio)))) << side << ratio;
+            }
+        }
+    }
+
+    void test_theCrossGlyphIsCentredInItsWash()
+    {
+        QFETCH(int, side);
+        QFETCH(qreal, ratio);
+        QImage canvas(QSize(side, side) * ratio, QImage::Format_ARGB32_Premultiplied);
+        canvas.setDevicePixelRatio(ratio);
+        canvas.fill(Qt::transparent);
+        QPainter painter(&canvas);
+        QStyleOption option;
+        option.initFrom(mpTabBar);
+        option.state = QStyle::State_Enabled | QStyle::State_Raised;
+        option.rect = QRect(0, 0, side, side);
+        mpTabBar->style()->drawPrimitive(QStyle::PE_IndicatorTabClose, &option, &painter, nullptr);
+        painter.end();
+
+        // The wash's whole pixels along the square's middle row and column, where nothing but the glyph stands inside it
+        const int washAlpha = uiDesign::themeTokens().hoverWash.alpha();
+        QVERIFY2(washAlpha > 0, "SETUP: the hover wash is see-through, so it cannot be told from the surface");
+        const int middle = canvas.width() / 2;
+        int washLeft = -1;
+        int washRight = -1;
+        int washTop = -1;
+        int washBottom = -1;
+        for (int i = 0; i < canvas.width(); ++i) {
+            if (qAlpha(canvas.pixel(i, middle)) >= washAlpha) {
+                washLeft = washLeft < 0 ? i : washLeft;
+                washRight = i;
+            }
+            if (qAlpha(canvas.pixel(middle, i)) >= washAlpha) {
+                washTop = washTop < 0 ? i : washTop;
+                washBottom = i;
+            }
+        }
+        // The glyph's pixels half or more covered, so its antialiased fringe does not count against one side alone
+        QRect glyph;
+        for (int y = 0; y < canvas.height(); ++y) {
+            for (int x = 0; x < canvas.width(); ++x) {
+                if (qAlpha(canvas.pixel(x, y)) >= (255 + washAlpha) / 2) {
+                    glyph |= QRect(x, y, 1, 1);
+                }
+            }
+        }
+        QVERIFY2(washLeft >= 0 && washTop >= 0 && !glyph.isEmpty(), "the cross drew no wash or no glyph");
+        const int before = glyph.left() - washLeft;
+        const int after = washRight - glyph.right();
+        const int above = glyph.top() - washTop;
+        const int below = washBottom - glyph.bottom();
+        qInfo().noquote() << qsl("  a %1px square at ratio %2 is device pixels 0-%3; the wash is columns %4-%5 and rows %6-%7; the glyph columns %8-%9 and rows %10-%11: %12 before, %13 after, %14 "
+                                 "above and %15 below")
+                                     .arg(QString::number(side), QString::number(ratio), QString::number(canvas.width() - 1))
+                                     .arg(QString::number(washLeft), QString::number(washRight), QString::number(washTop), QString::number(washBottom))
+                                     .arg(QString::number(glyph.left()), QString::number(glyph.right()), QString::number(glyph.top()), QString::number(glyph.bottom()))
+                                     .arg(QString::number(before), QString::number(after), QString::number(above), QString::number(below));
+        const int inset = qRound(uiDesign::scmTabCloseWashInset * ratio);
+        QCOMPARE(washTop, inset);
+        QCOMPARE(washBottom, qRound((side - 1 - uiDesign::scmTabCloseWashInset) * ratio) - 1);
+        QCOMPARE(washRight - washLeft, washBottom - washTop);
+        QVERIFY2(std::abs((washLeft) - (canvas.width() - 1 - washRight)) <= 1,
+                 qPrintable(qsl("the wash stands %1 device pixels from the square's leading side and %2 from its trailing one")
+                                    .arg(QString::number(washLeft), QString::number(canvas.width() - 1 - washRight))));
+        QVERIFY2(std::abs(before - after) <= 1 && std::abs(above - below) <= 1,
+                 qPrintable(qsl("in a %1px square at ratio %2 the glyph stands %3 and %4 device pixels from the wash's sides and %5 and %6 from its top and bottom, off its middle")
+                                    .arg(QString::number(side), QString::number(ratio), QString::number(before), QString::number(after), QString::number(above), QString::number(below))));
+    }
+
+    void test_theCrossWashMatchesTheToolbarsFill()
+    {
+        crossWashMatchesTheToolbarsFill(qsl("light"));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        DarkTheme theme;
+        QPalette dark = QApplication::palette();
+        theme.polish(dark);
+        QApplication::setPalette(dark);
+        QCoreApplication::processEvents();
+        QVERIFY2(uiDesign::themeTokens().darkPage, "the dark palette did not take, so the second pass would repeat the first");
+        crossWashMatchesTheToolbarsFill(qsl("dark"));
     }
 
     void test_aHoveredTabChangesOnlyItsWordsInk()
