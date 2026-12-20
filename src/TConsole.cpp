@@ -2421,7 +2421,7 @@ void TConsole::focusOnSearchResultAndAnnounce(int searchX, int searchY)
 void TConsole::slot_searchBufferUp()
 {
     if (mpHost->getF3SearchEnabled()) {
-        buffer.clearSearchHighlights();
+        slot_clearSearchResults();
     }
 
     // The search term entry box is one widget that does not pass a mouse press
@@ -2435,7 +2435,7 @@ void TConsole::slot_searchBufferUp()
 
     if (mSearchQuery != mpBufferSearchBox->text()) {
         mSearchQuery = mpBufferSearchBox->text();
-        buffer.clearSearchHighlights();
+        slot_clearSearchResults();
         mCurrentSearchResult = buffer.lineBuffer.size();
     } else {
         // make sure the line to search from does not exceed the buffer, which can grow and shrink dynamically
@@ -2474,11 +2474,11 @@ void TConsole::slot_searchBufferUp()
 void TConsole::slot_searchBufferDown()
 {
     if (mpHost->getF3SearchEnabled()) {
-        buffer.clearSearchHighlights();
+        slot_clearSearchResults();
     }
     if (mSearchQuery != mpBufferSearchBox->text()) {
         mSearchQuery = mpBufferSearchBox->text();
-        buffer.clearSearchHighlights();
+        slot_clearSearchResults();
         mCurrentSearchResult = buffer.lineBuffer.size();
     }
     if (mSearchQuery.isEmpty() || buffer.lineBuffer.empty()) {

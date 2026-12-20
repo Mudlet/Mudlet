@@ -1296,6 +1296,18 @@ if(USE_GUI)
     # DwmSetWindowAttribute() in mudlet::toggleFullScreen()
     target_link_libraries(${LIB_MUDLET_APP_TARGET} PUBLIC dwmapi)
   endif()
+  # uiDesign asks X11 whether a compositing manager runs before it makes a popup see-through; without libxcb it
+  # assumes one does
+  if(UNIX AND NOT APPLE)
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+      pkg_check_modules(XCB QUIET IMPORTED_TARGET xcb)
+    endif()
+    if(XCB_FOUND)
+      target_link_libraries(${LIB_MUDLET_APP_TARGET} PRIVATE PkgConfig::XCB)
+      target_compile_definitions(${LIB_MUDLET_APP_TARGET} PRIVATE MUDLET_HAS_XCB)
+    endif()
+  endif()
 
   # qt-tags-widget is listed in mudlet_app_SRCS/HDRS, not add_subdirectory()'d, as its own
   # project has install() rules; a file upstream adds or renames has to be listed there too.

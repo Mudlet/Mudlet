@@ -25,6 +25,7 @@
 #include <QIcon>
 #include <QPersistentModelIndex>
 #include <QPixmap>
+#include <QPointer>
 #include <QSize>
 #include <QStyledItemDelegate>
 
@@ -95,6 +96,8 @@ protected:
     [[nodiscard]] Decoration composeDecoration(const int key, const int level, const ChevronState chevron, const bool dotSlot, const QPixmap& dot, const QPixmap& mark) const;
 
     TTreeWidget* mpTree = nullptr;
+    // Compared against, never called: the filter also sees its events while the tree is being destroyed
+    QPointer<QObject> mpViewport;
     int mIndentStep = 0;
     QColor mChevronInk;
     QColor mAccentBar;

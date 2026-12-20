@@ -1405,6 +1405,44 @@ private slots:
     QVERIFY2(checked == 10, qPrintable(qsl("found %1 item views in the editor, expected 10").arg(checked)));
     QVERIFY2(unnamed.isEmpty(), qPrintable(qsl("item views without an accessible name: %1").arg(unnamed.join(qsl(", ")))));
   }
+
+  // Adding a trigger with the tree's heading selected leaves both rows selected, so a click on the new trigger
+  // changes the selection but not the row the form shows; only a save writes the patterns typed there
+  void test_clickingTheShownTriggerKeepsItsUnsavedPatterns() {
+    mudlet::self()->slot_showScriptDialog();
+    QTest::qWait(100ms);
+    dlgTriggerEditor *pEditor = HostDialogs::of(mpHost).mpEditorDialog;
+    QVERIFY2(pEditor, "the editor dialog was not created");
+    pEditor->activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(pEditor));
+    pEditor->slot_showTriggers();
+    auto *pTree = pEditor->treeWidget_triggers;
+    QTreeWidgetItem *pHeading = pTree->topLevelItem(0);
+    QVERIFY(pHeading);
+    QTest::mouseClick(pTree->viewport(), Qt::LeftButton, Qt::NoModifier, pTree->visualItemRect(pHeading).center());
+    QTest::keyClick(pTree, Qt::Key_N, Qt::ControlModifier);
+    QTreeWidgetItem *pNew = pEditor->mpCurrentTriggerItem;
+    QVERIFY(pNew && pNew != pHeading);
+    QVERIFY2(pTree->selectedItems().size() > 1, "the heading is no longer selected beside the new trigger, so this no longer covers a click that only narrows the selection");
+
+    auto *pPattern = pEditor->mTriggerPatternEdit.at(0)->singleLineTextEdit_pattern;
+    pPattern->setFocus(Qt::MouseFocusReason);
+    QTest::keyClicks(pPattern, qsl("qa kept pattern"));
+    QTest::mouseClick(pTree->viewport(), Qt::LeftButton, Qt::NoModifier, pTree->visualItemRect(pNew).center());
+    QCOMPARE(pTree->selectedItems().size(), 1);
+    QCOMPARE(pPattern->toPlainText(), qsl("qa kept pattern"));
+
+    const int id = pNew->data(0, Qt::UserRole).toInt();
+
+    // A click that moves the form to another row still saves the row it leaves
+    QTest::mouseClick(pTree->viewport(), Qt::LeftButton, Qt::ControlModifier, pTree->visualItemRect(pHeading).center());
+    QCOMPARE(pTree->selectedItems().size(), 2);
+    QTest::mouseClick(pTree->viewport(), Qt::LeftButton, Qt::NoModifier, pTree->visualItemRect(pHeading).center());
+    QVERIFY(pEditor->mpCurrentTriggerItem != pNew);
+    TTrigger *pTrigger = mpHost->getTriggerUnit()->getTrigger(id);
+    QVERIFY(pTrigger);
+    QCOMPARE(pTrigger->getPatternsList(), QStringList{qsl("qa kept pattern")});
+  }
 };
 
 #include "TriggerEditorTest.moc"
