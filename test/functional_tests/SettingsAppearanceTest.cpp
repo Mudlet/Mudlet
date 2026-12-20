@@ -673,6 +673,29 @@ private slots:
                  qPrintable(qsl("a field is painted %1, nearer the card's %2 than the field surface's %3").arg(fill.name(), tokens.card.name(), tokens.field.name())));
     }
 
+    // A field draws selected text with its palette's Highlight and HighlightedText, which the recipe's selection rules set
+    void test_selectedTextInAFieldIsReadableInBothAppearances()
+    {
+        auto* pField = mpPreferences->lineEdit_logFileFolder;
+        QVERIFY2(pField, "the log folder field this case reads is not there any more");
+        for (const enums::Appearance appearance : {enums::Appearance::light, enums::Appearance::dark}) {
+            setAppearance(appearance);
+            const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+            const QPalette palette = pField->palette();
+            const QColor highlight = palette.color(QPalette::Active, QPalette::Highlight);
+            const QColor ink = palette.color(QPalette::Active, QPalette::HighlightedText);
+            const QColor drawnOn = uiDesign::blend(tokens.field, highlight, highlight.alphaF());
+            const qreal ratio = uiDesign::contrastRatio(ink, drawnOn);
+            QVERIFY2(ratio >= uiDesign::scmTextMinimumRatio,
+                     qPrintable(qsl("in the %1 appearance selected text in a field is %2 on %3, %4:1 against the %5:1 body text needs")
+                                        .arg(appearance == enums::Appearance::light ? qsl("light") : qsl("dark"),
+                                             ink.name(),
+                                             drawnOn.name(),
+                                             QString::number(ratio, 'f', 2),
+                                             QString::number(uiDesign::scmTextMinimumRatio, 'f', 1))));
+        }
+    }
+
     // Qt's stylesheet parser takes only pt and px for font-size and silently drops a
     // percentage, so the resolved font is the only proof a rule applied
     void test_theShellsHeadingsAreSetAtTheStepsTheScaleNames()

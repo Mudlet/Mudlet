@@ -275,6 +275,9 @@ surface, a 1px border, `scmRadiusInput`, the focus frame (below) on focus. Frami
 `QComboBox` or a `QAbstractSpinBox` from a stylesheet removes the arrows the
 platform draws inside it, so the sheet claims those two only once it has tinted
 arrow PNGs cached to point at, and otherwise leaves them the platform's frame.
+Selected text in a field is `accentText` on `accentSoft`, as a chosen table row
+is: `accentText` is walked to read on an accent wash, and on the solid accent
+it reads at under 2:1.
 
 Every single-line control the sheet draws - a line edit, a combo box, a spin
 box, a colour row and its opacity box - is one height, `scmInputHeight` (28px:
