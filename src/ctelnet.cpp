@@ -870,6 +870,7 @@ void cTelnet::connectIt(const QString& address, int port)
         // Held so the profile outlives this: each abort reports the connection it ends, and a handler of that
         // may close the profile
         ++mReconnectsOnStack;
+        mAbortedAttempt = mConnectAttempts;
         if (mSocket_ipV4.state() != QAbstractSocket::UnconnectedState) {
 #if defined(DEBUG_TELNET) && (DEBUG_TELNET & 4)
             qDebug().noquote().nospace() << "cTelnet::cTelnet::connectIt(" << address << ", " << port << ") INFO - IPv4 socket not disconnected, aborting exisiting connection.";
@@ -1696,6 +1697,8 @@ void cTelnet::finishDisconnection()
     const QString transportCloseReason = mTransportCloseReason;
     const auto timeOffset = mConnectionTimer.isValid() ? mConnectionTimer.elapsed() : 0;
     const quint64 attemptsBefore = mConnectAttempts;
+    // The connection a reconnect is aborting, not one a handler dialled since
+    const bool abortedByReconnect = reconnectOnStack() && mConnectAttempts == mAbortedAttempt;
 
     // A drain's deferred input was read before the connection closed, and no
     // later read will come to take it in
@@ -1745,8 +1748,9 @@ void cTelnet::finishDisconnection()
     mNeedDecompression = false;
     reset();
 
-    // Taken before a refused certificate sets it as well
-    const bool requested = mDontReconnect;
+    // Taken before a refused certificate sets it as well. A reconnect ending a connection was asked for too, and the
+    // socket's error is still the one an earlier connection ended with
+    const bool requested = mDontReconnect || abortedByReconnect;
     bool announced = false;
     if (!mpHost->isClosingDown()) {
 #if !defined(QT_NO_SSL)
@@ -1771,7 +1775,7 @@ void cTelnet::finishDisconnection()
 
             sslerr = !sslErrors.isEmpty() && !mpHost->mSslIgnoreAll;
             QStringList reasons;
-            if (mDontReconnect) {
+            if (requested) {
                 //: A reason why a secure connection to a game server ended, listed with the certificate errors that also ended it
                 reasons.append(tr("User Disconnected"));
             } else if (handshakeFailedBeforeCertificate) {
