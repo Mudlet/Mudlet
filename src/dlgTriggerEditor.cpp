@@ -10015,20 +10015,22 @@ void dlgTriggerEditor::slot_treeSelectionChanged()
             item = items.first();
         }
 
+        // A click that only drops other rows from the selection leaves the form on the row it shows. Reloading that
+        // row would throw away edits only a save writes back, such as a trigger's patterns.
         if (item) {
-            if (sender == treeWidget_scripts) {
+            if (sender == treeWidget_scripts && item != mpCurrentScriptItem) {
                 slot_scriptsSelected(item);
-            } else if (sender == treeWidget_keys) {
+            } else if (sender == treeWidget_keys && item != mpCurrentKeyItem) {
                 slot_keySelected(item);
-            } else if (sender == treeWidget_timers) {
+            } else if (sender == treeWidget_timers && item != mpCurrentTimerItem) {
                 slot_timerSelected(item);
-            } else if (sender == treeWidget_aliases) {
+            } else if (sender == treeWidget_aliases && item != mpCurrentAliasItem) {
                 slot_aliasSelected(item);
-            } else if (sender == treeWidget_actions) {
+            } else if (sender == treeWidget_actions && item != mpCurrentActionItem) {
                 slot_actionSelected(item);
             } else if (sender == treeWidget_variables) {
                 slot_variableSelected(item);
-            } else if (sender == treeWidget_triggers) {
+            } else if (sender == treeWidget_triggers && item != mpCurrentTriggerItem) {
                 slot_triggerSelected(item);
             }
         }
