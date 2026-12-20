@@ -44,6 +44,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QPainter>
+#include <QPointer>
 #include <QScopedValueRollback>
 #include <QScrollBar>
 #include <QShowEvent>
@@ -260,11 +261,12 @@ public:
     : QWidget(pTable)
     , mpTable(pTable)
     , mpBarColumnHead(new QWidget())
+    , mpHeader(pTable->horizontalHeader())
     {
         setAttribute(Qt::WA_StyledBackground);
         setAttribute(Qt::WA_TransparentForMouseEvents);
         pTable->addScrollBarWidget(mpBarColumnHead, Qt::AlignTop);
-        pTable->horizontalHeader()->installEventFilter(this);
+        mpHeader->installEventFilter(this);
         followTheHeader();
         raise();
     }
@@ -273,7 +275,7 @@ protected:
     // Where QTableView places the header, after any resize, restyle, change of font or of direction
     bool eventFilter(QObject* pWatched, QEvent* pEvent) override
     {
-        if (pWatched == mpTable->horizontalHeader() && (pEvent->type() == QEvent::Resize || pEvent->type() == QEvent::Move)) {
+        if (pWatched == mpHeader && (pEvent->type() == QEvent::Resize || pEvent->type() == QEvent::Move)) {
             followTheHeader();
         }
         return QWidget::eventFilter(pWatched, pEvent);
@@ -290,6 +292,9 @@ private:
 
     QTableView* mpTable = nullptr;
     QWidget* mpBarColumnHead = nullptr;
+    // Only compared, and as QObject: the filter also sees the header's events while the table destroys it, when a
+    // member call on the table, or a downcast to the header's own type, is undefined
+    QPointer<QObject> mpHeader;
 };
 
 void holdTheBarInsideTheFramesEnds(QAbstractScrollArea* pArea, const int clearance)
