@@ -36,7 +36,10 @@
 
 #include <QtTest/QtTest>
 
+#include <QLabel>
 #include <QLineEdit>
+#include <QPushButton>
+#include <QTabBar>
 
 #include "GroupedTest.h"
 
@@ -147,6 +150,131 @@ private slots:
         } else {
             QVERIFY2(shown.contains(refusal), qPrintable(shown));
             QVERIFY2(refusal.startsWith(qsl("Port number")) || !shown.contains(qsl("Port number")), qPrintable(shown));
+        }
+    }
+
+    // The name and address New asks for are on the "Connect to" tab, so New
+    // has to bring it forward from whichever tab the last game was shown on
+    void test_newShowsTheFieldsToFillIn()
+    {
+        auto* pDialog = dialog();
+        QVERIFY2(pDialog, "No connection dialog to test against");
+        pDialog->tabWidget_connectionInfo->setCurrentWidget(pDialog->tab_options);
+
+        pDialog->slot_addProfile();
+
+        QCOMPARE(pDialog->tabWidget_connectionInfo->currentWidget(), pDialog->tab_connection_info);
+    }
+
+    // While the name is still the placeholder the Offline button is off, so
+    // the notice must not offer it as the way to open the profile
+    void test_anUnnamedNewProfileIsAskedForItsName()
+    {
+        auto* pDialog = dialog();
+        QVERIFY2(pDialog, "No connection dialog to test against");
+
+        pDialog->slot_addProfile();
+
+        QString shown = pDialog->notificationAreaMessageBox->text();
+        QVERIFY2(!pDialog->offline_button->isEnabled(), "Offline was offered for a profile with only the placeholder name");
+        QVERIFY2(shown.contains(qsl("Please enter a name for this profile")), qPrintable(shown));
+        QVERIFY2(!shown.contains(qsl("Offline button")), qPrintable(shown));
+
+        pDialog->host_name_entry->setText(mProfileUrl);
+        shown = pDialog->notificationAreaMessageBox->text();
+        QVERIFY2(shown.contains(qsl("Please enter a name for this profile.")), qPrintable(shown));
+        QVERIFY2(!pDialog->connect_button->isEnabled(), "Connect was offered for a profile with only the placeholder name");
+
+        pDialog->host_name_entry->clear();
+        pDialog->profile_name_entry->setText(qsl("ConnDialogNewProfile-Named"));
+        shown = pDialog->notificationAreaMessageBox->text();
+        QVERIFY2(pDialog->offline_button->isEnabled(), "A named profile could not be opened offline");
+        QVERIFY2(shown.contains(qsl("Offline button")), qPrintable(shown));
+    }
+
+    void test_aNewProfilesTileFollowsTheNameTyped()
+    {
+        auto* pDialog = dialog();
+        QVERIFY2(pDialog, "No connection dialog to test against");
+        pDialog->slot_addProfile();
+        QListWidgetItem* pItem = pDialog->listWidget_profiles->currentItem();
+        QVERIFY(pItem);
+        const QSize size = pDialog->listWidget_profiles->iconSize();
+        auto tileShows = [&](const QString& name) {
+            return pItem->icon().pixmap(size).toImage() == pDialog->customIcon(name, std::nullopt).pixmap(size).toImage();
+        };
+        QVERIFY2(tileShows(pDialog->profile_name_entry->text()), "The new profile's tile does not show the placeholder to begin with");
+
+        const QString typed = qsl("ConnDialogNewProfile-Tile");
+        pDialog->profile_name_entry->setText(typed);
+
+        QVERIFY2(tileShows(typed), "The new profile's tile did not follow the name typed");
+
+        QVERIFY2(!pDialog->mProfileList.isEmpty(), "No existing profile to clash with");
+        pDialog->profile_name_entry->setText(pDialog->mProfileList.constFirst());
+        QVERIFY2(tileShows(dlgConnectionProfiles::tr("new profile name")), "The new profile's tile shows a name another profile already has");
+    }
+
+    // A profile saved under the placeholder's text keeps the artwork it was given
+    void test_aSavedProfileNamedLikeThePlaceholderKeepsItsTile()
+    {
+        auto* pDialog = dialog();
+        QVERIFY2(pDialog, "No connection dialog to test against");
+        const QString placeholderName = dlgConnectionProfiles::tr("new profile name");
+        QVERIFY(QDir().mkpath(MudletApp::getMudletPath(enums::profileHomePath, placeholderName)));
+        pDialog->mpTabBar->setCurrentIndex(dlgConnectionProfiles::scmMyGamesTab);
+        pDialog->fillout_form();
+        const auto saved = pDialog->findData(*pDialog->listWidget_profiles, placeholderName, dlgConnectionProfiles::csmNameRole);
+        QVERIFY2(!saved.isEmpty(), "The saved profile is not listed");
+        pDialog->listWidget_profiles->setCurrentItem(saved.first());
+        QPixmap artwork(pDialog->listWidget_profiles->iconSize());
+        artwork.fill(Qt::magenta);
+        saved.first()->setIcon(QIcon(artwork));
+
+        pDialog->profile_name_entry->setText(qsl("%1 renamed").arg(placeholderName));
+
+        QVERIFY2(saved.first()->icon().pixmap(artwork.size()).toImage() == artwork.toImage(), "A saved profile's artwork was replaced by a generated tile");
+        pDialog->profile_name_entry->setText(placeholderName);
+        QVERIFY(QDir(MudletApp::getMudletPath(enums::profileHomePath, placeholderName)).removeRecursively());
+        pDialog->fillout_form();
+    }
+
+    // Its address and port are how Mudlet recognises the tutorial, not a server
+    // to reach, and it has no character to sign in as
+    void test_theTutorialIsShownAsBuiltIntoMudlet()
+    {
+        auto* pDialog = dialog();
+        QVERIFY2(pDialog, "No connection dialog to test against");
+        pDialog->mpTabBar->setCurrentIndex(dlgConnectionProfiles::scmAllGamesTab);
+        const auto tutorials = pDialog->findData(*pDialog->listWidget_profiles, qsl("Mudlet Tutorial"), dlgConnectionProfiles::csmNameRole);
+        QVERIFY2(!tutorials.isEmpty(), "The catalog does not list the Mudlet Tutorial");
+        const QList<QWidget*> serverDetails{pDialog->host_name_entry, pDialog->port_entry, pDialog->port_ssl_tsl, pDialog->label_serverUrl, pDialog->label_port};
+        const QList<QWidget*> signIn{pDialog->login_entry, pDialog->character_password_entry, pDialog->label_characterName, pDialog->label_password};
+
+        pDialog->listWidget_profiles->setCurrentItem(tutorials.first());
+
+        QCOMPARE(pDialog->host_name_entry->text(), qsl("localhost"));
+        QVERIFY2(!pDialog->mpTutorialBuiltInLabel->isHidden(), "The tutorial is not said to be built into Mudlet");
+        for (QWidget* pWidget : serverDetails + signIn) {
+            QVERIFY2(pWidget->isHidden(), qPrintable(qsl("%1 is offered for the tutorial").arg(pWidget->objectName())));
+        }
+
+        // Renamed, it is no longer the tutorial, and its address is what it will connect to
+        const QSize size = pDialog->listWidget_profiles->iconSize();
+        const QImage tileBefore = tutorials.first()->icon().pixmap(size).toImage();
+        pDialog->profile_name_entry->setText(qsl("My tutorial"));
+        QVERIFY2(tutorials.first()->icon().pixmap(size).toImage() == tileBefore, "Only a new profile's tile should follow the name typed");
+        QVERIFY2(pDialog->mpTutorialBuiltInLabel->isHidden(), "A renamed tutorial is still said to be built into Mudlet");
+        for (QWidget* pWidget : serverDetails + signIn) {
+            QVERIFY2(!pWidget->isHidden(), qPrintable(qsl("%1 is missing from a renamed tutorial").arg(pWidget->objectName())));
+        }
+        pDialog->profile_name_entry->setText(qsl("Mudlet Tutorial"));
+
+        pDialog->slot_addProfile();
+
+        QVERIFY2(pDialog->mpTutorialBuiltInLabel->isHidden(), "A new profile is said to be built into Mudlet");
+        for (QWidget* pWidget : serverDetails + signIn) {
+            QVERIFY2(!pWidget->isHidden(), qPrintable(qsl("%1 is missing from a new profile").arg(pWidget->objectName())));
         }
     }
 };
