@@ -1508,6 +1508,16 @@ void TBuffer::endLocalFeedSequences()
 
 void TBuffer::translateToPlainText(std::string& incoming, const bool isFromServer)
 {
+    //******start of ai snippet
+    // Intercept custom in-band escape sequences (e.g., BatMUD ESC<nn...ESC>nn) before ANSI parsing.
+    // Returns immediately (zero overhead) when no custom delimiters are registered on mpHost.
+    // Intercept custom in-band escape sequences (e.g., BatMUD ESC<nn...ESC>nn) before ANSI parsing.
+    // Returns immediately (zero overhead) when no custom delimiters are registered on mpHost.
+    if (isFromServer && mpHost && mpHost->hasCustomEscapeDelimiters()) {
+        processCustomEscapeStream(incoming);
+    }
+
+    //****end of ai snippet
     // The mGot... latches and mIncompleteSequenceBytes persist between calls so
     // that a sequence split across Game Server packets still parses.
     // Locally generated text (feedTriggers(), MMCP chat messages, MXP
@@ -11404,4 +11414,550 @@ TChar TBuffer::restingCharacter(const TChar& character, const int line, const in
     TChar result = undrawn(character, lookIt->printed.at(printedIndex), lookIt->drawing);
     applyDrawing(result, copy->resting);
     return result;
+}
+
+static void updateTrackedAnsiSgr(std::string_view params, QColor& fg, QColor& bg, bool& bold, bool& italic, bool& underline, bool& blink, const QPointer<Host>& host)
+{
+    std::vector<int> codes;
+    size_t pos = 0;
+    while (pos <= params.size()) {
+        const size_t semi = params.find(';', pos);
+        const std::string_view tok = (semi == std::string_view::npos) ? params.substr(pos) : params.substr(pos, semi - pos);
+        int val = 0;
+        for (char c : tok) {
+            if (c >= '0' && c <= '9') {
+                val = val * 10 + (c - '0');
+            }
+        }
+        codes.push_back(val);
+        if (semi == std::string_view::npos) {
+            break;
+        }
+        pos = semi + 1;
+    }
+    for (size_t k = 0; k < codes.size(); ++k) {
+        const int c = codes[k];
+        if (c == 0) {
+            fg = host ? host->mFgColor : QColor(192, 192, 192);
+            bg = host ? host->mBgColor : QColor(0, 0, 0);
+            bold = false;
+            italic = false;
+            underline = false;
+            blink = false;
+        } else if (c == 1) {
+            bold = true;
+        } else if (c == 3) {
+            italic = true;
+        } else if (c == 4) {
+            underline = true;
+        } else if (c == 5) {
+            blink = true;
+        } else if (c == 22) {
+            bold = false;
+        } else if (c == 23) {
+            italic = false;
+        } else if (c == 24) {
+            underline = false;
+        } else if (c == 25) {
+            blink = false;
+        } else if (c >= 30 && c <= 37 && host) {
+            const QColor base[8] = {host->mBlack, host->mRed, host->mGreen, host->mYellow, host->mBlue, host->mMagenta, host->mCyan, host->mWhite};
+            const QColor bright[8] = {host->mLightBlack, host->mLightRed, host->mLightGreen, host->mLightYellow, host->mLightBlue, host->mLightMagenta, host->mLightCyan, host->mLightWhite};
+            fg = bold ? bright[c - 30] : base[c - 30];
+        } else if (c == 38 && k + 2 < codes.size() && codes[k + 1] == 5) {
+            const int idx = codes[k + 2];
+            QColor col;
+            if (idx >= 0 && idx < 16 && host) {
+                const QColor b[8] = {host->mBlack, host->mRed, host->mGreen, host->mYellow, host->mBlue, host->mMagenta, host->mCyan, host->mWhite};
+                const QColor br[8] = {host->mLightBlack, host->mLightRed, host->mLightGreen, host->mLightYellow, host->mLightBlue, host->mLightMagenta, host->mLightCyan, host->mLightWhite};
+                col = (idx >= 8) ? br[idx - 8] : b[idx];
+            } else if (idx >= 16 && idx <= 231) {
+                const int v = idx - 16;
+                col = QColor((v / 36) ? ((v / 36) * 40 + 55) : 0, ((v / 6) % 6) ? (((v / 6) % 6) * 40 + 55) : 0, (v % 6) ? ((v % 6) * 40 + 55) : 0);
+            } else if (idx >= 232 && idx <= 255) {
+                const int g = (idx - 232) * 10 + 8;
+                col = QColor(g, g, g);
+            }
+            if (col.isValid()) {
+                fg = col;
+            }
+            k += 2;
+        } else if (c == 38 && k + 4 < codes.size() && codes[k + 1] == 2) {
+            fg = QColor(codes[k + 2], codes[k + 3], codes[k + 4]);
+            k += 4;
+        } else if (c == 39) {
+            fg = host ? host->mFgColor : QColor(192, 192, 192);
+        } else if (c >= 40 && c <= 47 && host) {
+            const QColor base[8] = {host->mBlack, host->mRed, host->mGreen, host->mYellow, host->mBlue, host->mMagenta, host->mCyan, host->mWhite};
+            bg = base[c - 40];
+        } else if (c == 48 && k + 2 < codes.size() && codes[k + 1] == 5) {
+            const int idx = codes[k + 2];
+            QColor col;
+            if (idx >= 0 && idx < 16 && host) {
+                const QColor b[8] = {host->mBlack, host->mRed, host->mGreen, host->mYellow, host->mBlue, host->mMagenta, host->mCyan, host->mWhite};
+                const QColor br[8] = {host->mLightBlack, host->mLightRed, host->mLightGreen, host->mLightYellow, host->mLightBlue, host->mLightMagenta, host->mLightCyan, host->mLightWhite};
+                col = (idx >= 8) ? br[idx - 8] : b[idx];
+            } else if (idx >= 16 && idx <= 231) {
+                const int v = idx - 16;
+                col = QColor((v / 36) ? ((v / 36) * 40 + 55) : 0, ((v / 6) % 6) ? (((v / 6) % 6) * 40 + 55) : 0, (v % 6) ? ((v % 6) * 40 + 55) : 0);
+            } else if (idx >= 232 && idx <= 255) {
+                const int g = (idx - 232) * 10 + 8;
+                col = QColor(g, g, g);
+            }
+            if (col.isValid()) {
+                bg = col;
+            }
+            k += 2;
+        } else if (c == 48 && k + 4 < codes.size() && codes[k + 1] == 2) {
+            bg = QColor(codes[k + 2], codes[k + 3], codes[k + 4]);
+            k += 4;
+        } else if (c == 49) {
+            bg = host ? host->mBgColor : QColor(0, 0, 0);
+        }
+    }
+}
+
+bool TBuffer::isInlineVisualTag(std::string_view code) const
+{
+    if (code.empty()) {
+        return false;
+    }
+    return (!mCustomVisualCodes.reset.empty() && code == mCustomVisualCodes.reset) || (!mCustomVisualCodes.fg.empty() && code == mCustomVisualCodes.fg)
+           || (!mCustomVisualCodes.bg.empty() && code == mCustomVisualCodes.bg) || (!mCustomVisualCodes.bold.empty() && code == mCustomVisualCodes.bold)
+           || (!mCustomVisualCodes.italic.empty() && code == mCustomVisualCodes.italic) || (!mCustomVisualCodes.underline.empty() && code == mCustomVisualCodes.underline)
+           || (!mCustomVisualCodes.blink.empty() && code == mCustomVisualCodes.blink) || (!mCustomVisualCodes.reset2.empty() && code == mCustomVisualCodes.reset2);
+}
+
+bool TBuffer::isCustomInlineCode(std::string_view code) const
+{
+    if (code.empty()) {
+        return false;
+    }
+    for (const auto& entry : mCustomVisualCodes.inlineCodes) {
+        if (entry == code) {
+            return true;
+        }
+    }
+    return false;
+}
+
+QString TBuffer::decodeCustomBytes(std::string_view raw) const
+{
+    if (raw.empty()) {
+        return QString();
+    }
+    if (!mEncoding.isEmpty() && mEncoding.compare(QLatin1String("UTF-8"), Qt::CaseInsensitive) != 0) {
+        if (mEncoding.compare(QLatin1String("ISO 8859-1"), Qt::CaseInsensitive) == 0 || mEncoding.compare(QLatin1String("ISO-8859-1"), Qt::CaseInsensitive) == 0
+            || mEncoding.compare(QLatin1String("Latin1"), Qt::CaseInsensitive) == 0) {
+            return QString::fromLatin1(raw.data(), static_cast<qsizetype>(raw.size()));
+        }
+        QStringDecoder decoder(mEncoding.constData());
+        if (decoder.isValid()) {
+            return decoder.decode(QByteArrayView(raw.data(), static_cast<qsizetype>(raw.size())));
+        }
+    }
+    return QString::fromUtf8(raw.data(), static_cast<qsizetype>(raw.size()));
+}
+
+void TBuffer::applyCustomVisualOpen(std::string_view code, std::string_view arg, std::string& visibleOut)
+{
+    const bool isReset = (!mCustomVisualCodes.reset.empty() && code == mCustomVisualCodes.reset) || (!mCustomVisualCodes.reset2.empty() && code == mCustomVisualCodes.reset2);
+    if (isReset) {
+        mCustomStyleStack.clear();
+        if (!mCustomEscapeStack.isEmpty()) {
+            if (mCustomEscapeStack.last().body.size() + 2 <= scmMaxCustomBodyBytes) {
+                mCustomEscapeStack.last().body.append("#r");
+            }
+        } else {
+            visibleOut.append("\x1b[0m");
+        }
+        return;
+    }
+
+    if (mCustomStyleStack.isEmpty()) {
+        mCustomStyleStack.append(CustomStyleState{mCustomTrackedFg, mCustomTrackedBg, true, true, mCustomTrackedBold, mCustomTrackedItalics, mCustomTrackedUnderline, mCustomTrackedBlink});
+    }
+    CustomStyleState next = mCustomStyleStack.last();
+
+    if (!mCustomVisualCodes.fg.empty() && code == mCustomVisualCodes.fg) {
+        const QString hex = QString::fromLatin1(arg.data(), static_cast<qsizetype>(arg.size())).left(6);
+        const QColor parsed = QColor::fromString(QLatin1Char('#') + hex);
+        if (parsed.isValid()) {
+            next.hasFg = true;
+            next.fgColor = parsed;
+            if (!mCustomEscapeStack.isEmpty()) {
+                if (mCustomEscapeStack.last().body.size() + 7 <= scmMaxCustomBodyBytes) {
+                    mCustomEscapeStack.last().body.push_back('#');
+                    mCustomEscapeStack.last().body.append(arg.substr(0, 6));
+                }
+            } else {
+                visibleOut.append("\x1b[38;2;" + std::to_string(parsed.red()) + ";" + std::to_string(parsed.green()) + ";" + std::to_string(parsed.blue()) + "m");
+            }
+        }
+    } else if (!mCustomVisualCodes.bg.empty() && code == mCustomVisualCodes.bg) {
+        const QString hex = QString::fromLatin1(arg.data(), static_cast<qsizetype>(arg.size())).left(6);
+        const QColor parsed = QColor::fromString(QLatin1Char('#') + hex);
+        if (parsed.isValid()) {
+            next.hasBg = true;
+            next.bgColor = parsed;
+            if (!mCustomEscapeStack.isEmpty()) {
+                if (mCustomEscapeStack.last().body.size() + 8 <= scmMaxCustomBodyBytes) {
+                    mCustomEscapeStack.last().body.append("#,");
+                    mCustomEscapeStack.last().body.append(arg.substr(0, 6));
+                }
+            } else {
+                visibleOut.append("\x1b[48;2;" + std::to_string(parsed.red()) + ";" + std::to_string(parsed.green()) + ";" + std::to_string(parsed.blue()) + "m");
+            }
+        }
+    } else if (!mCustomVisualCodes.bold.empty() && code == mCustomVisualCodes.bold) {
+        next.bold = true;
+        if (mCustomEscapeStack.isEmpty()) {
+            visibleOut.append("\x1b[1m");
+        }
+    } else if (!mCustomVisualCodes.italic.empty() && code == mCustomVisualCodes.italic) {
+        next.italics = true;
+        if (mCustomEscapeStack.isEmpty()) {
+            visibleOut.append("\x1b[3m");
+        }
+    } else if (!mCustomVisualCodes.underline.empty() && code == mCustomVisualCodes.underline) {
+        next.underline = true;
+        if (mCustomEscapeStack.isEmpty()) {
+            visibleOut.append("\x1b[4m");
+        }
+    } else if (!mCustomVisualCodes.blink.empty() && code == mCustomVisualCodes.blink) {
+        next.blink = true;
+        if (mCustomEscapeStack.isEmpty()) {
+            visibleOut.append("\x1b[5m");
+        }
+    }
+
+    if (mCustomStyleStack.size() < scmMaxCustomNestingDepth) {
+        mCustomStyleStack.append(next);
+    }
+}
+
+void TBuffer::applyCustomVisualClose(std::string_view code, std::string& visibleOut)
+{
+    const bool isReset = (!mCustomVisualCodes.reset.empty() && code == mCustomVisualCodes.reset) || (!mCustomVisualCodes.reset2.empty() && code == mCustomVisualCodes.reset2);
+    if (isReset) {
+        mCustomStyleStack.clear();
+        if (!mCustomEscapeStack.isEmpty()) {
+            if (mCustomEscapeStack.last().body.size() + 2 <= scmMaxCustomBodyBytes) {
+                mCustomEscapeStack.last().body.append("#r");
+            }
+        } else {
+            visibleOut.append("\x1b[0m");
+        }
+        return;
+    }
+
+    if (!mCustomStyleStack.isEmpty()) {
+        mCustomStyleStack.removeLast();
+    }
+
+    if (!mCustomEscapeStack.isEmpty()) {
+        if (!mCustomVisualCodes.fg.empty() && code == mCustomVisualCodes.fg) {
+            if (mCustomStyleStack.size() <= 1 || !mCustomStyleStack.last().hasFg) {
+                if (mCustomEscapeStack.last().body.size() + 2 <= scmMaxCustomBodyBytes) {
+                    mCustomEscapeStack.last().body.append("#r");
+                }
+            } else {
+                const QByteArray hex = mCustomStyleStack.last().fgColor.name(QColor::HexRgb).toLatin1();
+                if (mCustomEscapeStack.last().body.size() + static_cast<size_t>(hex.size()) <= scmMaxCustomBodyBytes) {
+                    mCustomEscapeStack.last().body.append(hex.constData(), static_cast<size_t>(hex.size()));
+                }
+            }
+        } else if (!mCustomVisualCodes.bg.empty() && code == mCustomVisualCodes.bg) {
+            if (mCustomStyleStack.size() <= 1 || !mCustomStyleStack.last().hasBg) {
+                if (mCustomEscapeStack.last().body.size() + 3 <= scmMaxCustomBodyBytes) {
+                    mCustomEscapeStack.last().body.append("#,r");
+                }
+            } else {
+                const QByteArray hex = mCustomStyleStack.last().bgColor.name(QColor::HexRgb).toLatin1();
+                const std::string tag = std::string("#,") + std::string(hex.constData() + 1, static_cast<size_t>(hex.size() - 1));
+                if (mCustomEscapeStack.last().body.size() + tag.size() <= scmMaxCustomBodyBytes) {
+                    mCustomEscapeStack.last().body.append(tag);
+                }
+            }
+        }
+        return;
+    }
+
+    if (!mCustomVisualCodes.fg.empty() && code == mCustomVisualCodes.fg) {
+        if (!mCustomStyleStack.isEmpty() && mCustomStyleStack.last().hasFg && mCustomStyleStack.last().fgColor.isValid()) {
+            const QColor& fg = mCustomStyleStack.last().fgColor;
+            visibleOut.append("\x1b[38;2;" + std::to_string(fg.red()) + ";" + std::to_string(fg.green()) + ";" + std::to_string(fg.blue()) + "m");
+        } else {
+            visibleOut.append("\x1b[39m");
+        }
+    } else if (!mCustomVisualCodes.bg.empty() && code == mCustomVisualCodes.bg) {
+        if (!mCustomStyleStack.isEmpty() && mCustomStyleStack.last().hasBg && mCustomStyleStack.last().bgColor.isValid()) {
+            const QColor& bg = mCustomStyleStack.last().bgColor;
+            visibleOut.append("\x1b[48;2;" + std::to_string(bg.red()) + ";" + std::to_string(bg.green()) + ";" + std::to_string(bg.blue()) + "m");
+        } else {
+            visibleOut.append("\x1b[49m");
+        }
+    } else if (!mCustomVisualCodes.bold.empty() && code == mCustomVisualCodes.bold) {
+        if (mCustomStyleStack.isEmpty() || !mCustomStyleStack.last().bold) {
+            visibleOut.append("\x1b[22m");
+        }
+    } else if (!mCustomVisualCodes.italic.empty() && code == mCustomVisualCodes.italic) {
+        if (mCustomStyleStack.isEmpty() || !mCustomStyleStack.last().italics) {
+            visibleOut.append("\x1b[23m");
+        }
+    } else if (!mCustomVisualCodes.underline.empty() && code == mCustomVisualCodes.underline) {
+        if (mCustomStyleStack.isEmpty() || !mCustomStyleStack.last().underline) {
+            visibleOut.append("\x1b[24m");
+        }
+    } else if (!mCustomVisualCodes.blink.empty() && code == mCustomVisualCodes.blink) {
+        if (mCustomStyleStack.isEmpty() || !mCustomStyleStack.last().blink) {
+            visibleOut.append("\x1b[25m");
+        }
+    }
+
+    if (mCustomStyleStack.size() == 1) {
+        mCustomStyleStack.clear();
+    }
+}
+
+void TBuffer::resetCustomEscapeState()
+{
+    mCustomEscapeCarry.clear();
+    mCustomHeaderBuffer.clear();
+    mReadingCustomOpenHeader = false;
+    mReadingCustomCloseHeader = false;
+    mStrippingCustomCsi = false;
+    mNextChunkEndsWithPromptMarker = false;
+    mCustomTrackedInitialized = false;
+    mCustomTrackedBold = false;
+    mCustomTrackedItalics = false;
+    mCustomTrackedUnderline = false;
+    mCustomTrackedBlink = false;
+    mCustomEscapeStack.clear();
+    mCustomStyleStack.clear();
+}
+
+bool TBuffer::processCustomEscapeStream(std::string& incoming)
+{
+    const bool hasTrailingPromptMarker = std::exchange(mNextChunkEndsWithPromptMarker, false);
+    if (!mpHost || !mpHost->hasCustomEscapeDelimiters()) {
+        return false;
+    }
+    if (!mCustomTrackedInitialized) {
+        mCustomTrackedFg = mpHost->mFgColor;
+        mCustomTrackedBg = mpHost->mBgColor;
+        mCustomTrackedInitialized = true;
+    }
+    bool strippedPromptMarker = false;
+    if (hasTrailingPromptMarker && !incoming.empty() && incoming.back() == '\xff') {
+        incoming.pop_back();
+        strippedPromptMarker = true;
+    }
+
+    mCustomVisualCodes = mpHost->getCustomVisualCodes();
+
+    const std::string openSeq = mpHost->getCustomEscapeOpen().toUtf8().toStdString();
+    const std::string closeSeq = mpHost->getCustomEscapeClose().toUtf8().toStdString();
+    const std::string argSep = mpHost->getCustomEscapeArgSep().toUtf8().toStdString();
+
+    if (openSeq.empty() || closeSeq.empty()) {
+        return false;
+    }
+
+    std::string stream;
+    stream.reserve(mCustomEscapeCarry.size() + incoming.size());
+    stream.append(mCustomEscapeCarry);
+    stream.append(incoming);
+    mCustomEscapeCarry.clear();
+
+    std::string visibleOut;
+    visibleOut.reserve(stream.size());
+
+    const size_t maxDelimLen = std::max({openSeq.size(), closeSeq.size(), argSep.size()});
+    const std::string_view sv(stream);
+    size_t i = 0;
+    const size_t n = sv.size();
+
+    while (i < n) {
+        if (mStrippingCustomCsi) {
+            const char csiCh = sv[i++];
+            if (csiCh == '\xff') {
+                continue;
+            }
+            if (csiCh == '[' || (csiCh >= 0x20 && csiCh <= 0x3F)) {
+                continue;
+            }
+            mStrippingCustomCsi = false;
+            if (csiCh >= '@' && csiCh <= '~') {
+                continue;
+            }
+            --i;
+        }
+
+        if (n - i < maxDelimLen) {
+            const std::string_view tail = sv.substr(i);
+            const bool isPrefix = openSeq.starts_with(tail) || closeSeq.starts_with(tail) || (!argSep.empty() && argSep.starts_with(tail));
+            if (isPrefix) {
+                mCustomEscapeCarry.assign(tail.data(), tail.size());
+                break;
+            }
+        }
+
+        if (sv.substr(i, openSeq.size()) == openSeq) {
+            i += openSeq.size();
+            mReadingCustomOpenHeader = true;
+            mReadingCustomCloseHeader = false;
+            mCustomHeaderBuffer.clear();
+            continue;
+        }
+
+        if (mReadingCustomOpenHeader && !argSep.empty() && sv.substr(i, argSep.size()) == argSep) {
+            i += argSep.size();
+            const std::string code = mCustomHeaderBuffer.substr(0, 2);
+            const std::string arg = mCustomHeaderBuffer.size() > 2 ? mCustomHeaderBuffer.substr(2) : std::string();
+            mReadingCustomOpenHeader = false;
+            mCustomHeaderBuffer.clear();
+
+            if (isInlineVisualTag(code)) {
+                applyCustomVisualOpen(code, arg, visibleOut);
+            } else if (mCustomEscapeStack.size() < scmMaxCustomNestingDepth) {
+                mCustomEscapeStack.append(CustomEscapeFrame{code, arg, std::string(), true});
+            }
+            continue;
+        }
+
+        if (sv.substr(i, closeSeq.size()) == closeSeq) {
+            i += closeSeq.size();
+
+            if (mReadingCustomOpenHeader) {
+                const std::string code = mCustomHeaderBuffer.substr(0, 2);
+                const std::string inlinePayload = mCustomHeaderBuffer.size() > 2 ? mCustomHeaderBuffer.substr(2) : std::string();
+                mReadingCustomOpenHeader = false;
+                mCustomHeaderBuffer.clear();
+
+                if (isInlineVisualTag(code)) {
+                    applyCustomVisualOpen(code, std::string_view(), visibleOut);
+                    if (!inlinePayload.empty()) {
+                        if (!mCustomEscapeStack.isEmpty()) {
+                            if (mCustomEscapeStack.last().body.size() + inlinePayload.size() <= scmMaxCustomBodyBytes) {
+                                mCustomEscapeStack.last().body.append(inlinePayload);
+                            }
+                        } else {
+                            visibleOut.append(inlinePayload);
+                        }
+                    }
+                } else if (mCustomEscapeStack.size() < scmMaxCustomNestingDepth) {
+                    mCustomEscapeStack.append(CustomEscapeFrame{code, std::string(), inlinePayload, false});
+                }
+            }
+
+            mReadingCustomCloseHeader = true;
+            mCustomHeaderBuffer.clear();
+            continue;
+        }
+
+        const char ch = sv[i++];
+
+        if (mReadingCustomOpenHeader) {
+            const bool isDataTag = (mCustomHeaderBuffer.size() >= 2 && !isInlineVisualTag(std::string_view(mCustomHeaderBuffer).substr(0, 2)));
+            const size_t maxAllowed = isDataTag ? scmMaxCustomBodyBytes : scmMaxCustomHeaderBytes;
+            if (mCustomHeaderBuffer.size() < maxAllowed) {
+                mCustomHeaderBuffer.push_back(ch);
+            } else {
+                mReadingCustomOpenHeader = false;
+                if (!mCustomEscapeStack.isEmpty()) {
+                    if (mCustomEscapeStack.last().body.size() + mCustomHeaderBuffer.size() + 1 <= scmMaxCustomBodyBytes) {
+                        mCustomEscapeStack.last().body.append(mCustomHeaderBuffer);
+                        mCustomEscapeStack.last().body.push_back(ch);
+                    }
+                } else {
+                    visibleOut.append(mCustomHeaderBuffer);
+                    visibleOut.push_back(ch);
+                }
+                mCustomHeaderBuffer.clear();
+            }
+        } else if (mReadingCustomCloseHeader) {
+            mCustomHeaderBuffer.push_back(ch);
+
+            if (mCustomHeaderBuffer.size() == 2) {
+                const std::string closeCode = mCustomHeaderBuffer;
+                mReadingCustomCloseHeader = false;
+                mCustomHeaderBuffer.clear();
+
+                if (isInlineVisualTag(closeCode)) {
+                    applyCustomVisualClose(closeCode, visibleOut);
+                } else if (!mCustomEscapeStack.isEmpty() && mCustomEscapeStack.last().code == closeCode) {
+                    CustomEscapeFrame completed = mCustomEscapeStack.takeLast();
+                    emitCustomEscapeEvent(completed);
+
+                    const bool isInlineText = isCustomInlineCode(completed.code);
+                    if (!mCustomEscapeStack.isEmpty()) {
+                        if (isInlineText && mCustomEscapeStack.last().body.size() + completed.body.size() <= scmMaxCustomBodyBytes) {
+                            mCustomEscapeStack.last().body.append(completed.body);
+                        }
+                    } else if (isInlineText) {
+                        visibleOut.append(completed.body);
+                    }
+                } else if (!mCustomEscapeStack.isEmpty()) {
+                    if (mCustomEscapeStack.last().body.size() + closeSeq.size() + closeCode.size() <= scmMaxCustomBodyBytes) {
+                        mCustomEscapeStack.last().body.append(closeSeq);
+                        mCustomEscapeStack.last().body.append(closeCode);
+                    }
+                } else {
+                    visibleOut.append(closeSeq);
+                    visibleOut.append(closeCode);
+                }
+            }
+        } else if (!mCustomEscapeStack.isEmpty()) {
+            if (ch == '\x1b') {
+                if (i < n && sv[i] == '[') {
+                    ++i;
+                    mStrippingCustomCsi = true;
+                    while (i < n) {
+                        const char csiCh = sv[i++];
+                        if (csiCh >= '@' && csiCh <= '~') {
+                            mStrippingCustomCsi = false;
+                            break;
+                        }
+                    }
+                } else if (i == n) {
+                    mStrippingCustomCsi = true;
+                }
+            } else if (mCustomEscapeStack.last().body.size() < scmMaxCustomBodyBytes) {
+                mCustomEscapeStack.last().body.push_back(ch);
+            } else {
+                CustomEscapeFrame overflowed = mCustomEscapeStack.takeLast();
+                visibleOut.append(overflowed.body);
+                visibleOut.push_back(ch);
+            }
+        } else {
+            if (ch == '\x1b' && i < n && sv[i] == '[') {
+                const size_t sgrStart = i + 1;
+                size_t scan = sgrStart;
+                while (scan < n && ((sv[scan] >= '0' && sv[scan] <= '9') || sv[scan] == ';')) {
+                    ++scan;
+                }
+                if (scan < n && sv[scan] == 'm') {
+                    updateTrackedAnsiSgr(
+                            sv.substr(sgrStart, scan - sgrStart), mCustomTrackedFg, mCustomTrackedBg, mCustomTrackedBold, mCustomTrackedItalics, mCustomTrackedUnderline, mCustomTrackedBlink, mpHost);
+                }
+            }
+            visibleOut.push_back(ch);
+        }
+    }
+
+    incoming = std::move(visibleOut);
+    return true;
+}
+
+void TBuffer::emitCustomEscapeEvent(const CustomEscapeFrame& frame)
+{
+    if (!mpHost) {
+        return;
+    }
+
+    TEvent event{};
+    event.mArgumentList << QStringLiteral("sysCustomEscapeReceived") << decodeCustomBytes(frame.code) << decodeCustomBytes(frame.arg) << decodeCustomBytes(frame.body);
+    event.mArgumentTypeList = {ARGUMENT_TYPE_STRING, ARGUMENT_TYPE_STRING, ARGUMENT_TYPE_STRING, ARGUMENT_TYPE_STRING};
+    mpHost->raiseEvent(event);
 }
