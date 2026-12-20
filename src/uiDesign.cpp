@@ -1654,6 +1654,35 @@ QString itemCheckMarkStyleSheet(const QString& viewSelector, const ThemeTokens& 
     return choiceMarkRules(viewSelector + qsl("::indicator"), scmChoiceBoxRadius, inks.tick, inks.dash, inks.quietTick, inks.quietDash, inks, tokens);
 }
 
+QString tableStyleSheet(const QString& viewSelector, const ThemeTokens& tokens)
+{
+    const QString hairline = QString::number(scmInputBorderWidth);
+    QString rules = viewSelector
+                    + qsl(" { background-color: %1; color: %2; border: %3px solid %4; border-radius: %5px; selection-background-color: %6; selection-color: %7; outline: none; }")
+                              .arg(tokens.field.name(), tokens.text.name(), hairline, tokens.border.name(), QString::number(scmRadiusInput), tokens.accentSoft, tokens.accentText.name())
+                    + viewSelector + qsl(" QHeaderView { background: transparent; border: none; color: %1; }").arg(tokens.mutedText.name()) + viewSelector
+                    + qsl(" QHeaderView::section { background: transparent; color: %1; border: none; border-bottom: %2px solid %3; padding: %4px %5px; font-size: %6pt; }")
+                              .arg(tokens.mutedText.name(),
+                                   hairline,
+                                   tokens.separator.name(),
+                                   QString::number(scmInputPaddingVertical),
+                                   QString::number(scmInputPaddingHorizontal),
+                                   QString::number(typeSize(TypeStep::Caption)))
+                    // A line between the headings, or a sort chevron at a column's end reads as the next one's
+                    + viewSelector + qsl(" QHeaderView::section:!last { border-right: %1px solid %2; }").arg(hairline, tokens.separator.name());
+    const QString upArrow = themedArrowFile(tokens.mutedText, true, scmInputArrowSize);
+    const QString downArrow = themedArrowFile(tokens.mutedText, false, scmInputArrowSize);
+    if (!upArrow.isEmpty() && !downArrow.isEmpty()) {
+        // Inside the section's padding, with room kept for it in every section, or it stands at the section's edge
+        // against the next heading
+        const QString arrowPlace = qsl(" width: %1px; height: %1px; subcontrol-origin: padding; subcontrol-position: center right; position: relative; right: %2px; }")
+                                           .arg(QString::number(scmInputArrowSize), QString::number(scmInputPaddingHorizontal));
+        rules += viewSelector + qsl(" QHeaderView::section { padding-right: %1px; }").arg(QString::number(2 * scmInputPaddingHorizontal + scmInputArrowSize)) + viewSelector
+                 + qsl(" QHeaderView::up-arrow { image: url(\"%1\");").arg(upArrow) + arrowPlace + viewSelector + qsl(" QHeaderView::down-arrow { image: url(\"%1\");").arg(downArrow) + arrowPlace;
+    }
+    return rules;
+}
+
 QString treeBranchStyleSheet(const QString& viewSelector, const ThemeTokens& tokens, const QColor& surface)
 {
     const QString closed = themedGlyphFile(qsl(":/icons/about-chevron-right.svg"), tokens.mutedText, scmTreeBranchBoxSize, scmTreeBranchGlyphSize);
@@ -1840,7 +1869,9 @@ QString iconButtonStyleSheet(const QString& buttonSelector, const ThemeTokens& t
            + qsl(":hover { background-color: %1; }").arg(tokens.hoverSoft)
            // The frame's extra width comes out of the padding, so the glyph holds still
            + buttonSelector
-           + qsl(":focus { border: %1px solid %2; padding: %3px; }").arg(QString::number(scmFocusBorderWidth), tokens.focus.name(), QString::number(std::max(0, inset - scmFocusBorderWidth)));
+           + qsl(":focus { border: %1px solid %2; padding: %3px; }").arg(QString::number(scmFocusBorderWidth), tokens.focus.name(), QString::number(std::max(0, inset - scmFocusBorderWidth)))
+           // After :hover, so a switch that is on keeps its wash under the pointer; the glyph's QIcon::On ink is accentText
+           + buttonSelector + qsl(":checked { background-color: %1; }").arg(tokens.accentSoft);
 }
 
 namespace {
@@ -1981,9 +2012,13 @@ QString tabBarStyleSheet(const QString& tabWidgetSelector, const ThemeTokens& to
     const QString quietCross = themedGlyphFile(qsl(":/icons/editor-clear.svg"), tokens.mutedText, scmTabCloseBoxSize, scmTabCloseGlyphSize);
     const QString litCross = themedGlyphFile(qsl(":/icons/editor-clear.svg"), tokens.accentText, scmTabCloseBoxSize, scmTabCloseGlyphSize);
     if (!quietCross.isEmpty()) {
-        rules += bar + qsl("::close-button { image: url(\"%1\"); subcontrol-position: right; width: %2px; height: %2px; }").arg(quietCross, QString::number(scmTabCloseBoxSize));
+        // Washed under the pointer as a flat toolbar button is
+        rules += bar
+                 + qsl("::close-button { image: url(\"%1\"); subcontrol-position: right; width: %2px; height: %2px; border-radius: %3px; }")
+                           .arg(quietCross, QString::number(scmTabCloseBoxSize), QString::number(scmToolBarButtonRadius));
         if (!litCross.isEmpty()) {
-            rules += bar + qsl("::close-button:hover { image: url(\"%1\"); width: %2px; height: %2px; }").arg(litCross, QString::number(scmTabCloseBoxSize));
+            rules += bar + qsl("::close-button:hover { image: url(\"%1\"); width: %2px; height: %2px; background-color: %3; }").arg(litCross, QString::number(scmTabCloseBoxSize), tokens.hoverSoft);
+            rules += bar + qsl("::close-button:pressed { background-color: %1; }").arg(tokens.accentSoft);
         }
     }
     return rules;
@@ -2384,6 +2419,19 @@ bool scriptSheetTakesTheTabs(const QWidget* pScriptSheetHolder)
     return qApp->styleSheet().contains(qsl("QTabBar")) || (pScriptSheetHolder && pScriptSheetHolder->styleSheet().contains(qsl("QTabBar")));
 }
 
+bool scriptSheetTakes(const QString& className, const QWidget* pSheetTarget)
+{
+    if (qApp->styleSheet().contains(className)) {
+        return true;
+    }
+    for (const QWidget* pHolder = pSheetTarget ? pSheetTarget->parentWidget() : nullptr; pHolder; pHolder = pHolder->parentWidget()) {
+        if (pHolder->styleSheet().contains(className)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool prepareTabStrip(QTabBar* pTabBar)
 {
     if (!pTabBar) {
@@ -2687,7 +2735,7 @@ void addPaintDots(QPixmap& glyph, const QString& file, const ThemeTokens& tokens
 QPixmap identityGlyph(const QString& file, const IdentityColour& identity, const ThemeTokens& tokens)
 {
     QPixmap glyph = tintedGlyph(glyphPixmap(file), identityInk(identity, tokens));
-    const QPixmap fill = glyphFillPixmap(file);
+    const QPixmap fill = identity.filled ? glyphFillPixmap(file) : QPixmap();
     if (!fill.isNull()) {
         QPixmap washed = tintedGlyph(fill, identityFill(identity, tokens));
         QPainter painter(&washed);

@@ -1268,23 +1268,29 @@ describe("Tests the Client.GUI package offer", function()
   end
 
   it("acts on a Client.GUI offer sent as raw telnet rather than JSON (#7704)", function()
+    local previousClient = gmcp.Client
+    finally(function() gmcp.Client = previousClient end)
     local mark = offerRawTelnetGui("RegressRawGui", "7704")
     assert.is_truthy(downloadStarted(mark, "RegressRawGui"), "the raw telnet offer never reached the downloader: " .. displayedSince(mark))
   end)
 
-  it("keeps a raw telnet Client.GUI out of the gmcp table (#7034)", function()
+  -- the raw form is not JSON, so handed to the decoder as it came it would log an error (#7034)
+  it("gives a raw telnet Client.GUI offer to gmcp.Client.GUI as JSON would", function()
     -- an earlier spec may have left a gmcp.Client of its own behind, which would
     -- answer for this one
     local previousClient = gmcp.Client
-    finally(function() gmcp.Client = previousClient end)
+    local seen
+    local handler = registerAnonymousEventHandler("gmcp.Client.GUI", function()
+      seen = { version = gmcp.Client.GUI.version, url = gmcp.Client.GUI.url }
+    end)
+    finally(function()
+      killAnonymousEventHandler(handler)
+      gmcp.Client = previousClient
+    end)
     gmcp.Client = nil
     local mark = offerRawTelnetGui("RegressRawGuiTable", "7034")
-    -- the gmcp.Client check below would be just as happy with an offer that was
-    -- ignored outright, so prove first that this one was acted on
     assert.is_truthy(downloadStarted(mark, "RegressRawGuiTable"), "the offer never reached the downloader")
-    -- gmcp.Client.GUI stays nil either way, because parseJSON creates the parent
-    -- table before it fails on the payload - only the parent tells the two apart
-    assert.is_nil(gmcp.Client, "the raw telnet offer was pushed into the gmcp table")
+    assert.are.same({ version = "7034", url = offerUrl("RegressRawGuiTable") }, seen, "a gmcp.Client.GUI handler could not read the raw telnet offer")
   end)
 
   it("acts on a JSON Client.GUI offer whose version is a number", function()
@@ -1448,20 +1454,21 @@ describe("Tests the Client.GUI package offer", function()
     assert.is_falsy(downloadStarted(mark, name), displayedSince(mark))
   end)
 
+  -- a save postpones an install and refuses an uninstall, so each step waits one out first
+  local function waitForSaveToPass()
+    for _ = 1, 100 do
+      if installPackage("") == nil then
+        return
+      end
+      pumpEvents(50)
+    end
+  end
+
   -- the version recorded for an interface that has since been uninstalled
   -- belongs to no installed copy, so it must not stand for one installed later
   it("forgets the recorded Client.GUI version once that package is uninstalled", function()
     local name = "mudlet-spec-forgottengui"
     finally(cleanUpServedGuis)
-    -- a save postpones an install and refuses an uninstall, so each step waits one out first
-    local function waitForSaveToPass()
-      for _ = 1, 100 do
-        if installPackage("") == nil then
-          return
-        end
-        pumpEvents(50)
-      end
-    end
     local result = offerServedGui(name, minimalGuiPackage, "10662")
     assert.same({name}, result.guis)
     waitForSaveToPass()
@@ -1473,6 +1480,70 @@ describe("Tests the Client.GUI package offer", function()
 
     local mark = offerGui('{"version": "10662", "url": "' .. offerUrl(name) .. '"}', name)
     assert.is_truthy(shownSince(mark, "Upgrading the GUI to new version '10662'"), displayedSince(mark))
+  end)
+
+  -- a game whose interface keeps itself up to date from Lua offers it with
+  -- upgrade set to false, so an installed copy stays whatever version is offered
+  it("leaves an installed Client.GUI package alone when it is offered at another version with upgrade set to false", function()
+    local name = "mudlet-spec-noupgradegui"
+    finally(cleanUpServedGuis)
+    assert.same({name}, offerServedGui(name, minimalGuiPackage, "10664").guis)
+
+    local mark = offerGui('{"version": "10665", "url": "' .. offerUrl(name) .. '", "upgrade": false}', name)
+    assert.is_falsy(shownSince(mark, "Upgrading the GUI"), displayedSince(mark))
+    assert.is_falsy(downloadStarted(mark, name), displayedSince(mark))
+    assert.is_true(table.contains(getPackages(), name), "the installed interface was removed")
+    assert.is_false(gmcp.Client.GUI.upgrade, "the upgrade key did not reach the gmcp table")
+  end)
+
+  -- an interface that updates itself uninstalls and reinstalls itself, which
+  -- resets the recorded version, so only the upgrade key keeps the next offer
+  -- from replacing the updated copy
+  it("leaves a Client.GUI package that reinstalled itself alone when it is offered with upgrade set to false", function()
+    local name = "mudlet-spec-selfupdatedgui"
+    finally(cleanUpServedGuis)
+    local result = offerServedGui(name, minimalGuiPackage, "10666")
+    assert.same({name}, result.guis)
+    waitForSaveToPass()
+    assert.is_true(uninstallPackage(name), "the served interface could not be uninstalled")
+    waitForSaveToPass()
+    assert.is_true(installPackage(result.downloaded), "the interface could not be put back by hand")
+    waitForSaveToPass()
+    assert.is_true(table.contains(getPackages(), name), "the interface put back by hand was not registered")
+
+    local mark = offerGui('{"version": "10666", "url": "' .. offerUrl(name) .. '", "upgrade": false}', name)
+    assert.is_falsy(shownSince(mark, "Upgrading the GUI"), displayedSince(mark))
+    assert.is_falsy(downloadStarted(mark, name), displayedSince(mark))
+    assert.is_true(table.contains(getPackages(), name), "the interface put back by hand was removed")
+  end)
+
+  it("downloads a Client.GUI package that is not installed when it is offered with upgrade set to false", function()
+    local previousClient = gmcp.Client
+    finally(function() gmcp.Client = previousClient end)
+    local mark = offerGui('{"version": "5", "url": "' .. offerUrl("RegressNoUpgradeGui") .. '", "upgrade": false}', "RegressNoUpgradeGui")
+    assert.is_truthy(downloadStarted(mark, "RegressNoUpgradeGui"), "an interface that is not installed was not downloaded: " .. displayedSince(mark))
+  end)
+
+  -- some games' GMCP serializers can only write strings, as for baseui
+  it("leaves an installed Client.GUI package alone when it is offered with upgrade set to the string false", function()
+    local name = "mudlet-spec-noupgradestringgui"
+    finally(cleanUpServedGuis)
+    assert.same({name}, offerServedGui(name, minimalGuiPackage, "10667").guis)
+
+    local mark = offerGui('{"version": "10668", "url": "' .. offerUrl(name) .. '", "upgrade": " False "}', name)
+    assert.is_falsy(shownSince(mark, "Upgrading the GUI"), displayedSince(mark))
+    assert.is_falsy(downloadStarted(mark, name), displayedSince(mark))
+  end)
+
+  it("upgrades an installed Client.GUI package when it is offered at another version with upgrade set to true", function()
+    local name = "mudlet-spec-upgradegui"
+    finally(cleanUpServedGuis)
+    assert.same({name}, offerServedGui(name, minimalGuiPackage, "10669").guis)
+    waitForSaveToPass()
+
+    local mark = offerGui('{"version": "10670", "url": "' .. offerUrl(name) .. '", "upgrade": true}', name)
+    assert.is_truthy(shownSince(mark, "Upgrading the GUI to new version '10670'"), displayedSince(mark))
+    assert.is_truthy(downloadStarted(mark, name), displayedSince(mark))
   end)
 
   -- an upgrade has to replace the installed copy of the package offered, even

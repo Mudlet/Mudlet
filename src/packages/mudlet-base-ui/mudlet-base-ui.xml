@@ -2181,7 +2181,10 @@ end
 -- Not in a client's phone layout, though, for an interface that does not say
 -- it fits a phone: the client leaves that one out, which would leave none.
 function BaseUI.standAside(_, packageName)
+  BaseUI.endGuiInstallWait()
   if getConfig("mobileLayout") == true and not fitsPhone(packageName) then
+    BaseUI.syncMapButton()
+    BaseUI.syncMapPoll()
     return
   end
   BaseUI.settings.standingAside = packageName or "the game's interface"
@@ -2242,6 +2245,8 @@ function BaseUI.uninstall()
     killAnonymousEventHandler(id)
   end
   BaseUI.eventHandlerIds = {}
+  BaseUI.endGuiInstallWait()
+  BaseUI.giveMapButtonBack()
   BaseUI.killVitalsTriggers()
   BaseUI.killConditionTrigger()
   if BaseUI.textEnemyTimer then
@@ -2250,6 +2255,10 @@ function BaseUI.uninstall()
   if BaseUI.settleTimerId then
     killTimer(BaseUI.settleTimerId)
     BaseUI.settleTimerId = nil
+  end
+  if BaseUI.mapPollTimer then
+    killTimer(BaseUI.mapPollTimer)
+    BaseUI.mapPollTimer = nil
   end
   -- before the settings that record the tint as ours are thrown away, and while
   -- the chat panes it also matches are still there
@@ -2358,6 +2367,105 @@ function BaseUI.createMapper()
     name = "BaseUI_map",
     x = "0%", y = "0%", width = "100%", height = "100%",
   }, BaseUI.sections.map)
+  -- the profile's one mapper can be older than the dock, made by a mapping script's
+  -- own map command, and would stay underneath it
+  BaseUI.map:raise()
+end
+
+-- A mapping script makes rooms without raising anything the dock listens for, so the
+-- map is also looked for every two seconds while the placeholder is up. Not while a
+-- game's interface may be installing, as one that loads a map as it installs opens its
+-- own map window afterwards, and a mapper made here in between would refuse it that.
+local function mapPollWanted()
+  local placeholder = BaseUI.mapPlaceholder
+  return placeholder ~= nil and not placeholder.hidden and BaseUI.container ~= nil
+    and not BaseUI.dormant() and not (BaseUI.laidOutCompact or BaseUI.compactWindow())
+    and not BaseUI.map and not BaseUI.mapInWindow and not BaseUI.guiInstallPending
+end
+
+function BaseUI.syncMapPoll()
+  if mapPollWanted() then
+    if not BaseUI.mapPollTimer then
+      BaseUI.mapPollTimer = tempTimer(2, function()
+        BaseUI.checkMapData()
+      end, true)
+    end
+  elseif BaseUI.mapPollTimer then
+    killTimer(BaseUI.mapPollTimer)
+    BaseUI.mapPollTimer = nil
+  end
+end
+
+-- Left to itself, the map button opens a second map in a dock of its own beside a
+-- placeholder, so while the placeholder is up the button is taken to make the mapper
+-- there. Not while a game's interface may be installing, as that can take the button too.
+local function mapButtonWanted()
+  local placeholder = BaseUI.mapPlaceholder
+  return placeholder ~= nil and not placeholder.hidden and BaseUI.container ~= nil
+    and not BaseUI.dormant() and not (BaseUI.laidOutCompact or BaseUI.compactWindow())
+    and not BaseUI.map and not BaseUI.mapInWindow and not BaseUI.guiInstallPending
+    and not (getMapWidgetGeometry and getMapWidgetGeometry())
+end
+
+-- Only a button left at "default" is taken, and only one taken here is given back,
+-- so a choice a script made for it stands
+function BaseUI.syncMapButton()
+  if not mapButtonWanted() then
+    BaseUI.giveMapButtonBack()
+  elseif not BaseUI.mapButtonTaken and getConfig("mapperButton") == "default" then
+    setConfig("mapperButton", "scripted")
+    BaseUI.mapButtonTaken = true
+  end
+end
+
+function BaseUI.giveMapButtonBack()
+  if not BaseUI.mapButtonTaken then
+    return
+  end
+  BaseUI.mapButtonTaken = nil
+  if getConfig("mapperButton") == "scripted" then
+    setConfig("mapperButton", "default")
+  end
+end
+
+-- The mapper goes into the map section even with no rooms yet, and the button, given
+-- back, shows and hides it from then on
+function BaseUI.mapButtonPressed()
+  if not BaseUI.mapButtonTaken then
+    return
+  end
+  if not mapButtonWanted() then
+    BaseUI.giveMapButtonBack()
+    return
+  end
+  if BaseUI.container.minimized and not BaseUI.sectionFloating("map") then
+    BaseUI.container:restore()
+  end
+  BaseUI.mapPlaceholder:hide()
+  BaseUI.createMapper()
+  BaseUI.syncMapButton()
+  BaseUI.syncMapPoll()
+end
+
+-- The game's interface is downloaded after this and installed later still.
+-- sysServerGuiInstalled says when that is over, but an offer that installs nothing,
+-- such as of the version already there, says nothing, so the wait has an end.
+function BaseUI.serverGuiOffered()
+  BaseUI.endGuiInstallWait()
+  BaseUI.guiInstallPending = tempTimer(60, function()
+    BaseUI.endGuiInstallWait()
+    BaseUI.syncMapButton()
+    BaseUI.syncMapPoll()
+  end)
+  BaseUI.syncMapButton()
+  BaseUI.syncMapPoll()
+end
+
+function BaseUI.endGuiInstallWait()
+  if BaseUI.guiInstallPending then
+    killTimer(BaseUI.guiInstallPending)
+    BaseUI.guiInstallPending = nil
+  end
 end
 
 -- the embedded mapper shows a clipped "load or create a map" widget while the
@@ -2398,6 +2506,8 @@ function BaseUI.checkMapData(event)
     BaseUI.mapPlaceholder:hide()
   end
   BaseUI.createMapper()
+  BaseUI.syncMapButton()
+  BaseUI.syncMapPoll()
 end
 
 -- Games lay their text out for 80 columns and the main console cuts off the rest, so
@@ -2923,6 +3033,8 @@ function BaseUI.layoutDock()
   end
   if BaseUI.compactWindow() then
     BaseUI.layoutCompact()
+    BaseUI.syncMapButton()
+    BaseUI.syncMapPoll()
     return
   end
   -- The map, not made while the window was compact, waits for the next map or
@@ -2942,6 +3054,9 @@ function BaseUI.layoutDock()
   end
   -- the map lets a background picture through only while it is in the dock
   syncMapBackground()
+  -- building, hiding, showing, standing aside and changing layouts all pass through here
+  BaseUI.syncMapButton()
+  BaseUI.syncMapPoll()
 end
 
 -- Geyser has no dragging back into a parent, so this is the way back. It is
@@ -3682,7 +3797,9 @@ function BaseUI.addChatMessage()
   BaseUI.chats.all:decho(text)
   BaseUI.noteChatActivity("all")
   local channel = type(message.channel) == "string" and message.channel:lower() or ""
-  local family = channel:find("tell", 1, true) and "tells" or "channels"
+  -- anchored: a name only containing "tell" is a channel of its own, such as
+  -- Achaea's army channel "armytell"
+  local family = channel:find("^g?tell") and "tells" or "channels"
   BaseUI.chats[family]:decho(text)
   BaseUI.noteChatActivity(family)
 end
@@ -4004,6 +4121,14 @@ for _, stat in ipairs(msdpStats) do
   onEvent("msdp." .. stat.max, "BaseUI.updateMsdpVitals")
 end
 onEvent("mapOpenEvent", "BaseUI.checkMapData")
+-- a map window a script opens keeps the map, and the button goes back to it
+onEvent("sysMapWindowOpened", "BaseUI.syncMapButton")
+onEvent("sysMapButtonActivated", "BaseUI.mapButtonPressed")
+-- spelled as the game spells it, like the room events below
+onEvent("gmcp.Client.GUI", "BaseUI.serverGuiOffered")
+onEvent("gmcp.client.gui", "BaseUI.serverGuiOffered")
+-- the same offer over ATCP, whose event names have no dots
+onEvent("ClientGUI", "BaseUI.serverGuiOffered")
 onEvent("sysMapDownloadEvent", "BaseUI.checkMapData")
 onEvent("sysMapAreaChanged", "BaseUI.checkMapData")
 onEvent("gmcp.Room.Info", "BaseUI.checkMapData")

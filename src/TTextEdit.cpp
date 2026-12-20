@@ -2,7 +2,7 @@
  *   Copyright (C) 2008-2012 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2014-2016, 2018-2023, 2026 by Stephen Lyons             *
- *                                               - slysven@virginmedia.com *
+ *                                                        - slysven1@pm.me *
  *   Copyright (C) 2016-2017 by Ian Adkins - ieadkins@gmail.com            *
  *   Copyright (C) 2017 by Chris Reid - WackyWormer@hotmail.com            *
  *   Copyright (C) 2018 by Huadong Qi - novload@outlook.com                *
@@ -45,9 +45,11 @@
 #include "TTextProperties.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <span>
 #include <QResizeEvent>
 #include <QtEvents>
 #include <QtGlobal>
@@ -77,6 +79,77 @@
 #include <optional>
 
 using namespace std::chrono_literals;
+
+namespace {
+// Part of a cell, in eighths of its width and height
+struct CellPart
+{
+    quint8 left, right, top, bottom;
+};
+
+// The block elements (U+2580 to U+259F) that are solid rectangles; the shades
+// U+2591 to U+2593 are left to the font, whose dot pattern they are.
+qsizetype blockElementParts(const char16_t ch, std::array<CellPart, 2>& parts)
+{
+    constexpr CellPart upperLeft{0, 4, 0, 4}, upperRight{4, 8, 0, 4}, lowerLeft{0, 4, 4, 8}, lowerRight{4, 8, 4, 8};
+    constexpr CellPart upperHalf{0, 8, 0, 4}, lowerHalf{0, 8, 4, 8}, leftHalf{0, 4, 0, 8};
+    const auto one = [&parts](const CellPart part) {
+        parts[0] = part;
+        return 1;
+    };
+    const auto two = [&parts](const CellPart first, const CellPart second) {
+        parts[0] = first;
+        parts[1] = second;
+        return 2;
+    };
+    if (ch >= 0x2581 && ch <= 0x2588) {
+        // Lower one eighth up to full block
+        return one({0, 8, static_cast<quint8>(8 - (ch - 0x2580)), 8});
+    }
+    if (ch >= 0x2589 && ch <= 0x258F) {
+        // Left seven eighths down to left one eighth
+        return one({0, static_cast<quint8>(8 - (ch - 0x2588)), 0, 8});
+    }
+    switch (ch) {
+    case 0x2580:
+        return one(upperHalf);
+    case 0x2590:
+        return one({4, 8, 0, 8});
+    case 0x2594:
+        return one({0, 8, 0, 1});
+    case 0x2595:
+        return one({7, 8, 0, 8});
+    case 0x2596:
+        return one(lowerLeft);
+    case 0x2597:
+        return one(lowerRight);
+    case 0x2598:
+        return one(upperLeft);
+    case 0x2599:
+        return two(leftHalf, lowerRight);
+    case 0x259A:
+        return two(upperLeft, lowerRight);
+    case 0x259B:
+        return two(upperHalf, lowerLeft);
+    case 0x259C:
+        return two(upperHalf, lowerRight);
+    case 0x259D:
+        return one(upperRight);
+    case 0x259E:
+        return two(upperRight, lowerLeft);
+    case 0x259F:
+        return two(upperRight, lowerHalf);
+    default:
+        return 0;
+    }
+}
+
+QRectF cellPartRect(const QRect& cell, const CellPart& part)
+{
+    return QRectF(QPointF(cell.x() + cell.width() * part.left / 8.0, cell.y() + cell.height() * part.top / 8.0),
+                  QPointF(cell.x() + cell.width() * part.right / 8.0, cell.y() + cell.height() * part.bottom / 8.0));
+}
+} // namespace
 
 // Renders text on screen
 // Text data stored separately in a TBuffer
@@ -562,6 +635,10 @@ void TTextEdit::showNewLines()
             ti->setCursorPosition(totalCharacterCount);
             QAccessibleTextRemoveEvent event(this, totalCharacterCount, QString());
             QAccessible::updateAccessibility(&event);
+            return;
+        }
+
+        if (TLuaInterpreter::speechSilenced()) {
             return;
         }
 
@@ -1188,10 +1265,13 @@ int TTextEdit::paintGraphemeForeground(QPainter& painter, TGlyphCache& glyphCach
     /* Check for advanced underline styles and and for linked characters, for
      * those we draw decorations manually to support custom colors and advanced
      * underlines.*/
-    const bool hasLink = charStyle.linkIndex() > 0;
-    const bool useQtUnderline = (attributes & TChar::Underline) && !(attributes & (TChar::UnderlineWavy | TChar::UnderlineDotted | TChar::UnderlineDashed)) && !hasLink;
-    const bool useQtOverline = (attributes & TChar::Overline) && !hasLink;
-    const bool useQtStrikeOut = (attributes & TChar::StrikeOut) && !hasLink;
+    std::array<CellPart, 2> blockParts;
+    const qsizetype blockPartCount = grapheme.size() == 1 ? blockElementParts(grapheme.at(0).unicode(), blockParts) : 0;
+    // A filled block has no glyph for Qt to decorate, so its lines are drawn by hand as a link's are
+    const bool drawsPlainDecorations = charStyle.linkIndex() > 0 || blockPartCount > 0;
+    const bool useQtUnderline = (attributes & TChar::Underline) && !(attributes & (TChar::UnderlineWavy | TChar::UnderlineDotted | TChar::UnderlineDashed)) && !drawsPlainDecorations;
+    const bool useQtOverline = (attributes & TChar::Overline) && !drawsPlainDecorations;
+    const bool useQtStrikeOut = (attributes & TChar::StrikeOut) && !drawsPlainDecorations;
 
     // const bool isConcealed = attributes & TChar::Concealed;
     // const int altFontIndex = charStyle.alternateFont();
@@ -1220,6 +1300,14 @@ int TTextEdit::paintGraphemeForeground(QPainter& painter, TGlyphCache& glyphCach
         }
         painter.drawText(textRect, Qt::AlignCenter | Qt::TextDontClip | Qt::TextSingleLine, grapheme.toString());
         inkBottom = glyphCache.inkBottom(textRect, grapheme, style);
+    } else if (blockPartCount > 0) {
+        // Filled rather than drawn from the font: a font's block glyphs reach past
+        // the cell, and are placed by its advance rather than the cell width, so
+        // they sit a fraction of a pixel off the background fill of the same cell.
+        glyphCache.flush(painter);
+        for (const CellPart& part : std::span(blockParts).first(static_cast<size_t>(blockPartCount))) {
+            painter.fillRect(cellPartRect(textRect, part), effectiveFgColor);
+        }
     } else if (grapheme.size() != 1 || grapheme.at(0) != QChar::Space) {
         inkBottom = glyphCache.queueCentered(painter, textRect, grapheme, style, effectiveFgColor);
     }
@@ -1227,13 +1315,13 @@ int TTextEdit::paintGraphemeForeground(QPainter& painter, TGlyphCache& glyphCach
     // Draw custom decorations (colored underlines, overlines, strikethrough)
     if (attributes & (TChar::Underline | TChar::Overline | TChar::StrikeOut)) {
         glyphCache.flush(painter);
-        drawCustomDecorations(painter, effectiveFgColor, textRect, charStyle);
+        drawCustomDecorations(painter, effectiveFgColor, textRect, charStyle, drawsPlainDecorations);
     }
     // Rounded out, and a pixel more for antialiasing at the edge of the outline
     return std::max(qCeil(inkBottom) + 1, textRect.y() + textRect.height());
 }
 
-void TTextEdit::drawCustomDecorations(QPainter& painter, const QColor& defaultColor, const QRect& textRect, const TChar& charStyle) const
+void TTextEdit::drawCustomDecorations(QPainter& painter, const QColor& defaultColor, const QRect& textRect, const TChar& charStyle, const bool drawsPlainLines) const
 {
     const TChar::AttributeFlags attributes = charStyle.allDisplayAttributes();
 
@@ -1274,7 +1362,6 @@ void TTextEdit::drawCustomDecorations(QPainter& painter, const QColor& defaultCo
         bool isWavy = attributes & TChar::UnderlineWavy;
         bool isDotted = attributes & TChar::UnderlineDotted;
         bool isDashed = attributes & TChar::UnderlineDashed;
-        bool isLinked = linkIndex > 0;
 
         if (isWavy) {
             // Draw wavy underline
@@ -1310,8 +1397,8 @@ void TTextEdit::drawCustomDecorations(QPainter& painter, const QColor& defaultCo
             painter.drawLine(textRect.left(), underlineY, textRect.right(), underlineY);
 
         } else {
-            // Solid underline - draw for linked characters (Qt didn't draw them)
-            if (isLinked) {
+            // Solid underline, which Qt has not drawn
+            if (drawsPlainLines) {
                 pen.setStyle(Qt::SolidLine);
                 painter.setPen(pen);
                 painter.drawLine(textRect.left(), underlineY, textRect.right(), underlineY);
@@ -1319,8 +1406,8 @@ void TTextEdit::drawCustomDecorations(QPainter& painter, const QColor& defaultCo
         }
     }
 
-    // Draw overline decorations (only for linked characters since Qt draws them for non-linked)
-    if ((attributes & TChar::Overline) && linkIndex > 0) {
+    // Overline and strikethrough, which Qt has not drawn
+    if ((attributes & TChar::Overline) && drawsPlainLines) {
         QPen pen(overlineColor);
         pen.setWidth(lineWidth);
         pen.setStyle(Qt::SolidLine);
@@ -1328,8 +1415,7 @@ void TTextEdit::drawCustomDecorations(QPainter& painter, const QColor& defaultCo
         painter.drawLine(textRect.left(), overlineY, textRect.right(), overlineY);
     }
 
-    // Draw strikethrough decorations (only for linked characters since Qt draws them for non-linked)
-    if ((attributes & TChar::StrikeOut) && linkIndex > 0) {
+    if ((attributes & TChar::StrikeOut) && drawsPlainLines) {
         QPen pen(strikeoutColor);
         pen.setWidth(lineWidth);
         pen.setStyle(Qt::SolidLine);
@@ -2117,6 +2203,18 @@ void TTextEdit::mouseMoveEvent(QMouseEvent* event)
     } else {
         mPA = cursorLocation;
         mPB = mDragStart;
+    }
+    // Both ends sit on the first code unit of a character, but mPB is the last one selected, so it takes the rest of its character
+    if (!mCtrlSelecting && mMouseTrackLevel < 2 && mPB.y() >= 0 && mPB.y() < static_cast<int>(mpBuffer->lineBuffer.size())) {
+        const QString& endLine = mpBuffer->lineBuffer.at(mPB.y());
+        if (mPB.x() >= 0 && mPB.x() < static_cast<int>(endLine.size())) {
+            QTextBoundaryFinder graphemes(QTextBoundaryFinder::Grapheme, endLine);
+            graphemes.setPosition(mPB.x());
+            const int nextCharacter = static_cast<int>(graphemes.toNextBoundary());
+            if (nextCharacter > mPB.x() + 1) {
+                mPB.setX(nextCharacter - 1);
+            }
+        }
     }
     if (mMouseTrackLevel == 2) {
         expandSelectionToWords();
@@ -2950,22 +3048,14 @@ void TTextEdit::searchSelectionOnline()
     QDesktopServices::openUrl(QUrl(url));
 }
 
+// TConsole::openSearch() decides where the field is and gives it the keyboard
 void TTextEdit::slot_copySelectionToSearchBar()
 {
     if (!establishSelectedText()) {
         return;
     }
 
-    QString selectedText = getSelectedText(QChar::LineFeed).trimmed();
-
-    if (mudlet::self()->dactionInputLine->isChecked()) {
-        // If hidden then reveal as if pressed Alt-L
-        mudlet::self()->dactionInputLine->setChecked(false);
-        mudlet::self()->mpCurrentActiveHost->setCompactInputLine(false);
-    }
-    mpConsole->mpBufferSearchBox->setText(selectedText);
-    mpConsole->mpBufferSearchBox->setFocus();
-    mpConsole->mpBufferSearchBox->selectAll();
+    mpConsole->mpBufferSearchBox->setText(getSelectedText(QChar::LineFeed).trimmed());
 }
 
 QString TTextEdit::getSelectedText(const QChar& newlineChar, const bool showTimestamps)

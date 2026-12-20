@@ -54,6 +54,7 @@
  */
 
 #include <QDataStream>
+#include <QDockWidget>
 #include <QSaveFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -62,6 +63,8 @@
 #include <QHostAddress>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QPointer>
 #include <QProgressDialog>
@@ -581,6 +584,26 @@ private:
             }
         }
         return nullptr;
+    }
+
+    dlgMapper* toolbarMapper() const
+    {
+        QDockWidget* pDock = mudlet::self()->getMainWindowDockWidget(qsl("map_%1").arg(mProfileName));
+        return pDock ? qobject_cast<dlgMapper*>(pDock->widget()) : nullptr;
+    }
+
+    static QString overlayReport(const QFrame* overlay, const QWidget* map)
+    {
+        const QRect box = overlay->geometry();
+        return qsl("the empty state is %1x%2 at %3,%4 (it asks for %5x%6) in a map of %7x%8")
+                .arg(box.width())
+                .arg(box.height())
+                .arg(box.x())
+                .arg(box.y())
+                .arg(overlay->sizeHint().width())
+                .arg(overlay->sizeHint().height())
+                .arg(map->width())
+                .arg(map->height());
     }
 
     // A reply reports its progress no more often than an interval of Qt's own,
@@ -1853,6 +1876,79 @@ private slots:
         QVERIFY2(dialogLivedThroughTheLoad, "the file dialog was deleted while its finished() was still loading the map");
         settleDeferredDeletes();
         QVERIFY2(!dialog, "the file dialog was never deleted");
+    }
+
+    // The toolbar's map dock builds its mapper before the dock has a size, and the 2D map only gets its own once
+    // the dock is shown, so the empty state has to follow that first size or it stays as small as the unlaid map
+    void test_theEmptyStateOfTheToolbarsMapFillsOutOnceTheDockIsShown()
+    {
+        TMap* pMap = mpHost->mpMap.data();
+        pMap->mapClear();
+        // An area change still queued would reposition the empty state by itself, after the dock is shown
+        qApp->processEvents();
+        mudlet::self()->slot_showMapperDialog();
+        dlgMapper* pMapper = toolbarMapper();
+        QVERIFY2(pMapper, "the main toolbar's map action built no map dock");
+        auto* overlay = pMapper->findChild<QFrame*>(qsl("emptyStateOverlay"));
+        QVERIFY2(overlay, "the mapper has no empty-state overlay");
+        QTRY_VERIFY2(overlay->isVisible(), "the empty map in the toolbar's dock shows no empty state");
+
+        T2DMap* p2dMap = pMapper->mp2dMap;
+        QVERIFY2(p2dMap->width() >= overlay->sizeHint().width() + 20 && p2dMap->height() >= overlay->sizeHint().height() + 20,
+                 qPrintable(qsl("the map in the dock is only %1x%2, too small to show the empty state at its own size").arg(p2dMap->width()).arg(p2dMap->height())));
+        QVERIFY2(p2dMap->rect().contains(overlay->geometry()), qPrintable(overlayReport(overlay, p2dMap)));
+        QVERIFY2(overlay->width() >= overlay->sizeHint().width(), qPrintable(overlayReport(overlay, p2dMap)));
+        QCOMPARE(overlay->layout()->contentsMargins(), QMargins(20, 16, 20, 16));
+        QCOMPARE(overlay->layout()->spacing(), 10);
+        auto* label = overlay->findChild<QLabel*>();
+        QVERIFY2(label && label->isVisible(), "the empty state left out its text in a map with room for it");
+    }
+
+    // The starter UI's map section leaves the 2D map about 155x120, which is smaller than the empty state with all
+    // three of its buttons; it has to give up room around them rather than cut them off or start above the map
+    void test_theEmptyStateFitsAMapAsSmallAsTheStarterUisMapSection()
+    {
+        TMap* pMap = mpHost->mpMap.data();
+        pMap->mapClear();
+        dlgMapper* pMapper = toolbarMapper();
+        if (!pMapper) {
+            mudlet::self()->slot_showMapperDialog();
+            pMapper = toolbarMapper();
+        }
+        QVERIFY2(pMapper, "the main toolbar's map action built no map dock");
+        auto* overlay = pMapper->findChild<QFrame*>(qsl("emptyStateOverlay"));
+        QVERIFY2(overlay, "the mapper has no empty-state overlay");
+        T2DMap* p2dMap = pMapper->mp2dMap;
+        const auto unfixed = qScopeGuard([p2dMap]() {
+            p2dMap->setMinimumSize(0, 0);
+            p2dMap->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+        });
+        p2dMap->setFixedSize(155, 120);
+        pMap->setMmpMapLocation(mpMapServer->url(qsl("/mmp.xml")));
+        QTRY_COMPARE(p2dMap->size(), QSize(155, 120));
+        QTRY_VERIFY2(overlay->isVisible(), "the empty map shows no empty state");
+        QPushButton* downloadButton = emptyStateDownloadButton(overlay);
+        QVERIFY2(downloadButton && !downloadButton->isHidden(), "the empty state does not offer the game's map, so it has only two buttons to fit");
+
+        QTRY_VERIFY2(p2dMap->rect().contains(overlay->geometry()), qPrintable(overlayReport(overlay, p2dMap)));
+        const auto buttons = overlay->findChildren<QPushButton*>();
+        for (QPushButton* button : buttons) {
+            const QRect onMap(button->mapTo(p2dMap, QPoint(0, 0)), button->size());
+            QVERIFY2(p2dMap->rect().contains(onMap), qPrintable(qsl("\"%1\" is not all inside the map; %2").arg(button->text(), overlayReport(overlay, p2dMap))));
+            QVERIFY2(button->width() >= button->sizeHint().width(), qPrintable(qsl("\"%1\" is too narrow for its text; %2").arg(button->text(), overlayReport(overlay, p2dMap))));
+        }
+        auto* label = overlay->findChild<QLabel*>();
+        QVERIFY(label);
+        if (label->isVisible()) {
+            QVERIFY2(label->height() >= label->heightForWidth(label->width()), qPrintable(qsl("the empty state's text is cut off; %1").arg(overlayReport(overlay, p2dMap))));
+        }
+
+        // and once the map has room again it looks as it always did
+        p2dMap->setFixedSize(300, 250);
+        QTRY_COMPARE(p2dMap->size(), QSize(300, 250));
+        QTRY_COMPARE(overlay->layout()->contentsMargins(), QMargins(20, 16, 20, 16));
+        QVERIFY2(label->isVisible(), "the empty state's text did not come back once the map had room for it");
+        QVERIFY2(p2dMap->rect().contains(overlay->geometry()), qPrintable(overlayReport(overlay, p2dMap)));
     }
 };
 

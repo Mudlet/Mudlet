@@ -7095,7 +7095,8 @@ describe("Tests installing a module whose XML cannot be read", function()
     assert.is_true(waitForProfileSaveToPass(), "a profile save was still running")
 
     assert.is_true(installModule(path))
-    pumpEvents(300)
+    -- the handler's reload waits for the install's profile save, which takes as long as the machine makes it
+    waitUntil(function() return #seen >= 4 end, 10000)
 
     assert.is_true(reloaded, "SETUP: the module was never announced, so nothing reloaded it")
     assert.is_true(moduleInstalled(name))

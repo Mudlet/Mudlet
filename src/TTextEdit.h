@@ -5,7 +5,7 @@
  *   Copyright (C) 2008-2011 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2015, 2018, 2020, 2026 by Stephen Lyons                 *
- *                                               - slysven@virginmedia.com *
+ *                                                        - slysven1@pm.me *
  *   Copyright (C) 2016-2017 by Ian Adkins - ieadkins@gmail.com            *
  *   Copyright (C) 2017 by Chris Reid - WackyWormer@hotmail.com            *
  *   Copyright (C) 2018 by Huadong Qi - novload@outlook.com                *
@@ -282,7 +282,8 @@ private:
     void paintBackgrounds(QPainter&, const LineLayout&, const QRect& cleared = QRect(), const QColor& clearedTo = QColor()) const;
     // Returns the y just below the deepest ink it painted.
     int paintForegrounds(QPainter&, TGlyphCache&, const LineLayout&, const QRect& clip = QRect()) const;
-    void drawCustomDecorations(QPainter&, const QColor&, const QRect&, const TChar&) const;
+    // drawsPlainLines: also the solid lines Qt draws with a glyph, for cells it drew none for
+    void drawCustomDecorations(QPainter&, const QColor&, const QRect&, const TChar&, bool drawsPlainLines) const;
     int layoutGrapheme(LineLayout& layout, const QPoint& cursor, QStringView grapheme, const int column, const int line, const TChar& charStyle) const;
     void resolveRunColors(GraphemeRun&, const TChar&, bool caretIsHere) const;
     int paintGraphemeForeground(QPainter&, TGlyphCache&, const GraphemeRun&, const TChar&) const;

@@ -5,7 +5,7 @@
  *   Copyright (C) 2008-2011 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2018-2019, 2022-2023, 2026 by Stephen Lyons             *
- *                                               - slysven@virginmedia.com *
+ *                                                        - slysven1@pm.me *
  *   Copyright (C) 2023 by Lecker Kebap - Leris@mudlet.org                 *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
@@ -29,6 +29,7 @@
 #include "enums.h"
 #include "utils.h"
 
+#include <QHash>
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QString>
@@ -38,6 +39,7 @@
 class Host;
 class KeyUnit;
 class QMimeData;
+class QTimer;
 class TConsole;
 
 class TCommandLine : public QPlainTextEdit //QLineEdit
@@ -66,6 +68,8 @@ public:
     void removeBlacklist(const QString&);
     void clearBlacklist();
     void adjustHeight();
+    // The height that shows that many rows in full, frame and document margins included
+    int heightForRows(const int) const;
     TConsole* console() const;
     // Copies the last game window, miniconsole or user window selection while that window is visible, else the
     // one in this line's own console; false when there was nothing to copy
@@ -80,6 +84,9 @@ public:
     bool claimsShortcutOverride(const QKeyEvent*) const;
     // Called after claiming a ShortcutOverride: macOS sends no key press for a claimed Ctrl+Tab, so this posts one
     static void pressClaimedControlTab(QObject* receiver, const QKeyEvent* override);
+    // Qt leaves a palette's placeholder at the application's, or the text at half its alpha, which is unreadable on
+    // the dim pairs a profile can pick, the default grey on black among them
+    static void setReadablePlaceholder(QPalette& palette);
     // For a key pressed in another window of the profile's, such as a floating map, that nothing there used
     bool takeKeyPress(QKeyEvent*);
 
@@ -136,9 +143,12 @@ private:
     bool handleCtrlTabChange(QKeyEvent* key, int tabNumber);
     bool handleTextSizeKey(QKeyEvent*);
     void restoreHistory();
-    int heightForRows(const int) const;
     void centerRows();
     QMargins frameSides() const;
+    void scheduleAliasHighlight();
+    void refreshAliasHighlight();
+    bool aliasHighlightEnabled() const;
+    void offerAliasHighlightCallout();
 
     QPointer<Host> mpHost;
     enums::CommandLineType mType = enums::UnknownCommandLine;
@@ -164,6 +174,26 @@ private:
     KeyEdit mLastKeyEdit = KeyEdit::Other;
     int mLastKeyEditRevision = -1;
     int mLastKeyEditPosition = -1;
+
+    struct AliasHighlight
+    {
+        int start = 0;
+        int end = 0;
+        bool operator==(const AliasHighlight&) const = default;
+    };
+    // Document positions of what the aliases would match if the line were sent now
+    QList<AliasHighlight> mAliasHighlights;
+    QTextCharFormat mAliasTintFormat;
+    bool mAliasHighlightPending = false;
+    QTimer* mpAliasRecheckTimer = nullptr;
+    bool mAliasTextEdited = false;
+    bool mAliasCalloutOffered = false;
+    // Per command, offsets relative to it; valid while the alias tree hashes to mAliasPreviewState
+    QHash<QString, QList<AliasHighlight>> mAliasPreviewCache;
+    size_t mAliasPreviewState = 0;
+    qsizetype mAliasPreviewCacheLength = 0;
+    inline static constexpr int scmMaxAliasPreviewCommands = 64;
+    inline static constexpr qsizetype scmMaxAliasPreviewCacheLength = 65536;
 
     class UserEditScope
     {

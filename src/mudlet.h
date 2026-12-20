@@ -6,7 +6,7 @@
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2016 by Chris Leacy - cleacy1972@gmail.com              *
  *   Copyright (C) 2015-2016, 2018-2019, 2021-2024 by Stephen Lyons        *
- *                                               - slysven@virginmedia.com *
+ *                                                        - slysven1@pm.me *
  *   Copyright (C) 2016-2018 by Ian Adkins - ieadkins@gmail.com            *
  *   Copyright (C) 2022 by Thiago Jung Bauermann - bauermann@kolabnow.com  *
  *                                                                         *
@@ -90,6 +90,7 @@ class dlgPackageExporter;
 class dlgProfilePreferences;
 class dlgTriggerEditor;
 class Host;
+class MudletWebExport;
 #ifdef INCLUDE_MCPSERVER
 class TMCPServer;
 #endif
@@ -198,8 +199,9 @@ public:
     // Out of line so mudlet.h needs no more than a forward declaration -
     // converting the QPointer this returns wants the complete type
     QDockWidget* getMainWindowDockWidget(const QString& mapKey) const;
+    void removeMainWindowMapDock(const QString& profileName);
     // The profile container's size once profileName is in front, from its size now
-    QSize profileContainerSizeFor(const QString& profileName, QSize containerSize) const;
+    QSize profileContainerSizeFor(const QString& profileName, QSize containerSize, QSize consoleLeastSize) const;
     // Profiles hidden by a tab switch get no resize events of their own
     void syncHiddenProfilesSoon();
     // After a resizeDocks() on the main window, from which Qt keeps each dock side's depth
@@ -344,6 +346,7 @@ public:
     static QString gameDiscordLabel(const QString& gameName);
     // Plain text, for a status tip as it is; escape it before putting it in a rich text tooltip
     static QString gameDiscordToolTip(const QString& gameName);
+    static void toggleFullScreen(QWidget* pWindow);
     void updateMultiViewControls();
     void writeSettings() override;
 #ifdef INCLUDE_MCPSERVER
@@ -468,12 +471,16 @@ public:
 #endif
 
 
+    // Asks where to save, then packs the profile for Mudlet Web's "Import .zip"
+    void exportToMudletWeb(Host*, QWidget* dialogParent);
+
 public slots:
     void slot_closeCurrentProfile();
     void slot_closeProfileRequested(int);
     void slot_closeProfileByName(const QString& profileName);
     void slot_connectionDialogueFinished(const QString&, bool);
     void slot_disconnect();
+    void slot_exportToMudletWeb();
     void slot_handleToolbarVisibilityChanged(bool);
     void slot_toolbarToggleActionTriggered(bool);
 #if defined(INCLUDE_UPDATER)
@@ -520,6 +527,7 @@ public slots:
     void slot_toggleReplay();
     void slot_toggleLogging();
     void slot_toggleEmergencyStop();
+    void slot_toggleSpeechSilenced();
     void slot_focusWindowChanged(QWindow*);
     void slot_tabDetachRequested(int index, const QPoint& globalPos);
     void slot_tabReattachRequested(const QString& tabName, int insertIndex = -1);
@@ -569,6 +577,9 @@ protected:
 signals:
     void signal_adjustAccessibleNames();
     void signal_appearanceChanged(enums::Appearance);
+    // After setAppStyleSheet(). Design rules in a sheet set on a widget outrank the application's sheet whatever their
+    // selectors, so a sheet that leaves them out while a script's sheet names those controls is built again on this
+    void signal_appStyleSheetChanged();
     void signal_editorTextOptionsChanged(QTextOption::Flags);
     void signal_enableFulScreenModeChanged(bool);
     void signal_guiLanguageChanged(const QString&);
@@ -584,6 +595,7 @@ signals:
     void signal_setToolBarIconSize(int);
     void signal_setTreeIconSize(int);
     void signal_shortcutsChanged();
+    void signal_speechSilencedChanged(bool silenced);
     void signal_showIconsOnMenusChanged(const Qt::CheckState);
     void signal_showMapAuditErrorsChanged(bool);
     void signal_colouredIconsChanged(bool);
@@ -624,8 +636,11 @@ private slots:
 
 
 private:
+    // One export at a time, whichever profile: each starts a save and holds the busy cursor
+    QPointer<MudletWebExport> mpMudletWebExport;
     void assignKeySequences();
     void noticeDockSidesKeepingTheirDepth();
+    void updateProfileTabColumns();
     void keepFloatingDocksOnScreen();
 #ifdef INCLUDE_MCPSERVER
     // Everything setMCPEnabled() does bar the discovery file, which has to be squared
@@ -693,6 +708,7 @@ private:
     QKeySequence mKeySequenceToggleReplay;
     QKeySequence mKeySequenceToggleLogging;
     QKeySequence mKeySequenceToggleEmergencyStop;
+    QKeySequence mKeySequenceSilenceSpeech;
     QKeySequence mKeySequenceNextProfile;
     QKeySequence mKeySequencePreviousProfile;
     std::array<QKeySequence, 9> mKeySequencesSwitchToProfile;
@@ -794,6 +810,7 @@ private:
     QPointer<QShortcut> mpShortcutToggleReplay;
     QPointer<QShortcut> mpShortcutToggleLogging;
     QPointer<QShortcut> mpShortcutToggleEmergencyStop;
+    QPointer<QShortcut> mpShortcutSilenceSpeech;
     QPointer<QShortcut> mpShortcutNextProfile;
     QPointer<QShortcut> mpShortcutPreviousProfile;
     std::array<QPointer<QShortcut>, 9> mpShortcutsSwitchToProfile;

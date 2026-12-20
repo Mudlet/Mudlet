@@ -7,8 +7,11 @@ root of its own, nothing one spec file leaves behind can reach another, and the
 run passes only when every spec file passes on its own. A spec file is handed
 to Mudlet as TESTS_DIRECTORY, which the run-tests package accepts as a file.
 
-The spec files that talk to a CI fixture run one at a time, because each fixture
-serves one client, and only they get the --fixture-env variables.
+The spec files that talk to a CI fixture run one at a time, because the telnet,
+MMCP and Discord fixtures each serve one client and the HTTP specs' waits are
+timing-sensitive, and only they get the --fixture-env variables. A spec file
+holding "-- run-lua-specs: alone" runs with no other Mudlet beside it, since
+macOS discards the repaints of a window another process's window covers.
 
 Usage: run-lua-specs.py [options] -- <mudlet command> [arguments...]
 
@@ -26,7 +29,7 @@ Usage: run-lua-specs.py [options] -- <mudlet command> [arguments...]
   --failure-marker FILE  create this file when the run fails
   --logs WHICH           whose output to print as each spec file ends: all, failed or none
                          (default: all on GitHub Actions, failed elsewhere)
-  --list                 print the spec files in order, fixture specs marked; start nothing
+  --list                 print the spec files in order, fixture and alone specs marked; start nothing
 
 Each spec file's output is printed as soon as it has ended, so a runner killed
 part way still leaves what ran. The slowest spec files, every failure with its
@@ -53,10 +56,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # Read where it is used, so the self-test can drive the Windows branches on POSIX
 WINDOWS = os.name == "nt"
 
-# Each of these fixtures serves one client: the HTTP server is single-threaded, the
-# telnet fixture and the MMCP peer keep one connection and one capture, and the fake
-# Discord puts every client's frames into one capture file
+# The telnet fixture and the MMCP peer keep one connection and one capture, the fake Discord
+# puts every client's frames into one capture file, and the HTTP specs' waits are timing-sensitive
 FIXTURE_VARIABLES = ("MUDLET_TEST_HTTP_PORT", "MUDLET_TEST_TELNET_DIR", "MUDLET_TEST_MMCP_DIR", "MUDLET_TEST_DISCORD")
+
+ALONE_MARKER = b"-- run-lua-specs: alone"
 
 SUMMARY = re.compile(rb"(\d+) success(?:es)? / (\d+) failures? / (\d+) errors? / (\d+) pending")
 
@@ -78,11 +82,12 @@ class SetupProblem(Exception):
 
 
 class Spec:
-    def __init__(self, index, path, name, fixture):
+    def __init__(self, index, path, name, fixture, alone):
         self.index = index
         self.path = path
         self.name = name
         self.fixture = fixture
+        self.alone = alone
         self.folder = None
         self.process = None
         self.slot = None
@@ -151,7 +156,7 @@ def parse_arguments(argv):
     parser.add_argument("--fixture-env", type=assignment, action="append", default=[], metavar="K=V", help="variable given only to the spec files that talk to a fixture (repeatable)")
     parser.add_argument("--failure-marker", metavar="FILE", help="create this file when the run fails")
     parser.add_argument("--logs", choices=("all", "failed", "none"), help="whose output to print as each spec file ends (default: all on GitHub Actions, failed elsewhere)")
-    parser.add_argument("--list", action="store_true", help="print the spec files in order, fixture specs marked; start nothing")
+    parser.add_argument("--list", action="store_true", help="print the spec files in order, fixture and alone specs marked; start nothing")
     arguments = parser.parse_args(options)
     arguments.command = command
     return arguments
@@ -176,7 +181,8 @@ def find_specs(tests_dir):
         with open(path, "rb") as source:
             text = source.read()
         fixture = any(variable.encode() in text for variable in FIXTURE_VARIABLES)
-        specs.append(Spec(index, path, os.path.relpath(path, tests_dir), fixture))
+        alone = ALONE_MARKER in text
+        specs.append(Spec(index, path, os.path.relpath(path, tests_dir), fixture, alone))
     return specs
 
 
@@ -472,13 +478,19 @@ def schedule(specs, arguments, work_dir, servers, interrupted, finish):
             leave_unstarted("not started: the budget ran out")
             break
 
-        while len(running) < arguments.jobs:
-            if fixtures and not any(spec.fixture for spec in running.values()):
-                spec = fixtures.popleft()
+        while len(running) < arguments.jobs and not any(spec.alone for spec in running.values()):
+            # A waiting alone spec goes first, or each fixture that ends hands its slot to the next fixture
+            if others and others[0].alone:
+                queue = others
+            elif fixtures and not any(spec.fixture for spec in running.values()):
+                queue = fixtures
             elif others:
-                spec = others.popleft()
+                queue = others
             else:
                 break
+            if queue[0].alone and running:
+                break
+            spec = queue.popleft()
             slot = min(set(range(1, arguments.jobs + 1)) - set(running))
             start(spec, slot, arguments.command, work_dir, servers.get(slot), arguments.fixture_env)
             if spec.start_error:
@@ -591,10 +603,13 @@ def main(argv):
         return 2
 
     fixtures = sum(1 for spec in specs if spec.fixture)
-    print(f"{counted(len(specs), 'spec file', 'spec files')}, {arguments.jobs} at a time; {fixtures} of them talk to a fixture and run one at a time")
+    alone = sum(1 for spec in specs if spec.alone)
+    print(f"{counted(len(specs), 'spec file', 'spec files')}, {arguments.jobs} at a time; {fixtures} of them talk to a fixture and run one at a time, {alone} run alone")
     if arguments.list:
         for spec in specs:
-            print(f"  {spec.name}{'  (fixture)' if spec.fixture else ''}")
+            marks = ", ".join(mark for mark, marked in (("fixture", spec.fixture), ("alone", spec.alone)) if marked)
+            suffix = f"  ({marks})" if marks else ""
+            print(f"  {spec.name}{suffix}")
         return 0
 
     keep = arguments.keep or arguments.work_dir is not None
