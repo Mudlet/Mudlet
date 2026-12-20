@@ -93,10 +93,12 @@ private:
 AreaComboBox::AreaComboBox(QWidget* parent)
 : QComboBox(parent)
 , mpTreeDelegate(new AreaTreeDelegate(this))
+, mpFilteredView(view())
+, mpFilteredViewport(view()->viewport())
 {
     // Installed after QComboBox's own filters, so these see the list's clicks and keys first
-    view()->installEventFilter(this);
-    view()->viewport()->installEventFilter(this);
+    mpFilteredView->installEventFilter(this);
+    mpFilteredViewport->installEventFilter(this);
 }
 
 void AreaComboBox::setAreas(const TRoomDB& roomDB, const bool showDefaultArea)
@@ -397,7 +399,7 @@ bool AreaComboBox::handleKey(const QKeyEvent* event)
 bool AreaComboBox::eventFilter(QObject* watched, QEvent* event)
 {
     // A map that nests nothing keeps the plain list's behaviour in full
-    if (mNested && watched == view()->viewport()) {
+    if (mNested && watched == mpFilteredViewport) {
         const auto type = event->type();
         if (type == QEvent::MouseButtonPress || type == QEvent::MouseButtonRelease || type == QEvent::MouseButtonDblClick) {
             int row = -1;
@@ -410,7 +412,7 @@ bool AreaComboBox::eventFilter(QObject* watched, QEvent* event)
                 return true;
             }
         }
-    } else if (mNested && watched == view() && event->type() == QEvent::KeyPress) {
+    } else if (mNested && watched == mpFilteredView && event->type() == QEvent::KeyPress) {
         if (handleKey(static_cast<QKeyEvent*>(event))) {
             return true;
         }
