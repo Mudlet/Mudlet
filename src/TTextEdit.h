@@ -147,6 +147,7 @@ public:
     int mOldCaretColumn = 0;
 
     friend class AnalyseCharactersTest;
+    friend class ConsoleSearchBarTest;
     friend class CopyAsImageTest;
     friend class CommandLineKeyHandlingTest;
     friend class SplitCharacterFormatTest;
