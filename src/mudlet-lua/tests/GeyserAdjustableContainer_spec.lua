@@ -3342,6 +3342,21 @@ describe("Tests Adjustable.Container borders, persistence and menu items", funct
       assert.is_truthy(message:find("couldn't save settings", 1, true))
     end)
 
+    it("writes over a corrupt save file rather than raising", function()
+      local container = make("gapSaveOverCorrupt", {x = 20, y = 30})
+      lfs.mkdir(scratchDir)
+      local corrupt = io.open(scratchDir .. "gapSaveOverCorrupt.lua", "w")
+      corrupt:write("this is not a saved layout {")
+      corrupt:close()
+
+      local ok, saved = pcall(container.save, container, "backup", scratchDir)
+      assert.is_true(ok, tostring(saved))
+      assert.is_true(saved)
+      container:move(300, 400)
+      container:load("backup", scratchDir)
+      assert.are.equal(20, container:get_x())
+    end)
+
     it("keeps a slot apart from the settings saved without one", function()
       local container = make("gapSlots", {x = 20, y = 30})
       container:save(nil, scratchDir)
