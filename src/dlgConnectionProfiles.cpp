@@ -46,6 +46,7 @@
 #include <QRegularExpression>
 #include <QDataStream>
 #include <QSaveFile>
+#include <QScopedValueRollback>
 #include <QScrollBar>
 #include <QtConcurrentRun>
 #include <QtMath>
@@ -2629,12 +2630,16 @@ void dlgConnectionProfiles::slot_copyProfile()
         }
         if (!pCopiedItems.isEmpty()) {
             auto* pCopiedItem = pCopiedItems.first();
+            // A quick copy refills within slot_itemClicked()'s double-click guard of its first pick
+            const QScopedValueRollback programmaticSelection(mProgrammaticProfileSelection, true);
             if (listWidget_profiles->currentItem() == pCopiedItem) {
                 slot_itemClicked(pCopiedItem);
             } else {
                 // reaches slot_itemClicked() through currentItemChanged
                 listWidget_profiles->setCurrentItem(pCopiedItem);
             }
+            // slot_itemClicked() cleared copyProfileWidget()'s selection, which lets typing rename the copy
+            profile_name_entry->selectAll();
         }
 
         // restore the password, which won't be copied by the disk copy if stored in the credential manager
@@ -2980,7 +2985,12 @@ void dlgConnectionProfiles::slot_copyOnlySettingsOfProfile()
     copyProfileSettingsOnly(oldname, profile_name);
 
     mProfileList << profile_name;
-    slot_itemClicked(pItem);
+    {
+        // copyProfileWidget() picked this item a moment ago, so the double-click guard would drop this refill
+        const QScopedValueRollback programmaticSelection(mProgrammaticProfileSelection, true);
+        slot_itemClicked(pItem);
+        profile_name_entry->selectAll();
+    }
 
     mCopyingProfile = fullCopyRunning;
     // before the password is saved, as it clears the notification a failed save shows
