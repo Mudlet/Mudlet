@@ -561,6 +561,27 @@ void TConsoleModel::mirrorLineToStdOut(const QString& line)
     writeMirrorLine(prefix + line);
 }
 
+void TConsoleModel::mirrorKeptEmptyPrompt(const int line, const QString& text)
+{
+    if (Q_LIKELY(!MudletApp::smMirrorToStdOut)) {
+        return;
+    }
+
+    if (!mMirrorPendingLine.isEmpty()) {
+        writeMirrorLine(mirrorPrefix(mProfileName, mConsoleName) + mMirrorPendingLine);
+        mMirrorPendingLine.clear();
+    }
+    for (MirrorRun& run : mMirrorTriggerRuns) {
+        if (run.firstLine == line) {
+            if (!run.startsLine) {
+                run.text.prepend(text);
+                run.startsLine = true;
+            }
+            break;
+        }
+    }
+}
+
 namespace {
 QPoint endOfBuffer(const TBuffer& buffer)
 {
