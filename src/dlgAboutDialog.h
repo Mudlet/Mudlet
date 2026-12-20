@@ -88,6 +88,7 @@ public:
 protected:
     void resizeEvent(QResizeEvent* pEvent) override;
     bool event(QEvent* pEvent) override;
+    bool eventFilter(QObject* pWatched, QEvent* pEvent) override;
 
 private slots:
     void showPage(const QString& key);
@@ -102,6 +103,7 @@ private:
         QPointer<QLabel> pLabel;
         QString glyphFile;
         QString text;
+        QString url;
     };
 
     void buildShell();
@@ -121,7 +123,7 @@ private:
     QWidget* createSeparatorLine(QWidget* pParent);
     QPushButton* createCopyButton(const QString& objectName, const QString& label, QWidget* pParent);
     QLabel* createParagraph(const QString& text, QWidget* pParent);
-    // Every label that can hold a link must go through here: anchors bake their colour in
+    // Every label that can hold a link must be a LinkLabel and go through here: anchors bake their colour in
     void setRichText(QLabel* pLabel, const QString& text);
 
     void applyShellStyle();
@@ -130,6 +132,7 @@ private:
     void restyleRichText(const uiDesign::ThemeTokens& tokens);
     QIcon copyButtonIcon(const bool copied, const uiDesign::ThemeTokens& tokens) const;
     void updateArtColumnWidth();
+    void updateLinkColumns();
     void layOutLinkButtons(const int columns);
     void setLicenseText(const uiDesign::ThemeTokens& tokens);
     QString buildInformationText() const;
@@ -155,6 +158,7 @@ private:
     QImage mSplash;
     bool mNarrow = false;
     bool mArtColumnPlaced = false;
+    int mLinkColumns = 0;
     QColor mInkedLinkColour;
     QString mLicenceInkKey;
 };
