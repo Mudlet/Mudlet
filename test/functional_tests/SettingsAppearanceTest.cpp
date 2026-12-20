@@ -76,6 +76,27 @@ class SettingsAppearanceTest : public QObject
     Q_OBJECT
 
 private:
+    // Closing a popup on macOS can leave none of the app's windows active, so the box does not get the focus back
+    // on its own there
+    bool focusComboBox(QComboBox* pCombo)
+    {
+        if (QTest::qWaitFor(
+                    [pCombo] {
+                        return pCombo->hasFocus();
+                    },
+                    1000)) {
+            return true;
+        }
+        pCombo->window()->activateWindow();
+        if (!QTest::qWaitForWindowActive(pCombo->window())) {
+            return false;
+        }
+        pCombo->setFocus(Qt::TabFocusReason);
+        return QTest::qWaitFor([pCombo] {
+            return pCombo->hasFocus();
+        });
+    }
+
     QTemporaryDir mConfigDir;
     QByteArray mSavedXdg;
     QTemporaryDir mCacheDir;
@@ -854,7 +875,7 @@ private slots:
 
         // Twice: the second drop starts from the focus the first one handed back
         for (int drop = 1; drop <= 2; ++drop) {
-            QTRY_VERIFY2(pCombo->hasFocus(), qPrintable(qsl("SETUP: the box does not have the focus before drop %1").arg(QString::number(drop))));
+            QVERIFY2(focusComboBox(pCombo), qPrintable(qsl("SETUP: the box does not have the focus before drop %1").arg(QString::number(drop))));
             pCombo->showPopup();
             QAbstractItemView* pList = pCombo->view();
             QTRY_VERIFY2(pList->isVisible(), "SETUP: the list did not drop");
@@ -1021,7 +1042,7 @@ private slots:
         QCoreApplication::processEvents();
         pCombo->hidePopup();
         QCoreApplication::processEvents();
-        QVERIFY2(pCombo->hasFocus(), "SETUP: closing the list did not give the box its focus back");
+        QVERIFY2(focusComboBox(pCombo), "SETUP: the box does not have the focus after closing the list");
 
         pCombo->showPopup();
         QTRY_VERIFY2(pList->isVisible(), "SETUP: the list did not drop again");
