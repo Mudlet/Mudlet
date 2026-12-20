@@ -731,7 +731,7 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
 
     if (mType & (CentralDebugConsole | ErrorConsole)) {
         // No command line here to take the key and copy for the panes, as the main console's does
-        mUpperPane->setFocusPolicy(Qt::ClickFocus);
+        mUpperPane->setFocusPolicy(mType == CentralDebugConsole ? Qt::StrongFocus : Qt::ClickFocus);
         mLowerPane->setFocusPolicy(Qt::ClickFocus);
         auto* pShortcut_copy = new QShortcut(QKeySequence::Copy, this);
         pShortcut_copy->setContext(Qt::WidgetWithChildrenShortcut);
@@ -2407,7 +2407,10 @@ void TConsole::openSearch()
 
 void TConsole::focusOnSearchResultAndAnnounce(int searchX, int searchY)
 {
-    mpHost->setCaretEnabled(true);
+    // The debug console's text keeps a caret of its own
+    if (mType != CentralDebugConsole) {
+        mpHost->setCaretEnabled(true);
+    }
     mUpperPane->initializeCaret();
     moveCursor(searchX, searchY);
     mUpperPane->setCaretPosition(searchY, searchX);
