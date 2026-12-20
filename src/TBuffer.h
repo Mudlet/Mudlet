@@ -534,6 +534,7 @@ static_assert(std::is_nothrow_move_constructible_v<TLineFormat>);
 
 class TBuffer
 {
+    friend class TBufferCustomEscapeTest;
     // Binds mpModel once the whole model, managers included, is built.
     friend struct TConsoleModel;
 
@@ -699,6 +700,22 @@ public:
     qint64 linesTrimmedTotal() const { return mLinesTrimmedTotal; }
     QStringList getEndLines(int);
     void clear();
+
+    struct CustomVisualCodes
+    {
+        std::string reset;
+        std::string fg;
+        std::string bg;
+        std::string bold;
+        std::string italic;
+        std::string underline;
+        std::string blink;
+        std::string reset2;
+        std::vector<std::string> inlineCodes;
+    };
+
+    void resetCustomEscapeState();
+    void setNextChunkEndsWithPromptMarker(bool endsWithPrompt) { mNextChunkEndsWithPromptMarker = endsWithPrompt; }
     void clearLinkState(const QSet<int>& stillLiveLinkIds = {});
     QSet<int> collectActiveLinkIds() const;
     void clearLastLine();
@@ -998,6 +1015,69 @@ private:
     QColor mBackGroundColor;
 
     QPointer<Host> mpHost;
+    // --- Custom In-Band Escape State Machine ---
+    // Holds state for structural/metadata tags (e.g., ESC<10chan_salesESC|...ESC>10 or ESC<50...ESC>50)
+    // that are stripped from the main console and forwarded to Lua via sysCustomEscapeReceived.
+    static constexpr size_t scmMaxCustomHeaderBytes = 256;
+    static constexpr size_t scmMaxCustomBodyBytes = 65536;
+    static constexpr qsizetype scmMaxCustomNestingDepth = 16;
+
+    struct CustomEscapeFrame
+    {
+        std::string code;    // Two-character tag code (e.g., "10", "50", "62")
+        std::string arg;     // Header argument before argSep (e.g., "chan_sales")
+        std::string body;    // Enclosed payload text (with nested #RRGGBB tags if inside a channel frame)
+        bool hasArg = false; // True if argSep was encountered in the opening header
+    };
+
+    // Snapshot of TBuffer's active text rendering properties so nested visual tags
+    // (e.g., ESC<20FFFFFFESC|outer ESC<20FF0000ESC|innerESC>20 outerESC>20) restore cleanly.
+    struct CustomStyleState
+    {
+        QColor fgColor;
+        QColor bgColor;
+        bool hasFg = false;
+        bool hasBg = false;
+        bool bold = false;
+        bool italics = false;
+        bool underline = false;
+        bool blink = false;
+    };
+
+    bool processCustomEscapeStream(std::string& incoming);
+    bool isInlineVisualTag(std::string_view code) const;
+    bool isCustomInlineCode(std::string_view code) const;
+    QString decodeCustomBytes(std::string_view raw) const;
+    void applyCustomVisualOpen(std::string_view code, std::string_view arg, std::string& visibleOut);
+    void applyCustomVisualClose(std::string_view code, std::string& visibleOut);
+    void emitCustomEscapeEvent(const CustomEscapeFrame& frame);
+
+
+    // Carries incomplete delimiter bytes across fragmented TCP packets.
+    std::string mCustomEscapeCarry;
+
+    // Stack of active structural/metadata tags (supports nested channel/data frames).
+    QList<CustomEscapeFrame> mCustomEscapeStack;
+
+    // Stack of active foreground/background colors and text attributes for inline visual tags.
+    QList<CustomStyleState> mCustomStyleStack;
+    CustomVisualCodes mCustomVisualCodes;
+
+    // Sub-state flags while parsing opening/closing tag headers.
+    bool mReadingCustomOpenHeader = false;
+    bool mStrippingCustomCsi = false;
+    bool mReadingCustomCloseHeader = false;
+    bool mNextChunkEndsWithPromptMarker = false;
+    bool mCustomTrackedInitialized = false;
+    QColor mCustomTrackedFg;
+    QColor mCustomTrackedBg;
+    bool mCustomTrackedBold = false;
+    bool mCustomTrackedItalics = false;
+    bool mCustomTrackedUnderline = false;
+    bool mCustomTrackedBlink = false;
+    std::string mCustomHeaderBuffer;
+
+    //*********end of ai snippet
 
     bool mBold = false;
     // By SGR 1 alone: mBold is also how 256-colour indexes 8 to 15 ask for their bright colour

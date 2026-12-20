@@ -53,6 +53,7 @@
 #include <QRegularExpression>
 #include <QCheckBox>
 #include <QRadioButton>
+#include <QScreen>
 #include <QScrollBar>
 #include <QStackedWidget>
 #include <QStyleOption>
@@ -696,6 +697,29 @@ private slots:
                  qPrintable(qsl("a field is painted %1, nearer the card's %2 than the field surface's %3").arg(fill.name(), tokens.card.name(), tokens.field.name())));
     }
 
+    // A field draws selected text with its palette's Highlight and HighlightedText, which the recipe's selection rules set
+    void test_selectedTextInAFieldIsReadableInBothAppearances()
+    {
+        auto* pField = mpPreferences->lineEdit_logFileFolder;
+        QVERIFY2(pField, "the log folder field this case reads is not there any more");
+        for (const enums::Appearance appearance : {enums::Appearance::light, enums::Appearance::dark}) {
+            setAppearance(appearance);
+            const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+            const QPalette palette = pField->palette();
+            const QColor highlight = palette.color(QPalette::Active, QPalette::Highlight);
+            const QColor ink = palette.color(QPalette::Active, QPalette::HighlightedText);
+            const QColor drawnOn = uiDesign::blend(tokens.field, highlight, highlight.alphaF());
+            const qreal ratio = uiDesign::contrastRatio(ink, drawnOn);
+            QVERIFY2(ratio >= uiDesign::scmTextMinimumRatio,
+                     qPrintable(qsl("in the %1 appearance selected text in a field is %2 on %3, %4:1 against the %5:1 body text needs")
+                                        .arg(appearance == enums::Appearance::light ? qsl("light") : qsl("dark"),
+                                             ink.name(),
+                                             drawnOn.name(),
+                                             QString::number(ratio, 'f', 2),
+                                             QString::number(uiDesign::scmTextMinimumRatio, 'f', 1))));
+        }
+    }
+
     // Qt's stylesheet parser takes only pt and px for font-size and silently drops a
     // percentage, so the resolved font is the only proof a rule applied
     void test_theShellsHeadingsAreSetAtTheStepsTheScaleNames()
@@ -1087,6 +1111,9 @@ private slots:
     // The menu hangs off the dialog, not the shell, so the shell's sheet never reaches it
     void test_theMapProfilesMenuIsDrawnFromTheDesign()
     {
+        if (!uiDesign::seeThroughWindowsShow()) {
+            QSKIP("no compositing manager is running, so the menu is left opaque with square corners");
+        }
         setAppearance(enums::Appearance::dark);
         QMenu* pMenu = mpPreferences->pushButton_chooseProfiles->menu();
         QVERIFY2(pMenu, "the choose-profiles button carries no menu, so there is nothing here to draw");
@@ -1098,10 +1125,39 @@ private slots:
         QVERIFY2(pMenu->testAttribute(Qt::WA_TranslucentBackground), "the map profiles menu's window was never asked to be see-through, so its corner is opaque");
     }
 
+    // Read off the screen rather than the widget: what a compositing manager draws, or fails to, never reaches a grab()
+    void test_aComboBoxPopupShowsNoBlackAtItsEdges()
+    {
+        if (QGuiApplication::platformName() != qsl("xcb")) {
+            QSKIP("only an X11 server draws a see-through window's clear pixels black, when no compositing manager runs");
+        }
+        setAppearance(enums::Appearance::light);
+        auto* pCombo = mpPreferences->comboBox_appearance;
+        pCombo->showPopup();
+        QWidget* pPopup = pCombo->view()->window();
+        QVERIFY(QTest::qWaitForWindowExposed(pPopup));
+        QTest::qWait(200);
+        const QRect area = pPopup->geometry();
+        const QImage shot = pPopup->screen()->grabWindow(0, area.x(), area.y(), area.width(), area.height()).toImage();
+        pCombo->hidePopup();
+        QVERIFY2(!shot.isNull(), "the screen could not be read");
+
+        const int middle = shot.width() / 2;
+        const QList<QPoint> edges{QPoint(0, 0), QPoint(shot.width() - 1, 0), QPoint(middle, 0), QPoint(middle, 1), QPoint(middle, shot.height() - 1), QPoint(middle, shot.height() - 2)};
+        for (const QPoint& point : edges) {
+            QVERIFY2(shot.pixelColor(point).rgb() != qRgb(0, 0, 0),
+                     qPrintable(qsl("the popup shows black at (%1, %2) of its %3x%4 window, where a see-through surface has nothing drawn behind it")
+                                        .arg(QString::number(point.x()), QString::number(point.y()), QString::number(shot.width()), QString::number(shot.height()))));
+        }
+    }
+
     // The popup's window is filled before the list is drawn, so a radius on the list
     // alone leaves the window's square corners showing; hence a grab that keeps alpha
     void test_aComboBoxPopupIsOpenAtTheCorner()
     {
+        if (!uiDesign::seeThroughWindowsShow()) {
+            QSKIP("no compositing manager is running, so the popup is left opaque with square corners");
+        }
         setAppearance(enums::Appearance::dark);
         auto* pCombo = mpPreferences->comboBox_appearance;
         pCombo->showPopup();

@@ -8613,15 +8613,8 @@ describe("Tests closing another profile that opened a map widget", function()
     return condition()
   end
 
-  -- The new profile has no mapper script, so opening its map widget pops up the
-  -- mapper script reminder dialog, which takes activation from the main window;
-  -- the main window then remembers the closing profile's command line to give
-  -- focus back to once it is active again
-  it("survives the main window being activated again after the close", function()
-    if not os.getenv("MUDLET_TEST_MODE") then
-      pending("waiting for the other profile needs pumpEvents()")
-      return
-    end
+  -- setupScript runs in the other profile before it opens its map widget
+  local function openMapWidgetInAnotherProfileAndClose(setupScript)
     assert.is_true(lfs.attributes(profilesDirectory .. "/" .. name) == nil or io.exists(ownerMarker),
       "refusing to touch " .. profilesDirectory .. "/" .. name .. ", which this spec did not create")
     -- closing a profile saves the shared window layout beside the profiles
@@ -8674,7 +8667,7 @@ describe("Tests closing another profile that opened a map widget", function()
       '<HostPackage><Host></Host></HostPackage>',
       '<ScriptPackage>',
       '<Script isActive="yes" isFolder="no"><name>mudletSpecMapWidget</name><packageName></packageName>',
-      '<script>tempTimer(0, function() raiseGlobalEvent("mudletSpecMapWidgetOpened", tostring(openMapWidget())) end)</script>',
+      '<script>' .. setupScript .. '\ntempTimer(0, function() raiseGlobalEvent("mudletSpecMapWidgetOpened", tostring(openMapWidget())) end)</script>',
       '<eventHandlerList/></Script>',
       '</ScriptPackage>',
       '</MudletPackage>',
@@ -8687,6 +8680,39 @@ describe("Tests closing another profile that opened a map widget", function()
     assert.is_true(closeProfile(name))
     assert.is_true(waitUntil(function() return not loaded() end), "the other profile did not close")
     pumpEvents(500)
+  end
+
+  -- The new profile has no mapper script, so opening its map widget pops up the
+  -- mapper script reminder dialog, which takes activation from the main window;
+  -- the main window then remembers the closing profile's command line to give
+  -- focus back to once it is active again
+  it("survives the main window being activated again after the close", function()
+    if not os.getenv("MUDLET_TEST_MODE") then
+      pending("waiting for the other profile needs pumpEvents()")
+      return
+    end
+    openMapWidgetInAnotherProfileAndClose("")
+  end)
+
+  -- Closing deletes the area list's popup before the list, and the list watches the popup's view;
+  -- run this under UBSan to see a member call on the view while it is half destroyed
+  it("closes a profile whose map lists nested areas", function()
+    if not os.getenv("MUDLET_TEST_MODE") then
+      pending("waiting for the other profile needs pumpEvents()")
+      return
+    end
+    openMapWidgetInAnotherProfileAndClose([[
+local parent = addAreaName("Nested parent")
+local child = addAreaName("Nested child")
+setAreaParent(child, parent)
+addRoom(1)
+setRoomArea(1, parent)
+setRoomCoordinates(1, 0, 0, 0)
+addRoom(2)
+setRoomArea(2, child)
+setRoomCoordinates(2, 0, 0, 0)
+centerview(1)
+]])
   end)
 end)
 

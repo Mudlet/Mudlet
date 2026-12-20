@@ -344,6 +344,8 @@ void keepClickFocusOffControls(QWidget* pRoot);
 // nothing painting its surface turns see-through all over. It also keeps a combo box's popup margins in step with the
 // focus frame, so a short list is not cut off at its last row.
 void letPopupsTakeTheFieldsCorner(QWidget* pRoot);
+// False on X11 with no compositing manager running, where a translucent window's see-through pixels are drawn black
+bool seeThroughWindowsShow();
 
 inline constexpr int scmInputContentHeight = 22;
 // A colour well beside a form's controls shows a value rather than taking one in, so it is smaller than a field

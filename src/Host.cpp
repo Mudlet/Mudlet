@@ -9276,3 +9276,34 @@ QList<eventNames::Entry> Host::eventNameEntries(const QStringList& names)
     });
     return entries;
 }
+
+void Host::setCustomEscapeDelimiters(const QString& openSeq, const QString& closeSeq, const QString& argSep, const TBuffer::CustomVisualCodes& visualCodes)
+{
+    if (openSeq.isEmpty() || closeSeq.isEmpty()) {
+        clearCustomEscapeDelimiters();
+        return;
+    }
+
+    if (auto* pModel = mainConsoleModelOrNull()) {
+        pModel->buffer.resetCustomEscapeState();
+    }
+
+    mCustomEscapeOpen = openSeq;
+    mCustomEscapeClose = closeSeq;
+    mCustomEscapeArgSep = argSep;
+    mCustomVisualCodes = visualCodes;
+    mCustomEscapeEnabled = true;
+}
+
+void Host::clearCustomEscapeDelimiters()
+{
+    if (auto* pModel = mainConsoleModelOrNull()) {
+        pModel->buffer.resetCustomEscapeState();
+    }
+
+    mCustomEscapeEnabled = false;
+    mCustomEscapeOpen.clear();
+    mCustomEscapeClose.clear();
+    mCustomEscapeArgSep.clear();
+    mCustomVisualCodes = TBuffer::CustomVisualCodes{};
+}

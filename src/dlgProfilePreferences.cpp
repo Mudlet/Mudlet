@@ -2552,6 +2552,8 @@ void dlgProfilePreferences::reflowWideCards()
     // Both show runtime text (a profile name, a file path) that can exceed any column; wrapping stops them
     // setting the column's minimum width
     label_mapFileActionResult->setWordWrap(true);
+    // Left to guess, the label takes text holding "&lt;" as markup, so no escaping of a path or profile name suits every one
+    label_mapFileActionResult->setTextFormat(Qt::PlainText);
     label_password_migration_notification->setWordWrap(true);
 }
 
@@ -7290,9 +7292,9 @@ void dlgProfilePreferences::loadMap(const QString& fileName)
     }
 
     if (success) {
-        label_mapFileActionResult->setText(tr("Loaded map from %1.").arg(fileName.toHtmlEscaped()));
+        label_mapFileActionResult->setText(tr("Loaded map from %1.").arg(fileName));
     } else {
-        label_mapFileActionResult->setText(tr("Could not load map from %1.").arg(fileName.toHtmlEscaped()));
+        label_mapFileActionResult->setText(tr("Could not load map from %1.").arg(fileName));
     }
 
     QTimer::singleShot(10s, this, &dlgProfilePreferences::slot_hideActionLabel);
@@ -7408,9 +7410,9 @@ void dlgProfilePreferences::slot_saveMap()
         }
 
         if (success) {
-            label_mapFileActionResult->setText(tr("Saved map to %1.").arg(fileName.toHtmlEscaped()));
+            label_mapFileActionResult->setText(tr("Saved map to %1.").arg(fileName));
         } else {
-            label_mapFileActionResult->setText(tr("Could not save map to %1.").arg(fileName.toHtmlEscaped()));
+            label_mapFileActionResult->setText(tr("Could not save map to %1.").arg(fileName));
         }
         mudlet::self()->setShowMapAuditErrors(showAuditErrors);
 
