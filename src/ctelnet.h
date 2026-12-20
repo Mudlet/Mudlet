@@ -631,6 +631,8 @@ private:
     // getConnectionState() reports HostLookupState during DNS lookup.
     bool mLookingUpHost = false;
     int mReconnectsOnStack = 0;
+    // The attempt whose connection the innermost reconnect is aborting
+    quint64 mAbortedAttempt = 0;
     // How many of the connection attempts started for the current connect - one per address
     // family the lookup turned up - have yet to succeed or fail.
     int mPendingConnectionAttempts = 0;
