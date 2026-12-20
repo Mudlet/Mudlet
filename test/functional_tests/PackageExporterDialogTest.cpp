@@ -1411,6 +1411,38 @@ private slots:
         QVERIFY2(nameField()->text().isEmpty(), "the module name was left in the field afterwards");
     }
 
+    // The module template is what the box goes back to when clicked and what an untouched module ships,
+    // not the package template the dialog was built with.
+    void test_aNewModuleKeepsTheModuleDescriptionTemplate()
+    {
+        const QString moduleName = packageNamed(qsl("exporter-module-template"));
+        makeTrigger(qsl("exporter module template trigger"), nullptr);
+
+        openExporter();
+        mpExporter->setModuleCreationMode(true);
+        auto* description = mpExporter->findChild<QTextEdit*>(qsl("textEdit_description"));
+        QVERIFY(description);
+        const QString shown = description->toPlainText();
+        QVERIFY2(shown.contains(qsl("Module Manager")), qPrintable(qsl("The module template was not shown: \"%1\"").arg(shown)));
+
+        QFocusEvent focusIn(QEvent::FocusIn);
+        QApplication::sendEvent(description, &focusIn);
+        QVERIFY2(description->toPlainText() == shown, qPrintable(qsl("Clicking into the box swapped the module template for: \"%1\"").arg(description->toPlainText())));
+        QFocusEvent focusOut(QEvent::FocusOut);
+        QApplication::sendEvent(description, &focusOut);
+
+        QVERIFY(checkItem(triggersTop(), qsl("exporter module template trigger")));
+        settleSaves();
+        nameField()->setText(moduleName);
+        mpExporter->slot_exportPackage();
+        QVERIFY(waitForExportToSettle());
+
+        QVERIFY2(mpHost->mInstalledModules.contains(moduleName), qPrintable(qsl("The module was not installed: \"%1\"").arg(infoLabel()->text())));
+        const QString shipped = mpHost->mModuleInfo.value(moduleName).value(qsl("description"));
+        QVERIFY2(shipped.contains(qsl("Module Manager")) && !shipped.contains(qsl("package manager")),
+                 qPrintable(qsl("The module shipped a description other than the one shown: \"%1\"").arg(shipped)));
+    }
+
     // An item whose Lua does not work is the one thing the person at this dialog
     // already knows about: it is the item they picked to export, the editor
     // behind the dialog is showing it with an error against it, and nothing here

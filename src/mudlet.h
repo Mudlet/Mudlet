@@ -114,6 +114,7 @@ class mudlet : public QMainWindow, public Ui::main_window, public TAppFrontend
     Q_OBJECT
     friend class ConnectionDialogOfflineProfileTest;
     friend class ConsoleSearchBarTest;
+    friend class DetachedWindowPlacementTest;
 
 public:
     Q_DISABLE_COPY(mudlet)
@@ -981,7 +982,7 @@ private:
 
     // Helper methods for detached windows
     void closeHostOfClosedDetachedWindow(const QString& profileName);
-    void detachTab(int tabIndex, const QPoint& position);
+    void detachTab(int tabIndex, std::optional<QPoint> position);
     void reattachTab(const QString& profileName, int insertIndex = -1);
     TMainConsole* removeConsoleFromSplitter(const QString& profileName);
     void addConsoleToSplitter(TMainConsole* console, int index = -1);

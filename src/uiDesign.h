@@ -342,6 +342,8 @@ void keepClickFocusOffControls(QWidget* pRoot);
 // combo box or menu is first shown, including ones built later. Only where menuStyleSheet() reaches: a menu with
 // nothing painting its surface turns see-through all over.
 void letPopupsTakeTheFieldsCorner(QWidget* pRoot);
+// False on X11 with no compositing manager running, where a translucent window's see-through pixels are drawn black
+bool seeThroughWindowsShow();
 
 inline constexpr int scmInputContentHeight = 22;
 // A colour well beside a form's controls shows a value rather than taking one in, so it is smaller than a field

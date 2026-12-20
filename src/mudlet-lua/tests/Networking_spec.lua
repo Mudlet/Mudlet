@@ -4031,6 +4031,38 @@ describe("sending protocol data to a game server that has not negotiated", funct
                    "the disconnect was not reported as the user's, saw: " .. linesSince())
   end)
 
+  it("reports how long the connection lasted when a sysDisconnectionEvent handler reconnects", function()
+    if serverUnavailable() then return end
+    connectToServer("127.0.0.1", serverPort())
+    assert.is_true(waitUntil(connected, 5000), "never connected to the telnet fixture")
+    local lasted = 400
+    pumpEvents(lasted)
+
+    local reconnected = false
+    local handler
+    handler = registerAnonymousEventHandler("sysDisconnectionEvent", function()
+      killAnonymousEventHandler(handler)
+      reconnected = true
+      reconnect()
+    end)
+    finally(function() killAnonymousEventHandler(handler) end)
+
+    local mark = getLastLineNumber("main")
+    disconnect()
+    assert.is_true(waitUntil(function() return reconnected end, 5000), "sysDisconnectionEvent never fired")
+    local function linesSince()
+      return table.concat(getLines("main", mark, getLastLineNumber("main") + 1), "\n")
+    end
+    local function reportedTime()
+      local hours, minutes, seconds, ms = linesSince():match("Connection time: (%d+):(%d+):(%d+)%.(%d+)")
+      return hours and ((tonumber(hours) * 60 + tonumber(minutes)) * 60 + tonumber(seconds)) * 1000 + tonumber(ms)
+    end
+    assert.is_true(waitUntil(function() return reportedTime() ~= nil end, 2000),
+                   "no connection time was reported, saw: " .. linesSince())
+    assert.is_true(reportedTime() >= lasted,
+                   "the connection lasted at least " .. lasted .. "ms, saw: " .. linesSince())
+  end)
+
   -- The socket's error is left from whatever ended an earlier connection, and the one reconnect() drops is young
   it("names a live connection that reconnect() drops the user's, not the game's", function()
     if serverUnavailable() then return end
