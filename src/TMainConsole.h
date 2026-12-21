@@ -284,7 +284,7 @@ public:
     std::pair<bool, QString> addImageViewportMarker(const QString& name, const QString& markerId, int x, int y, const QString& iconOrText, bool ignoreZoom) override;
     std::pair<bool, bool> removeImageViewportMarker(const QString& name, const QString& markerId) override;
     bool centerImageViewport(const QString& name, int x, int y, double zoom) override;
-    bool setImageViewportClickCallback(const QString& name, lua_State* L, int ref) override;
+    bool setImageViewportClickCallback(const QString& name, int ref) override;
     std::pair<bool, QString> saveImageViewport(const QString& name, const QString& filePath) override;
     bool deleteImageViewport(const QString& name) override;
     bool setImageViewportImage(const QString& name, const QString& imagePath);
@@ -492,6 +492,9 @@ private:
     void deregisterScrollBox(TScrollBox* pScrollBox);
     void registerTextBox(const QString& name, TTextBox* pTextBox);
     void deregisterTextBox(TTextBox* pTextBox);
+
+    void registerImageViewport(const QString& name, TImageViewport* pViewport);
+    void deregisterImageViewport(TImageViewport* pViewport);
 
     // Leaving the main window for the buttons turns caret mode off, so this remembers to turn it back on
     bool mKeyboardButtonsFromCaret = false;

@@ -310,6 +310,16 @@ public:
         forgetPlainWindowState(name);
     }
     bool hasTextBox(const QString& name) const { return mTextBoxes.contains(name); }
+
+    void registerImageViewport(const QString& name) { mImageViewports.insert(name); }
+    void deregisterImageViewport(const QString& name)
+    {
+        mImageViewports.remove(name);
+        mMakers[MadeKind::ImageViewport].remove(name);
+        forgetPlainWindowState(name);
+    }
+    bool hasImageViewport(const QString& name) const { return mImageViewports.contains(name); }
+
     // The view pushes every change, a style sheet's font included, so script edits read back synchronously.
     void setTextBoxText(const QString& name, const QString& text)
     {
@@ -338,7 +348,7 @@ public:
         return {};
     }
 
-    bool hasPlainWindow(const QString& name) const { return hasScrollBox(name) || hasCommandLine(name) || hasTextBox(name); }
+    bool hasPlainWindow(const QString& name) const { return hasScrollBox(name) || hasCommandLine(name) || hasTextBox(name) || hasImageViewport(name); }
 
     // The state of whichever plain window the name resolves to, written by the view like a sub-console's.
     void setPlainWindowGeometry(const QString& name, const QRect& geometry)
@@ -372,7 +382,7 @@ public:
     }
 
     // A scroll box, command line or text box may share a console's name, so a maker is kept per kind
-    enum class MadeKind { Label, SubConsole, ScrollBox, CommandLine, TextBox };
+    enum class MadeKind { Label, SubConsole, ScrollBox, CommandLine, TextBox, ImageViewport };
 
     bool hasWindow(const MadeKind kind, const QString& name) const
     {
@@ -387,6 +397,8 @@ public:
             return hasCommandLine(name);
         case MadeKind::TextBox:
             return hasTextBox(name);
+        case MadeKind::ImageViewport:
+            return hasImageViewport(name);
         }
         return false;
     }
@@ -479,6 +491,7 @@ private:
     QSet<QString> mScrollBoxes;
     QMap<QString, CommandLineEntry> mCommandLines;
     QMap<QString, TextBoxEntry> mTextBoxes;
+    QSet<QString> mImageViewports;
     QSize mMainWindowSize;
     CommandLineEntry mMainCommandLine;
     QStringList mMainCommandLineStyleSheetSetters;

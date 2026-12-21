@@ -14,27 +14,20 @@
 
 #include <QFileInfo>
 #include <QFont>
+#include <QGraphicsPixmapItem>
+#include <QGraphicsScene>
 #include <QGraphicsSimpleTextItem>
 #include <QMouseEvent>
+#include <QPaintEvent>
 #include <QPainter>
 #include <QWheelEvent>
 
 namespace {
-// Custom QGraphicsItem data slot index used to store each marker's string ID
-// so click hit-testing can identify which marker was clicked.
 constexpr int kMarkerIdRole = 0;
-
-// Z-order layers in the QGraphicsScene: markers always render above the base map.
 constexpr double kBaseMapZ = 0.0;
 constexpr double kMarkerZ = 10.0;
-
-// Multiplicative zoom step per standard mouse wheel notch (1.25x in, 0.8x = 1/1.25 out),
-// ensuring zooming in and out by the same number of notches returns to the exact scale.
 constexpr double kWheelZoomInFactor = 1.25;
 constexpr double kWheelZoomOutFactor = 0.8;
-
-// Maximum Manhattan pixel distance the mouse can move between press and release
-// and still count as a click rather than a map-panning drag gesture.
 constexpr int kClickDragThresholdPx = 4;
 }
 
@@ -49,8 +42,6 @@ TImageViewport::TImageViewport(Host* pHost, const QString& name, QWidget* pParen
     setFrameShape(QFrame::NoFrame);
     setBackgroundBrush(Qt::black);
 
-    // Enable built-in click-and-drag panning and keep the point under the mouse
-    // cursor stationary while zooming with the scroll wheel.
     setDragMode(QGraphicsView::ScrollHandDrag);
     setTransformationAnchor(QGraphicsView::AnchorUnderMouse);
     setResizeAnchor(QGraphicsView::AnchorViewCenter);
@@ -59,7 +50,6 @@ TImageViewport::TImageViewport(Host* pHost, const QString& name, QWidget* pParen
     setRenderHint(QPainter::Antialiasing, false);
     setRenderHint(QPainter::SmoothPixmapTransform, false);
 
-    // Hide scrollbars because navigation is handled via drag-panning and centerOnMap().
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 
@@ -73,9 +63,15 @@ TImageViewport::~TImageViewport()
     clearClickCallback();
 }
 
-// Loads imagePath into RAM as mBaseImage, or creates a blank black canvas of
-// fallbackWidth x fallbackHeight if the file does not exist yet.
-// Returns {true, ""} on success, or {false, errorReason} if loading fails.
+void TImageViewport::flushPendingPixmap()
+{
+    if (!mPixmapDirty || mBaseImage.isNull()) {
+        return;
+    }
+    mpBaseMapItem->setPixmap(QPixmap::fromImage(mBaseImage));
+    mPixmapDirty = false;
+}
+
 std::pair<bool, QString> TImageViewport::setSource(const QString& imagePath, int fallbackWidth, int fallbackHeight)
 {
     if (!imagePath.isEmpty() && QFileInfo::exists(imagePath)) {
@@ -92,14 +88,12 @@ std::pair<bool, QString> TImageViewport::setSource(const QString& imagePath, int
         return {false, qsl("image '%1' not found and no fallback dimensions provided").arg(imagePath)};
     }
 
+    mPixmapDirty = false;
     mpBaseMapItem->setPixmap(QPixmap::fromImage(mBaseImage));
     mpScene->setSceneRect(mBaseImage.rect());
     return {true, QString()};
 }
 
-// Blits a single tile rectangle from tilesetPath onto mBaseImage in RAM at (destX, destY)
-// and refreshes only the modified rectangle on screen.
-// Returns {true, ""} on success, or {false, errorReason} if the canvas or tileset is invalid.
 std::pair<bool, QString> TImageViewport::paintTile(int destX, int destY, const QString& tilesetPath, int srcX, int srcY, int width, int height)
 {
     if (mBaseImage.isNull()) {
@@ -109,7 +103,6 @@ std::pair<bool, QString> TImageViewport::paintTile(int destX, int destY, const Q
         return {false, qsl("tile width and height must be positive")};
     }
 
-    // Load the tileset from disk once and keep it in mTilesetCache for subsequent calls.
     auto it = mTilesetCache.constFind(tilesetPath);
     if (it == mTilesetCache.cend()) {
         QImage tileset(tilesetPath);
@@ -124,13 +117,12 @@ std::pair<bool, QString> TImageViewport::paintTile(int destX, int destY, const Q
     painter.drawImage(QPoint(destX, destY), it.value(), QRect(srcX, srcY, width, height));
     painter.end();
 
-    mpBaseMapItem->setPixmap(QPixmap::fromImage(mBaseImage));
-    mpBaseMapItem->update(QRectF(destX, destY, width, height));
+    // Defer QImage->QPixmap conversion until paintEvent so burst tile draws convert once per frame.
+    mPixmapDirty = true;
+    viewport()->update();
     return {true, QString()};
 }
 
-// Writes the current in-RAM base canvas (mBaseImage) to disk as a PNG file.
-// Returns {true, ""} on success, or {false, errorReason} if writing fails.
 std::pair<bool, QString> TImageViewport::saveImage(const QString& filePath)
 {
     if (mBaseImage.isNull()) {
@@ -145,17 +137,13 @@ std::pair<bool, QString> TImageViewport::saveImage(const QString& filePath)
     return {true, QString()};
 }
 
-// Adds or replaces an overlay marker at map pixel coordinates (x, y) above the base image.
-// Returns {true, ""} on success, or {false, errorReason} if markerId is empty or an icon fails to load.
 std::pair<bool, QString> TImageViewport::addMarker(const QString& markerId, int x, int y, const QString& iconOrText, bool ignoreZoom)
 {
     if (markerId.isEmpty()) {
         return {false, qsl("markerId cannot be empty")};
     }
 
-    // Replace any existing marker with the same ID so updates are idempotent.
-    removeMarker(markerId);
-
+    // Build and validate the replacement item first so a failed icon load preserves any existing marker.
     QGraphicsItem* pItem = nullptr;
     if (!iconOrText.isEmpty() && QFileInfo::exists(iconOrText)) {
         QPixmap pix(iconOrText);
@@ -164,18 +152,18 @@ std::pair<bool, QString> TImageViewport::addMarker(const QString& markerId, int 
         }
         auto* pPixItem = new QGraphicsPixmapItem(pix);
         pPixItem->setTransformationMode(Qt::FastTransformation);
-        // Offset by half-size so the icon's center sits directly on (x, y).
         pPixItem->setOffset(-pix.width() / 2.0, -pix.height() / 2.0);
         pItem = pPixItem;
     } else {
         auto* pTextItem = new QGraphicsSimpleTextItem(iconOrText);
-        // High-contrast gold text color for readability over dark wilderness tiles.
         pTextItem->setBrush(QColor(255, 215, 0));
         QFont font = pTextItem->font();
         font.setBold(true);
         pTextItem->setFont(font);
         pItem = pTextItem;
     }
+
+    removeMarker(markerId);
 
     pItem->setPos(x, y);
     pItem->setZValue(kMarkerZ);
@@ -237,6 +225,12 @@ void TImageViewport::setZoomRange(double minZoom, double maxZoom)
     }
 }
 
+void TImageViewport::paintEvent(QPaintEvent* event)
+{
+    flushPendingPixmap();
+    QGraphicsView::paintEvent(event);
+}
+
 void TImageViewport::wheelEvent(QWheelEvent* event)
 {
     const int delta = event->angleDelta().y();
@@ -260,8 +254,7 @@ void TImageViewport::mouseReleaseEvent(QMouseEvent* event)
 {
     QGraphicsView::mouseReleaseEvent(event);
 
-    // Ignore release events if no Lua callback is registered or if the user dragged to pan.
-    if (!mpHost || !mpLuaState || mClickCallbackRef == LUA_NOREF || mClickCallbackRef == LUA_REFNIL) {
+    if (!mpHost || mClickCallbackRef == LUA_NOREF || mClickCallbackRef == LUA_REFNIL) {
         return;
     }
     if ((event->pos() - mPressPos).manhattanLength() > kClickDragThresholdPx) {
@@ -283,14 +276,16 @@ void TImageViewport::mouseReleaseEvent(QMouseEvent* event)
         buttonName = qsl("middle");
     }
 
-    lua_State* L = mpLuaState;
+    lua_State* L = mpHost->mLuaInterpreter.getLuaGlobalState();
+    if (!L) {
+        return;
+    }
     lua_rawgeti(L, LUA_REGISTRYINDEX, mClickCallbackRef);
     if (!lua_isfunction(L, -1)) {
         lua_pop(L, 1);
         return;
     }
 
-    // Push the exact 4 arguments your viewport expects: (markerId, x, y, button)
     lua_pushstring(L, clickedMarkerId.toUtf8().constData());
     lua_pushinteger(L, qRound(scenePos.x()));
     lua_pushinteger(L, qRound(scenePos.y()));
@@ -299,18 +294,18 @@ void TImageViewport::mouseReleaseEvent(QMouseEvent* event)
     mpHost->mLuaInterpreter.callReference(L, qsl("TImageViewport:%1 click").arg(mName), 4);
 }
 
-void TImageViewport::setClickCallback(lua_State* L, int ref)
+void TImageViewport::setClickCallback(int ref)
 {
     clearClickCallback();
-    mpLuaState = L;
     mClickCallbackRef = ref;
 }
 
 void TImageViewport::clearClickCallback()
 {
-    if (mpLuaState && mClickCallbackRef != LUA_NOREF && mClickCallbackRef != LUA_REFNIL) {
-        luaL_unref(mpLuaState, LUA_REGISTRYINDEX, mClickCallbackRef);
+    if (mpHost && mClickCallbackRef != LUA_NOREF && mClickCallbackRef != LUA_REFNIL) {
+        if (lua_State* L = mpHost->mLuaInterpreter.getLuaGlobalState()) {
+            luaL_unref(L, LUA_REGISTRYINDEX, mClickCallbackRef);
+        }
     }
-    mpLuaState = nullptr;
     mClickCallbackRef = LUA_NOREF;
 }

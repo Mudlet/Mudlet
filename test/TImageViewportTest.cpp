@@ -9,8 +9,10 @@
 
 #include "GroupedTest.h"
 #include "TImageViewport.h"
+#include "utils.h"
 
 #include <QColor>
+#include <QFile>
 #include <QImage>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
@@ -22,15 +24,13 @@ class TImageViewportTest : public QObject
 private slots:
     void test_setSourceFallbackAndMissing()
     {
-        TImageViewport viewport(nullptr, QStringLiteral("test_map"));
+        TImageViewport viewport(nullptr, qsl("test_map"));
 
-        // Missing file without fallback dimensions must fail cleanly
-        const auto [missingOk, missingErr] = viewport.setSource(QStringLiteral("/nonexistent/path/map.png"), 0, 0);
+        const auto [missingOk, missingErr] = viewport.setSource(qsl("/nonexistent/path/map.png"), 0, 0);
         QVERIFY(!missingOk);
         QVERIFY(!missingErr.isEmpty());
 
-        // Missing file with positive fallback dimensions creates a black canvas
-        const auto [fallbackOk, fallbackErr] = viewport.setSource(QStringLiteral("/nonexistent/path/map.png"), 128, 64);
+        const auto [fallbackOk, fallbackErr] = viewport.setSource(qsl("/nonexistent/path/map.png"), 128, 64);
         QVERIFY2(fallbackOk, qPrintable(fallbackErr));
         QCOMPARE(viewport.sceneRect().size(), QSizeF(128, 64));
     }
@@ -40,7 +40,7 @@ private slots:
         QTemporaryDir tempDir;
         QVERIFY(tempDir.isValid());
 
-        // Build a 32x16 tileset: left 16x16 is pure red, right 16x16 is pure green
+        // Left half red, right half green so tile source-rect cropping is verified on reload.
         QImage tileset(32, 16, QImage::Format_ARGB32_Premultiplied);
         tileset.fill(Qt::red);
         for (int y = 0; y < 16; ++y) {
@@ -48,23 +48,20 @@ private slots:
                 tileset.setPixelColor(x, y, Qt::green);
             }
         }
-        const QString tilesetPath = tempDir.filePath(QStringLiteral("tileset.png"));
+        const QString tilesetPath = tempDir.filePath(qsl("tileset.png"));
         QVERIFY(tileset.save(tilesetPath, "PNG"));
 
-        TImageViewport viewport(nullptr, QStringLiteral("tile_map"));
+        TImageViewport viewport(nullptr, qsl("tile_map"));
 
-        // Painting before initializing a canvas must fail
         const auto [uninitOk, uninitErr] = viewport.paintTile(0, 0, tilesetPath, 0, 0, 16, 16);
         QVERIFY(!uninitOk);
         QVERIFY(!uninitErr.isEmpty());
 
-        // Initialize a 64x64 black canvas and blit red tile at (0, 0) and green tile at (16, 0)
         QVERIFY(viewport.setSource(QString(), 64, 64).first);
         QVERIFY(viewport.paintTile(0, 0, tilesetPath, 0, 0, 16, 16).first);
         QVERIFY(viewport.paintTile(16, 0, tilesetPath, 16, 0, 16, 16).first);
 
-        // Save to disk and verify pixel colors
-        const QString savedPath = tempDir.filePath(QStringLiteral("saved_map.png"));
+        const QString savedPath = tempDir.filePath(qsl("saved_map.png"));
         const auto [saveOk, saveErr] = viewport.saveImage(savedPath);
         QVERIFY2(saveOk, qPrintable(saveErr));
 
@@ -78,27 +75,36 @@ private slots:
 
     void test_markersAddReplaceRemoveClear()
     {
-        TImageViewport viewport(nullptr, QStringLiteral("marker_map"));
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+
+        TImageViewport viewport(nullptr, qsl("marker_map"));
         QVERIFY(viewport.setSource(QString(), 256, 256).first);
 
-        // Empty marker ID is rejected
-        QVERIFY(!viewport.addMarker(QString(), 10, 10, QStringLiteral("@")).first);
+        QVERIFY(!viewport.addMarker(QString(), 10, 10, qsl("@")).first);
 
-        // Add text marker and verify scene item count increases by 1 (base pixmap + 1 marker)
         const int baseItemCount = viewport.scene()->items().size();
-        QVERIFY(viewport.addMarker(QStringLiteral("player"), 50, 60, QStringLiteral("@"), true).first);
+        QVERIFY(viewport.addMarker(qsl("player"), 50, 60, qsl("@"), true).first);
         QCOMPARE(viewport.scene()->items().size(), baseItemCount + 1);
 
-        // Adding with the same ID replaces in-place without leaking duplicate items
-        QVERIFY(viewport.addMarker(QStringLiteral("player"), 70, 80, QStringLiteral("P"), false).first);
+        // Replacing an existing ID must update in place without leaking duplicate scene items.
+        QVERIFY(viewport.addMarker(qsl("player"), 70, 80, qsl("P"), false).first);
         QCOMPARE(viewport.scene()->items().size(), baseItemCount + 1);
 
-        // Add a second marker, remove one, then clear the rest
-        QVERIFY(viewport.addMarker(QStringLiteral("city"), 120, 140, QStringLiteral("Calais"), false).first);
+        // A corrupt icon file must fail without erasing the existing marker.
+        const QString badIconPath = tempDir.filePath(qsl("corrupt.png"));
+        QFile badFile(badIconPath);
+        QVERIFY(badFile.open(QIODevice::WriteOnly));
+        badFile.write("not a valid png");
+        badFile.close();
+        QVERIFY(!viewport.addMarker(qsl("player"), 90, 90, badIconPath, false).first);
+        QCOMPARE(viewport.scene()->items().size(), baseItemCount + 1);
+
+        QVERIFY(viewport.addMarker(qsl("city"), 120, 140, qsl("Calais"), false).first);
         QCOMPARE(viewport.scene()->items().size(), baseItemCount + 2);
 
-        QVERIFY(viewport.removeMarker(QStringLiteral("player")));
-        QVERIFY(!viewport.removeMarker(QStringLiteral("player")));
+        QVERIFY(viewport.removeMarker(qsl("player")));
+        QVERIFY(!viewport.removeMarker(qsl("player")));
         QCOMPARE(viewport.scene()->items().size(), baseItemCount + 1);
 
         viewport.clearMarkers();
@@ -107,18 +113,17 @@ private slots:
 
     void test_zoomBoundsAndCentering()
     {
-        TImageViewport viewport(nullptr, QStringLiteral("zoom_map"));
+        TImageViewport viewport(nullptr, qsl("zoom_map"));
         viewport.resize(200, 200);
         QVERIFY(viewport.setSource(QString(), 1000, 1000).first);
 
-        // Default range is [0.25, 16.0]
         viewport.setZoom(100.0);
         QCOMPARE(viewport.getZoom(), 16.0);
 
         viewport.setZoom(0.01);
         QCOMPARE(viewport.getZoom(), 0.25);
 
-        // Tighter zoom range clamps current zoom immediately
+        // Tightening the range must immediately clamp the active zoom level.
         viewport.setZoomRange(0.5, 4.0);
         QCOMPARE(viewport.getZoom(), 0.5);
 

@@ -8223,6 +8223,10 @@ std::optional<QString> Host::windowType(const QString& name) const
         return {qsl("textedit")};
     }
 
+    if (mWindowRegistry.hasImageViewport(name)) {
+        return {qsl("imageviewport")};
+    }
+
     return {};
 }
 

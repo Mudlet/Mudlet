@@ -10,8 +10,6 @@
  *   (at your option) any later version.                                   *
  ***************************************************************************/
 
-#include <QGraphicsPixmapItem>
-#include <QGraphicsScene>
 #include <QGraphicsView>
 #include <QHash>
 #include <QImage>
@@ -24,7 +22,11 @@ extern "C" {
 }
 
 class Host;
+class QGraphicsItem;
+class QGraphicsPixmapItem;
+class QGraphicsScene;
 class QMouseEvent;
+class QPaintEvent;
 class QWheelEvent;
 
 class TImageViewport : public QGraphicsView
@@ -54,15 +56,18 @@ public:
     void setZoom(double zoom);
     double getZoom() const { return mZoom; }
     void setZoomRange(double minZoom, double maxZoom);
-    void setClickCallback(lua_State* L, int ref);
+    void setClickCallback(int ref);
     void clearClickCallback();
 
 protected:
+    void paintEvent(QPaintEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
 
 private:
+    void flushPendingPixmap();
+
     QPointer<Host> mpHost;
     QString mName;
 
@@ -70,6 +75,7 @@ private:
     QGraphicsPixmapItem* mpBaseMapItem = nullptr;
 
     QImage mBaseImage;
+    bool mPixmapDirty = false;
     QHash<QString, QImage> mTilesetCache;
     QHash<QString, QGraphicsItem*> mMarkers;
 
@@ -77,7 +83,6 @@ private:
     double mMinZoom = 0.25;
     double mMaxZoom = 16.0;
 
-    lua_State* mpLuaState = nullptr;
     int mClickCallbackRef = LUA_NOREF;
     QPoint mPressPos;
 };

@@ -994,15 +994,19 @@ int TLuaInterpreter::setImageViewportClickCallback(lua_State* L)
 
     Host& host = getHostFromLua(L);
     const QString name = QString::fromUtf8(rawName);
+    lua_State* globalL = host.mLuaInterpreter.getLuaGlobalState();
     int ref = LUA_NOREF;
     if (!clearing) {
         lua_pushvalue(L, 2);
-        ref = luaL_ref(L, LUA_REGISTRYINDEX);
+        if (globalL != L) {
+            lua_xmove(L, globalL, 1);
+        }
+        ref = luaL_ref(globalL, LUA_REGISTRYINDEX);
     }
 
-    if (!host.consoleFrontend()->setImageViewportClickCallback(name, L, ref)) {
+    if (!host.consoleFrontend()->setImageViewportClickCallback(name, ref)) {
         if (ref != LUA_NOREF) {
-            luaL_unref(L, LUA_REGISTRYINDEX, ref);
+            luaL_unref(globalL, LUA_REGISTRYINDEX, ref);
         }
         return warnArgumentValue(L, __func__, qsl("image viewport '%1' does not exist").arg(name));
     }

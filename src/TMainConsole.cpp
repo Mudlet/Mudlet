@@ -932,6 +932,32 @@ void TMainConsole::deregisterTextBox(TTextBox* pTextBox)
     reportWindowState(released);
 }
 
+void TMainConsole::registerImageViewport(const QString& name, TImageViewport* pViewport)
+{
+    mImageViewportMap.insert(name, pViewport);
+    mpHost->windowRegistry().registerImageViewport(name);
+    watchWindowState(name, pViewport);
+
+    connect(pViewport, &QObject::destroyed, this, [this, pViewport]() {
+        deregisterImageViewport(pViewport);
+    });
+}
+
+void TMainConsole::deregisterImageViewport(TImageViewport* pViewport)
+{
+    if (!pViewport) {
+        return;
+    }
+    disconnect(pViewport, &QObject::destroyed, this, nullptr);
+    mImageViewportMap.removeIf([this, pViewport](const auto& it) {
+        if (it.value() != pViewport) {
+            return false;
+        }
+        mpHost->windowRegistry().deregisterImageViewport(it.key());
+        return true;
+    });
+}
+
 void TMainConsole::resetMainConsole()
 {
     // Before the windows it may have been placed in go
@@ -984,6 +1010,16 @@ void TMainConsole::resetMainConsole()
         deregisterTextBox(textBox);
         textBox->deleteLater();
     }
+
+    const QList<QPointer<TImageViewport>> imageViewports = mImageViewportMap.values();
+    for (const auto& pViewport : imageViewports) {
+        if (pViewport) {
+            deregisterImageViewport(pViewport);
+            pViewport->clearClickCallback();
+            pViewport->deleteLater();
+        }
+    }
+    mImageViewportMap.clear();
 }
 
 // This is a sub-console overlaid on to the main or other console
@@ -1623,34 +1659,24 @@ std::pair<bool, QString> TMainConsole::createImageViewport(const QString& window
     if (name.isEmpty()) {
         return {false, qsl("name cannot be empty")};
     }
-
-    // Prevent name collisions across existing UI widgets (ScrollBox, SubCommandLine, ImageViewport, Label)
-    if (plainWindowWidget(name)) {
+    if (mpHost->parentWindowMissing(windowname)) {
+        return {false, qsl("parent window '%1' does not exist").arg(windowname)};
+    }
+    if (plainWindowWidget(name) || mpHost->windowRegistry().hasLabel(name)) {
         return {false, qsl("a window or widget named '%1' already exists").arg(name)};
     }
 
-    // Resolve parent container matching createLabel's hierarchy:
-    // empty -> main console frame, otherwise UserWindow (mDockWidgetMap) or ScrollBox (mScrollBoxMap).
-    QWidget* pParent = nullptr;
-    if (windowname.isEmpty()) {
-        pParent = mpMainFrame;
-    } else if (auto pW = mDockWidgetMap.value(windowname)) {
-        pParent = pW->widget();
-    } else if (auto pS = mScrollBoxMap.value(windowname)) {
-        pParent = pS->widget();
-    } else {
-        return {false, qsl("parent window '%1' does not exist").arg(windowname)};
-    }
-
-    // Parent ownership ensures Qt destroys pViewport if pParent is closed/deleted;
-    // mImageViewportMap holds a QPointer so it safely nulls out without dangling.
-    auto pViewport = new TImageViewport(mpHost, name, pParent);
+    // Parent ownership ensures Qt destroys pViewport if its parent UserWindow or ScrollBox closes;
+    // registerImageViewport() hooks destroyed() and tracks it in TWindowRegistry for window APIs.
+    auto pViewport = new TImageViewport(mpHost, name, parentWidgetFor(windowname));
     pViewport->setObjectName(name);
+    registerImageViewport(name, pViewport);
     pViewport->move(x, y);
     pViewport->resize(width, height);
     pViewport->show();
+    // Publish initial geometry so getWindowGeometry() works before the first resize/move event.
+    reportGeometry(name);
 
-    mImageViewportMap.insert(name, pViewport);
     return {true, QString()};
 }
 
@@ -1690,13 +1716,13 @@ std::pair<bool, bool> TMainConsole::removeImageViewportMarker(const QString& nam
     return {true, pViewport->removeMarker(markerId)};
 }
 
-bool TMainConsole::setImageViewportClickCallback(const QString& name, lua_State* L, int ref)
+bool TMainConsole::setImageViewportClickCallback(const QString& name, int ref)
 {
     TImageViewport* pViewport = imageViewportWidget(name);
     if (!pViewport) {
         return false;
     }
-    pViewport->setClickCallback(L, ref);
+    pViewport->setClickCallback(ref);
     return true;
 }
 
@@ -1726,12 +1752,13 @@ bool TMainConsole::centerImageViewport(const QString& name, int x, int y, double
 
 bool TMainConsole::deleteImageViewport(const QString& name)
 {
-    auto pViewport = mImageViewportMap.take(name);
+    TImageViewport* pViewport = imageViewportWidget(name);
     if (!pViewport) {
         return false;
     }
 
-    // Release any stored Lua LUA_REGISTRYINDEX click callback reference before scheduling deletion.
+    // Deregister and release the Lua registry callback immediately, before deferred widget deletion.
+    deregisterImageViewport(pViewport);
     pViewport->clearClickCallback();
     pViewport->deleteLater();
     return true;

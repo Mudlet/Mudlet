@@ -256,7 +256,7 @@ public:
     std::pair<bool, QString> addImageViewportMarker(const QString& name, const QString& markerId, int x, int y, const QString& iconOrText, bool ignoreZoom) override;
     std::pair<bool, bool> removeImageViewportMarker(const QString& name, const QString& markerId) override;
     bool centerImageViewport(const QString& name, int x, int y, double zoom) override;
-    bool setImageViewportClickCallback(const QString& name, lua_State* L, int ref) override;
+    bool setImageViewportClickCallback(const QString& name, int ref) override;
     std::pair<bool, QString> saveImageViewport(const QString& name, const QString& filePath) override;
     std::optional<QSize> getLabelSizeHint(const QString& name) const override;
     std::pair<bool, QString> setLabelToolTip(const QString& name, const QString& text, double duration) override;

@@ -3787,7 +3787,7 @@ bool TNullConsoleFrontend::centerImageViewport(const QString&, int, int, double)
     return false;
 }
 
-bool TNullConsoleFrontend::setImageViewportClickCallback(const QString&, lua_State*, int)
+bool TNullConsoleFrontend::setImageViewportClickCallback(const QString&, int)
 {
     return false;
 }

@@ -59,7 +59,7 @@ public:
     virtual std::pair<bool, QString> addImageViewportMarker(const QString& name, const QString& markerId, int x, int y, const QString& iconOrText, bool ignoreZoom) = 0;
     virtual std::pair<bool, bool> removeImageViewportMarker(const QString& name, const QString& markerId) = 0;
     virtual bool centerImageViewport(const QString& name, int x, int y, double zoom) = 0;
-    virtual bool setImageViewportClickCallback(const QString& name, lua_State* L, int ref) = 0;
+    virtual bool setImageViewportClickCallback(const QString& name, int ref) = 0;
     virtual std::pair<bool, QString> saveImageViewport(const QString& name, const QString& filePath) = 0;
     virtual std::optional<QSize> getLabelSizeHint(const QString& name) const = 0;
     virtual std::pair<bool, QString> setLabelToolTip(const QString& name, const QString& text, double duration) = 0;
