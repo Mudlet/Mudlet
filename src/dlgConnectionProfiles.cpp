@@ -505,23 +505,16 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     // Use textChanged with timer debouncing to avoid saving on every keystroke
     connect(character_password_entry, &QLineEdit::textChanged, this, &dlgConnectionProfiles::slot_passwordTextChanged);
 
-    // Listen for password migration completion to refresh the form
-    connect(mudlet::self(), &mudlet::signal_passwordsMigratedToSecure, this, [this]() {
-        // Refresh the current profile's password field after migration; this
-        // is not the user picking a game so keep the welcome message up
+    // Refresh the current profile's password field after a migration; this
+    // is not the user picking a game so keep the welcome message up
+    const auto refreshAfterPasswordMigration = [this]() {
         mProgrammaticProfileSelection = true;
         slot_itemClicked(listWidget_profiles->currentItem());
         mProgrammaticProfileSelection = false;
-    });
-
-    // Listen for character password migration completion to refresh the form
-    connect(mudlet::self(), &mudlet::signal_characterPasswordsMigrated, this, [this]() {
-        // Refresh the current profile's password field after migration; this
-        // is not the user picking a game so keep the welcome message up
-        mProgrammaticProfileSelection = true;
-        slot_itemClicked(listWidget_profiles->currentItem());
-        mProgrammaticProfileSelection = false;
-    });
+    };
+    connect(mudlet::self(), &mudlet::signal_passwordsMigratedToSecure, this, refreshAfterPasswordMigration);
+    connect(mudlet::self(), &mudlet::signal_passwordsMigratedToProfiles, this, refreshAfterPasswordMigration);
+    connect(mudlet::self(), &mudlet::signal_characterPasswordsMigrated, this, refreshAfterPasswordMigration);
 
     connect(mud_description_textedit, &QPlainTextEdit::textChanged, this, &dlgConnectionProfiles::slot_updateDescription);
     connect(listWidget_profiles, &QListWidget::currentItemChanged, this, &dlgConnectionProfiles::slot_itemClicked);
