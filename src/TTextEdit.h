@@ -122,7 +122,8 @@ public:
 #endif
 
     void initializeCaret();
-    void setCaretPosition(int line, int column);
+    // Any move but Up, Down, PageUp and PageDown picks a column, so it drops the one they keep for a longer line
+    void setCaretPosition(int line, int column, bool keepBankedColumn = false);
     // Onto the first or the last link, where Tab leaving the script buttons lands; nowhere new with no links
     void moveCaretToLink(bool first);
     QString linkAnnouncement(int linkIndex) const;
