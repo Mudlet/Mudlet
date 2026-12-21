@@ -46,7 +46,8 @@ public:
     // What a data channel carries in one message when the phone's offer names no size (RFC 8841)
     static constexpr qsizetype csmDefaultFrameBytes = 65536;
     virtual qsizetype maxFrameBytes() const { return csmDefaultFrameBytes; }
-    // Ends the connection, as after a hello the engine refuses
+    // Ends the connection, as the engine does after refusing a hello or a frame that is not JSON; the caller must not
+    // assume it has ended when this returns
     virtual void close() = 0;
 };
 

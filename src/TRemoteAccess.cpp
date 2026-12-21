@@ -30,7 +30,6 @@
 #include <QHostAddress>
 #include <QJsonDocument>
 #include <QLockFile>
-#include <QSaveFile>
 #include <QSettings>
 #include <QSslCertificate>
 #include <QSslConfiguration>
@@ -75,7 +74,10 @@ TRemoteAccess::TRemoteAccess(const QString& dir, QObject* parent)
 , mDir(dir)
 {
     static const bool csmLoggerReady = []() {
-        rtc::InitLogger(rtc::LogLevel::Warning);
+        // Into Mudlet's own log, not straight to standard output, where nobody would see it
+        rtc::InitLogger(rtc::LogLevel::Warning, [](const rtc::LogLevel, const std::string& message) {
+            qWarning().noquote() << "libdatachannel:" << QString::fromStdString(message);
+        });
         return true;
     }();
     Q_UNUSED(csmLoggerReady)
@@ -150,32 +152,35 @@ void TRemoteAccess::start()
 {
     const QString webSocket = webSocketUrl(mSettings.server);
     if (webSocket.isEmpty()) {
-        //: Why playing from a phone cannot start: the introducing server's address is missing or not a web address
-        setState(State::Failed, tr("The introducing server's address has to start with https:// (or http:// for a server on this computer)."));
+        //: Why playing from a phone cannot start: the introducing server's address is missing, is not an https:// address, or is an http:// one for a server on another computer
+        fail(tr("The introducing server's address has to start with https:// (or http:// for a server on this computer)."));
         return;
     }
     if (!QDir().mkpath(mDir)) {
         //: Why playing from a phone cannot start: the folder for this computer's pairing details could not be made; %1 is the folder
-        setState(State::Failed, tr("The folder %1 could not be made.").arg(QDir::toNativeSeparators(mDir)));
+        fail(tr("The folder %1 could not be made.").arg(QDir::toNativeSeparators(mDir)));
         return;
     }
-    // A second Mudlet with the same pairing would take this one's place at the introducing server, and this one its
+    // A second Mudlet with the same pairing would take this one's place at the introducing server, and this one would
+    // take it back
     mpRunningLock = std::make_unique<QLockFile>(qsl("%1/running.lock").arg(mDir));
     if (!mpRunningLock->tryLock(0)) {
-        mpRunningLock.reset();
         //: Why playing from a phone cannot start: another Mudlet already does it with the same pairing
-        setState(State::Failed, tr("Another Mudlet on this computer is already letting phones play through it."));
+        fail(tr("Another Mudlet on this computer is already letting phones play through it."));
         return;
     }
     // Read afresh: another Mudlet may have forgotten the paired phones since this one last ran
     if (const QString error = mIdentity.load(mDir); !error.isEmpty()) {
         //: Why playing from a phone cannot start: this PC's pairing identity could not be read or made; %1 says why, in English
-        setState(State::Failed, tr("This computer's pairing details could not be set up: %1").arg(error));
+        fail(tr("This computer's pairing details could not be set up: %1").arg(error));
         return;
     }
+    // libdatachannel checks no server certificate on Windows at all, so there the introducing server is taken on trust
+#if !defined(Q_OS_WIN)
     if (webSocket.startsWith(qsl("wss:"))) {
-        mAuthoritiesFile = certificateAuthoritiesFile();
+        mAuthorities = certificateAuthorities();
     }
+#endif
     mpEngine = new TRemoteEngine(this);
     followActiveProfile();
     mRetryMs = csmFirstRetryMs;
@@ -202,6 +207,12 @@ void TRemoteAccess::stop()
     if (mAlive) {
         setState(State::Off);
     }
+}
+
+void TRemoteAccess::fail(const QString& why)
+{
+    stop();
+    setState(State::Failed, why);
 }
 
 void TRemoteAccess::setState(const State state, const QString& error)
@@ -255,8 +266,9 @@ void TRemoteAccess::connectIntroducer()
 
     rtc::WebSocket::Configuration config;
     config.pingInterval = std::chrono::seconds(20);
-    if (!mAuthoritiesFile.isEmpty()) {
-        config.caCertificatePemFile = QDir::toNativeSeparators(mAuthoritiesFile).toStdString();
+    if (!mAuthorities.isEmpty()) {
+        // Despite the name, PEM text is taken as the certificates themselves
+        config.caCertificatePemFile = mAuthorities.toStdString();
     }
     mIntroducer = std::make_shared<rtc::WebSocket>(config);
     mIntroducer->onOpen([this, onMain]() {
@@ -294,29 +306,18 @@ void TRemoteAccess::connectIntroducer()
     } catch (const std::exception& e) {
         // An address libdatachannel cannot open now it will not open on a retry either
         //: Why playing from a phone cannot start: the introducing server's address could not be used; %1 is libdatachannel's reason, in English
-        setState(State::Failed, tr("The introducing server's address cannot be used: %1").arg(QString::fromUtf8(e.what())));
+        fail(tr("The introducing server's address cannot be used: %1").arg(QString::fromUtf8(e.what())));
     }
 }
 
-QString TRemoteAccess::certificateAuthoritiesFile() const
+QByteArray TRemoteAccess::certificateAuthorities()
 {
-    // OpenSSL's own default store is empty where Mudlet bundles OpenSSL, as on macOS, while Qt finds the system's; and
-    // libdatachannel takes them from OpenSSL only as a file
-    const QList<QSslCertificate> authorities = QSslConfiguration::systemCaCertificates();
-    if (authorities.isEmpty()) {
-        return {};
-    }
+    // OpenSSL's own default store is empty where Mudlet bundles OpenSSL, as on macOS, while Qt finds the system's
     QByteArray pem;
-    for (const QSslCertificate& authority : authorities) {
+    for (const QSslCertificate& authority : QSslConfiguration::systemCaCertificates()) {
         pem += authority.toPem();
     }
-    const QString path = qsl("%1/certificate-authorities.pem").arg(mDir);
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly) || file.write(pem) != pem.size() || !file.commit()) {
-        qWarning().noquote() << "TRemoteAccess: cannot write" << path << "-" << file.errorString();
-        return {};
-    }
-    return path;
+    return pem;
 }
 
 void TRemoteAccess::closeIntroducer()
@@ -354,7 +355,9 @@ bool TRemoteAccess::sendToIntroducer(const QJsonObject& message)
         return false;
     }
     try {
-        return mIntroducer->send(QJsonDocument(message).toJson(QJsonDocument::Compact).toStdString());
+        // False only means queued behind what is still going out; a failure throws
+        mIntroducer->send(QJsonDocument(message).toJson(QJsonDocument::Compact).toStdString());
+        return true;
     } catch (const std::exception& e) {
         qWarning() << "TRemoteAccess: cannot send to the introducing server:" << e.what();
         return false;
@@ -387,7 +390,16 @@ void TRemoteAccess::answerOffer(const QString& sid, const QString& sdp, const QS
 {
     // The fingerprint DTLS will hold the phone to, as libdatachannel reads it, so a server cannot have the pairing
     // checked on one line and the handshake on another
-    if (!mIdentity.verify(TRemotePeer::offerFingerprint(sdp), mac)) {
+    const QString phoneFingerprint = TRemotePeer::offerFingerprint(sdp);
+    if (phoneFingerprint.isEmpty()) {
+        // Not "not-paired", which would have the phone scan the code again to no avail
+        sendToIntroducer({{qsl("t"), qsl("reject")}, {qsl("sid"), sid}, {qsl("reason"), qsl("bad-offer")}});
+        qWarning() << "TRemoteAccess: refused an offer without exactly one sha-256 fingerprint in it";
+        //: Shown in the phone pairing dialog when a request to connect cannot be checked against the pairing, as with one from an outdated phone app or one forged by the introducing server
+        setProblem(tr("A request to connect was refused because it could not be checked against this computer's pairing code. If it came from your phone, update the app there."));
+        return;
+    }
+    if (!mIdentity.verify(phoneFingerprint, mac)) {
         sendToIntroducer({{qsl("t"), qsl("reject")}, {qsl("sid"), sid}, {qsl("reason"), qsl("not-paired")}});
         //: Shown in the phone pairing dialog when a phone that has not scanned this computer's current code tries to connect
         setProblem(tr("A phone that is not paired with this computer tried to connect. Scan the code above with it to pair it."));
@@ -417,7 +429,7 @@ void TRemoteAccess::answerOffer(const QString& sid, const QString& sdp, const QS
     const QPointer<TRemotePeer> peer = pPeer;
     const bool started = pPeer->start(sdp, [this, sid, peer](const QString& answer) {
         if (!sendToIntroducer({{qsl("t"), qsl("answer")}, {qsl("sid"), sid}, {qsl("sdp"), answer}}) && peer) {
-            //: Why a phone could not connect to this Mudlet: the answer to it could not be passed on
+            //: Why a phone could not connect to this Mudlet: the answer to it could not be passed on. It ends a longer sentence, so it starts in lower case and has no final full stop
             peer->finish(tr("the introducing server was out of reach when answering the phone"));
         }
     });
@@ -479,7 +491,9 @@ void TRemoteAccess::followActiveProfile()
 QString TRemoteAccess::pairingUrl() const
 {
     const QString webSocket = webSocketUrl(mSettings.server);
-    if (webSocket.isEmpty() || !mIdentity.loaded()) {
+    // Only while running: once stopped or failed, the identity in memory may be one another Mudlet has since replaced
+    const bool running = mState == State::Connecting || mState == State::Waiting || mState == State::PhoneConnected;
+    if (!running || webSocket.isEmpty() || !mIdentity.loaded()) {
         return {};
     }
     // As the phone page and app read it: the introducing server, this PC's id, its fingerprint and the secret
@@ -494,16 +508,21 @@ bool TRemoteAccess::forgetPairedPhones()
     // A Mudlet still answering with the old pairing would go on letting the forgotten phones in until it restarted
     QLockFile runningLock(qsl("%1/running.lock").arg(mDir));
     QDir().mkpath(mDir);
-    if (!runningLock.tryLock(0) && runningLock.error() == QLockFile::LockFailedError) {
-        //: Why the phones paired with this computer could not be forgotten: another Mudlet is using the pairing right now
-        setState(State::Failed, tr("Another Mudlet on this computer is letting phones play through it: forget the paired phones there."));
+    if (!runningLock.tryLock(0)) {
+        if (runningLock.error() == QLockFile::LockFailedError) {
+            //: Why the phones paired with this computer could not be forgotten: another Mudlet is using the pairing right now
+            fail(tr("Another Mudlet on this computer is letting phones play through it: forget the paired phones there."));
+        } else {
+            //: Why the phones paired with this computer could not be forgotten: the folder holding the pairing cannot be written to; %1 is the folder
+            fail(tr("The folder %1 cannot be written to, so the paired phones are not forgotten.").arg(QDir::toNativeSeparators(mDir)));
+        }
         return false;
     }
     const QString error = mIdentity.renew(mDir);
     runningLock.unlock();
     if (!error.isEmpty() || !mIdentity.loaded()) {
         //: Why the phones paired with this computer could not be forgotten; %1 says why, in English
-        setState(State::Failed, tr("New pairing details could not be made: %1").arg(error));
+        fail(tr("New pairing details could not be made: %1").arg(error));
         return false;
     }
     if (running) {

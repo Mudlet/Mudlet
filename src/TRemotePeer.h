@@ -51,7 +51,8 @@ public:
     // Answers the phone's offer; onAnswer gets the answer once this side has gathered its candidates. False, having
     // emitted finished(), for an offer this side cannot answer
     bool start(const QString& offerSdp, std::function<void(QString)> onAnswer);
-    // The SHA-256 fingerprint DTLS will hold the phone to, as an offer gives it; empty when there is not exactly one
+    // The SHA-256 fingerprint DTLS will hold the phone to, as an offer gives it; empty unless the offer has exactly one
+    // fingerprint, a valid sha-256 one
     static QString offerFingerprint(const QString& offerSdp);
     // As "directly, on the same network": what the connection's chosen pair of candidates says of the route
     QString path() const;
@@ -79,6 +80,11 @@ private:
     std::shared_ptr<rtc::PeerConnection> mPeer;
     std::shared_ptr<rtc::DataChannel> mChannel;
     bool mFinished = false;
+    bool mSendFailed = false;
+    // Why the phone's address on the local network could not be used, for when no route is found; once one of its
+    // addresses is in, the others failing is no reason
+    bool mHiddenAddressAdded = false;
+    QString mHiddenAddressError;
     std::shared_ptr<int> mAlive = std::make_shared<int>(0);
 };
 

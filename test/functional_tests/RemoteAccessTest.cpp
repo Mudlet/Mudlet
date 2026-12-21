@@ -30,7 +30,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLabel>
 #include <QMutex>
+#include <QPushButton>
 #include <QRegularExpression>
 #include <QTcpServer>
 #include <QTemporaryDir>
@@ -549,9 +551,28 @@ private slots:
         QVERIFY(!again.verify(phone, QString::fromLatin1(mac)));
     }
 
+    void test_theMacIsTheOneThePhonePageMakes()
+    {
+        QByteArray secret;
+        for (char byte = 0; byte < 32; ++byte) {
+            secret.append(byte);
+        }
+        // hex(HMAC-SHA256(secret, "AA:BB:CC:DD")), as phone/index.html computes it for that fingerprint
+        QCOMPARE(TRemoteIdentity::macFor(secret, qsl("aa:bb:cc:dd")), QByteArray("15809503df973cb5191a31b0e23d88e8a7863e46bfee6a246d73c342f0d45f2d"));
+    }
+
     void test_aHelloOfAnotherVersionIsRefused()
     {
         hello({{qsl("v"), 1}});
+        QCOMPARE(mpChannel->types(), QStringList{qsl("error")});
+        QVERIFY(mpChannel->closed);
+    }
+
+    void test_aFrameThatIsNotJsonIsAnErrorThenTheEnd()
+    {
+        hello();
+        mpChannel->frames.clear();
+        mpEngine->receive("{\"t\": \"send\"");
         QCOMPARE(mpChannel->types(), QStringList{qsl("error")});
         QVERIFY(mpChannel->closed);
     }
@@ -601,6 +622,25 @@ private slots:
         const qint64 colour = red.at(2).toInteger();
         QVERIFY(colour & 0x1000000);
         QCOMPARE(QColor::fromRgb(static_cast<QRgb>(colour & 0xFFFFFF)), mpHost->mRed);
+    }
+
+    void test_unfinishedTextIsTheTailUntilItsLineEnds()
+    {
+        hello();
+        mpChannel->frames.clear();
+        // Text from the game without a newline is ended as a line once telnet stops waiting for the rest, so the
+        // open row is a script's
+        QVERIFY(runLua(qsl("echo('Name: ')")));
+        const QList<QJsonObject> tails = mpChannel->ofType(qsl("tail"));
+        QVERIFY(!tails.isEmpty());
+        QCOMPARE(tails.constLast().value(qsl("text")).toString(), qsl("Name: "));
+        QVERIFY(mpChannel->lineTexts().isEmpty());
+
+        mpChannel->frames.clear();
+        QVERIFY(runLua(qsl("echo('Ann\\n')")));
+        QCOMPARE(mpChannel->lineTexts(), QStringList{qsl("Name: Ann")});
+        QVERIFY(!mpChannel->ofType(qsl("tail")).isEmpty());
+        QCOMPARE(mpChannel->ofType(qsl("tail")).constLast().value(qsl("text")).toString(), QString());
     }
 
     void test_aParagraphMudletWrappedIsOneLine()
@@ -800,7 +840,7 @@ private slots:
         hello();
         mpChannel->frames.clear();
         auto& rows = mpHost->mainConsoleView()->buffer.timeBuffer;
-        // Three rows each at this wrap, and the trims take 50, so one comes to end inside a line
+        // Each line wraps to three rows here and each trim drops 50 rows, so a trim soon cuts a line in two
         for (int i = 0; i < 400 && (rows.size() < 300 || rows.at(0) != TBuffer::csmWrappedLineTimeStamp); ++i) {
             QByteArray line = "wrapped line " + QByteArray::number(i) + " with several words to wrap it\r\n";
             mpHost->mTelnet.loopbackTest(line);
@@ -1009,6 +1049,7 @@ private slots:
                 },
                 10s));
         QCOMPARE(stranger.refusal(), qsl("not-paired"));
+        QVERIFY2(access.problem().contains(qsl("not paired")), qPrintable(access.problem()));
         QVERIFY(!stranger.open());
         QCOMPARE(access.state(), TRemoteAccess::State::Waiting);
     }
@@ -1044,6 +1085,77 @@ private slots:
         mpHost->mTelnet.loopbackTest(data);
         QTRY_VERIFY(channel.lineTexts().contains(qsl("back in front")));
         access.engine()->detach(&channel);
+    }
+
+    void test_anotherPhoneCanPlayOnceTheFirstHasLeft()
+    {
+        Introducer introducer;
+        QTemporaryDir dir;
+        TRemoteAccess access(dir.path());
+        access.setIceServers({});
+        // The fixed port players set, which both phones come through
+        access.apply(enabledSettings(introducer.url(), freeUdpPort()));
+        QVERIFY2(waitForState(access, TRemoteAccess::State::Waiting), qPrintable(access.error()));
+        const TRemoteIdentity& identity = access.identity();
+
+        auto first = std::make_unique<Phone>(introducer.url(), identity.id(), identity.fingerprint(), identity.secret());
+        first->connect();
+        QVERIFY(QTest::qWaitFor(
+                [&first]() {
+                    return first->open();
+                },
+                20s));
+        QVERIFY(waitForState(access, TRemoteAccess::State::PhoneConnected, 5s));
+        first.reset();
+        QVERIFY2(waitForState(access, TRemoteAccess::State::Waiting, 15s), qPrintable(access.problem()));
+
+        Phone second(introducer.url(), identity.id(), identity.fingerprint(), identity.secret());
+        second.connect();
+        QVERIFY2(QTest::qWaitFor(
+                         [&second]() {
+                             return second.open() || !second.refusal().isEmpty();
+                         },
+                         20s),
+                 qPrintable(access.problem()));
+        QCOMPARE(second.refusal(), QString());
+        QVERIFY(waitForState(access, TRemoteAccess::State::PhoneConnected, 5s));
+        second.send(helloFrame());
+        QVERIFY(QTest::qWaitFor(
+                [&second]() {
+                    return second.hasFrame(qsl("synced"));
+                },
+                10s));
+    }
+
+    void test_theDialogHidesTheCodeWhileNoPhoneCanUseIt()
+    {
+        Introducer introducer;
+        QTemporaryDir dir;
+        TRemoteAccess first(dir.path());
+        TRemoteAccess::Settings settings = enabledSettings(introducer.url());
+        first.apply(settings);
+        QVERIFY(waitForState(first, TRemoteAccess::State::Waiting));
+        dlgRemoteAccess dialog(&first);
+        auto* pCode = dialog.findChild<QLabel*>(qsl("remoteAccessCode"));
+        auto* pCopyLink = dialog.findChild<QPushButton*>(qsl("remoteAccessCopyLink"));
+        auto* pStatus = dialog.findChild<QLabel*>(qsl("remoteAccessStatus"));
+        QVERIFY(pCode && pCopyLink && pStatus);
+        QVERIFY(!pCode->isHidden());
+        QVERIFY(pCopyLink->isEnabled());
+
+        // Failing with a usable address and an identity still in memory, which another Mudlet then replaces
+        settings.enabled = false;
+        first.apply(settings);
+        TRemoteAccess second(dir.path());
+        settings.enabled = true;
+        second.apply(settings);
+        QVERIFY(waitForState(second, TRemoteAccess::State::Waiting));
+        QVERIFY(second.forgetPairedPhones());
+        first.apply(settings);
+        QCOMPARE(first.state(), TRemoteAccess::State::Failed);
+        QVERIFY(pCode->isHidden());
+        QVERIFY(!pCopyLink->isEnabled());
+        QVERIFY2(pStatus->text().startsWith(first.error()), qPrintable(pStatus->text()));
     }
 
     void test_aPairingForgottenElsewhereIsHeededOnTheNextStart()
@@ -1125,6 +1237,77 @@ private slots:
         QCOMPARE(onDisk.fingerprint(), fingerprint);
     }
 
+    void test_aFailedStartLeavesThePairingToAnotherMudlet()
+    {
+        Introducer introducer;
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath(qsl("identity.json/unreadable")));
+        TRemoteAccess failed(dir.path());
+        failed.apply(enabledSettings(introducer.url()));
+        QCOMPARE(failed.state(), TRemoteAccess::State::Failed);
+        QVERIFY2(failed.error().contains(qsl("pairing details")), qPrintable(failed.error()));
+
+        QVERIFY(QDir(dir.path() + qsl("/identity.json")).removeRecursively());
+        TRemoteAccess other(dir.path());
+        other.apply(enabledSettings(introducer.url()));
+        QVERIFY2(waitForState(other, TRemoteAccess::State::Waiting), qPrintable(other.error()));
+    }
+
+    void test_aMudletThatCannotStartShowsNoPairingCode()
+    {
+        Introducer introducer;
+        QTemporaryDir dir;
+        TRemoteAccess first(dir.path());
+        TRemoteAccess::Settings settings = enabledSettings(introducer.url());
+        first.apply(settings);
+        QVERIFY(waitForState(first, TRemoteAccess::State::Waiting));
+        QVERIFY(!first.pairingUrl().isEmpty());
+        settings.enabled = false;
+        first.apply(settings);
+
+        TRemoteAccess second(dir.path());
+        settings.enabled = true;
+        second.apply(settings);
+        QVERIFY(waitForState(second, TRemoteAccess::State::Waiting));
+        QVERIFY(second.forgetPairedPhones());
+        first.apply(settings);
+        QCOMPARE(first.state(), TRemoteAccess::State::Failed);
+        QCOMPARE(first.pairingUrl(), QString());
+    }
+
+    void test_forgettingPhonesFailsLoudlyWhenTheOldPairingCannotBeRemoved()
+    {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath(qsl("identity.json/in-the-way")));
+        TRemoteAccess access(dir.path());
+        QVERIFY(!access.forgetPairedPhones());
+        QCOMPARE(access.state(), TRemoteAccess::State::Failed);
+        QVERIFY2(access.error().contains(qsl("paired before can still connect")), qPrintable(access.error()));
+    }
+
+    void test_anIdentityWhoseKeyIsNotItsCertificatesIsReplaced()
+    {
+        QTemporaryDir dir;
+        TRemoteIdentity original;
+        QCOMPARE(original.load(dir.path()), QString());
+        QTemporaryDir otherDir;
+        TRemoteIdentity other;
+        QCOMPARE(other.load(otherDir.path()), QString());
+
+        QFile file(dir.path() + qsl("/identity.json"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QJsonObject json = QJsonDocument::fromJson(file.readAll()).object();
+        file.close();
+        json.insert(qsl("key"), QString::fromLatin1(other.keyPem()));
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(QJsonDocument(json).toJson());
+        file.close();
+
+        TRemoteIdentity reloaded;
+        QCOMPARE(reloaded.load(dir.path()), QString());
+        QVERIFY(reloaded.fingerprint() != original.fingerprint());
+    }
+
     void test_anIntroducerCannotSwapInItsOwnCertificate()
     {
         Introducer introducer;
@@ -1144,7 +1327,8 @@ private slots:
                 },
                 20s));
         QVERIFY(!forger.open());
-        QCOMPARE(forger.refusal(), qsl("not-paired"));
+        QCOMPARE(forger.refusal(), qsl("bad-offer"));
+        QVERIFY2(access.problem().contains(qsl("could not be checked")), qPrintable(access.problem()));
     }
 
     void test_aPhoneStaysConnectedWhileTheIntroducerIsAwayAndAReplayCannotDropIt()
@@ -1210,6 +1394,26 @@ private slots:
         QTest::qWait(500);
         Introducer introducer(port);
         QVERIFY2(waitForState(access, TRemoteAccess::State::Waiting, 15s), qPrintable(access.problem()));
+    }
+
+    // Last: the first go-ahead a profile sees switches its telnet over for good
+    void test_aPromptEndedByGoAheadArrivesAsAPrompt()
+    {
+        hello();
+        mpChannel->frames.clear();
+        QByteArray prompt("HP:100 > ");
+        prompt.append(TN_IAC).append(TN_GA);
+        mpHost->mTelnet.loopbackTest(prompt);
+        QTest::qWait(50);
+        mpEngine->flushNow();
+        bool marked = false;
+        for (const QJsonObject& frame : mpChannel->frames) {
+            const QString type = frame.value(qsl("t")).toString();
+            if ((type == qsl("line") || type == qsl("tail") || type == qsl("lineUpdated")) && frame.value(qsl("text")).toString() == qsl("HP:100 > ")) {
+                marked = marked || frame.value(qsl("prompt")).toBool();
+            }
+        }
+        QVERIFY2(marked, qPrintable(mpChannel->types().join(QLatin1Char(' '))));
     }
 };
 

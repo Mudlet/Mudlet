@@ -1,13 +1,17 @@
 # What playing from a phone through this Mudlet needs (src/TRemoteAccess.h): libdatachannel for the WebRTC data
 # channel and the introducing server's WebSocket, and Nayuki's QR code generator for the pairing code. Each comes from
-# the system or vcpkg where CMake finds it, and is otherwise fetched at configure time, pinned.
+# the system where CMake finds it, and is otherwise fetched at configure time, pinned.
 
 include(FetchContent)
 
 # EVP_EC_gen(), which makes this PC's key, is OpenSSL 3's
-find_package(OpenSSL 3.0 REQUIRED)
+find_package(OpenSSL 3.0)
+if(NOT OpenSSL_FOUND)
+  message(FATAL_ERROR "Playing from a phone needs OpenSSL 3 or later, which was not found: install its development files, or build without it with -DUSE_REMOTE_ACCESS=OFF")
+endif()
 
-find_package(LibDataChannel 0.23 CONFIG QUIET)
+# 0.25 takes the introducing server's certificate authorities as PEM text, not only as a file
+find_package(LibDataChannel 0.25 CONFIG QUIET)
 if(TARGET LibDataChannel::LibDataChannel)
   set(MUDLET_LIBDATACHANNEL LibDataChannel::LibDataChannel)
   message(STATUS "Remote access: using the libdatachannel found at ${LibDataChannel_DIR}")

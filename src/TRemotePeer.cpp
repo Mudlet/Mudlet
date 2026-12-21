@@ -86,20 +86,27 @@ bool TRemotePeer::start(const QString& offerSdp, std::function<void(QString)> on
         }
         mPeer = std::make_shared<rtc::PeerConnection>(config);
     } catch (const std::exception& e) {
-        //: Why a phone could not connect to this Mudlet: the connection could not be set up on this computer; %1 is libdatachannel's reason, in English
+        //: Why a phone could not connect to this Mudlet: the connection could not be set up on this computer; %1 is libdatachannel's reason, in English. It ends a longer sentence, so it starts in lower case and has no final full stop
         finish(tr("this computer could not set up a connection: %1").arg(QString::fromUtf8(e.what())));
         return false;
     }
     QTimer::singleShot(csmOpenTimeoutMs, this, [this]() {
-        if (!mChannel) {
-            //: Why a phone could not connect to this Mudlet: no direct route between them was found in time
+        if (mChannel) {
+            return;
+        }
+        if (mHiddenAddressError.isEmpty()) {
+            //: Why a phone could not connect to this Mudlet: no direct route between them was found in time. It ends a longer sentence, so it starts in lower case and has no final full stop
             finish(tr("no direct route to the phone was found within %n seconds", nullptr, csmOpenTimeoutMs / 1000));
+        } else {
+            //: Why a phone could not connect to this Mudlet: no direct route was found in time, perhaps because the phone's address on the local network, which its browser hides behind a .local name, could not be used; %n is the number of seconds, %1 the system's or libdatachannel's reason. It ends a longer sentence, so it starts in lower case and has no final full stop
+            finish(tr("no direct route to the phone was found within %n seconds, and its address on the local network could not be used: %1", nullptr, csmOpenTimeoutMs / 1000)
+                           .arg(mHiddenAddressError));
         }
     });
 
     // Taken here, on the main thread: the callbacks below run on libdatachannel's, while this may be being destroyed
     const std::weak_ptr<int> alive = mAlive;
-    mPeer->onGatheringStateChange([alive, peer = std::weak_ptr<rtc::PeerConnection>(mPeer), onAnswer](const rtc::PeerConnection::GatheringState state) {
+    mPeer->onGatheringStateChange([this, alive, peer = std::weak_ptr<rtc::PeerConnection>(mPeer), onAnswer](const rtc::PeerConnection::GatheringState state) {
         if (state != rtc::PeerConnection::GatheringState::Complete) {
             return;
         }
@@ -109,8 +116,10 @@ bool TRemotePeer::start(const QString& offerSdp, std::function<void(QString)> on
             return;
         }
         const QString sdp = QString::fromStdString(std::string(*description));
-        post(alive, [onAnswer, sdp]() {
-            onAnswer(sdp);
+        post(alive, [this, onAnswer, sdp]() {
+            if (!mFinished) {
+                onAnswer(sdp);
+            }
         });
     });
     mPeer->onStateChange([this, alive](const rtc::PeerConnection::State state) {
@@ -119,10 +128,10 @@ bool TRemotePeer::start(const QString& offerSdp, std::function<void(QString)> on
         }
         post(alive, [this, state]() {
             if (state == rtc::PeerConnection::State::Failed) {
-                //: Why a phone's connection to this Mudlet ended: the network between them failed
+                //: Why a phone could not connect to this Mudlet, or why its connection ended: the network between them failed. It ends a longer sentence, so it starts in lower case and has no final full stop
                 finish(tr("the connection failed"));
             } else {
-                //: Why a phone's connection to this Mudlet ended: the phone closed it
+                //: Why a phone could not connect to this Mudlet, or why its connection ended: the phone closed it. It ends a longer sentence, so it starts in lower case and has no final full stop
                 finish(tr("the phone left"));
             }
         });
@@ -142,7 +151,7 @@ bool TRemotePeer::start(const QString& offerSdp, std::function<void(QString)> on
         });
         channel->onClosed([this, alive]() {
             post(alive, [this]() {
-                //: Why a phone's connection to this Mudlet ended
+                //: Why a phone could not connect to this Mudlet, or why its connection ended: the phone closed it. It ends a longer sentence, so it starts in lower case and has no final full stop
                 finish(tr("the phone closed the connection"));
             });
         });
@@ -165,7 +174,8 @@ bool TRemotePeer::start(const QString& offerSdp, std::function<void(QString)> on
     });
 
     // Browsers hide a phone's address on the local network behind a random .local name, which libdatachannel looks up
-    // only for a candidate added on its own; without it this PC cannot send first, and its firewall drops the phone
+    // only for a candidate added on its own; without it this PC cannot send first, and its firewall drops the phone.
+    // Looked up here, through the system, because libdatachannel would block its own thread on it
     static const QRegularExpression csmHiddenCandidate(qsl("^a=candidate:(\\S+ \\d+ \\S+ \\d+ )(\\S+\\.local)( [^\\r\\n]*)\\r?\\n"), QRegularExpression::MultilineOption);
     const QString sdp = QString(offerSdp).remove(csmHiddenCandidate);
     try {
@@ -173,10 +183,10 @@ bool TRemotePeer::start(const QString& offerSdp, std::function<void(QString)> on
     } catch (const std::exception& e) {
         const QString why = QString::fromUtf8(e.what());
         if (mUdpPort) {
-            //: Why a phone could not connect to this Mudlet: its offer could not be answered; %1 is libdatachannel's reason, in English, %2 the UDP port number set in the dialog
-            finish(tr("the phone's offer could not be answered: %1. Is another program, or another Mudlet, using UDP port %2?").arg(why).arg(mUdpPort));
+            //: Why a phone could not connect to this Mudlet: its offer could not be answered; %1 is libdatachannel's reason, in English, %2 the UDP port number set in the dialog. It ends a longer sentence after a colon: it starts in lower case, and its second sentence, which starts with a capital, has no final full stop
+            finish(tr("the phone's offer could not be answered: %1. Another program, or another Mudlet, may be using UDP port %2").arg(why).arg(mUdpPort));
         } else {
-            //: Why a phone could not connect to this Mudlet: its offer could not be answered; %1 is libdatachannel's reason, in English
+            //: Why a phone could not connect to this Mudlet: its offer could not be answered; %1 is libdatachannel's reason, in English. It ends a longer sentence, so it starts in lower case and has no final full stop
             finish(tr("the phone's offer could not be answered: %1").arg(why));
         }
         return false;
@@ -186,8 +196,12 @@ bool TRemotePeer::start(const QString& offerSdp, std::function<void(QString)> on
         const QString before = match.captured(1);
         const QString after = match.captured(3).trimmed();
         QHostInfo::lookupHost(match.captured(2), this, [this, before, after](const QHostInfo& info) {
+            if (mHiddenAddressAdded) {
+                return;
+            }
             if (info.error() != QHostInfo::NoError) {
-                qWarning().noquote() << "TRemotePeer: cannot look up the phone's local address" << info.hostName() << "-" << info.errorString();
+                mHiddenAddressError = info.errorString();
+                qWarning().noquote() << "TRemotePeer: cannot look up the phone's local address" << info.hostName() << "-" << mHiddenAddressError;
                 return;
             }
             for (const QHostAddress& address : info.addresses()) {
@@ -196,10 +210,13 @@ bool TRemotePeer::start(const QString& offerSdp, std::function<void(QString)> on
                 }
                 try {
                     mPeer->addRemoteCandidate(rtc::Candidate(qsl("candidate:%1%2 %3").arg(before, address.toString(), after).toStdString()));
+                    mHiddenAddressAdded = true;
+                    mHiddenAddressError.clear();
+                    return;
                 } catch (const std::exception& e) {
+                    mHiddenAddressError = QString::fromUtf8(e.what());
                     qWarning() << "TRemotePeer: could not add the phone's local address:" << e.what();
                 }
-                return;
             }
         });
     }
@@ -245,7 +262,7 @@ QString TRemotePeer::path() const
 
 void TRemotePeer::sendFrame(const QByteArray& json)
 {
-    if (mFinished || !mChannel) {
+    if (mFinished || mSendFailed || !mChannel) {
         return;
     }
     if (static_cast<size_t>(json.size()) > mChannel->maxMessageSize()) {
@@ -255,7 +272,8 @@ void TRemotePeer::sendFrame(const QByteArray& json)
     try {
         mChannel->send(json.toStdString());
     } catch (const std::exception& e) {
-        //: Why a phone's connection to this Mudlet ended: sending to it failed; %1 is libdatachannel's reason, in English
+        mSendFailed = true;
+        //: Why a phone's connection to this Mudlet ended: sending to it failed; %1 is libdatachannel's reason, in English. It ends a longer sentence, so it starts in lower case and has no final full stop
         const QString why = tr("sending to the phone failed: %1").arg(QString::fromUtf8(e.what()));
         // Not from inside the engine's own call, which goes on to use this
         post(mAlive, [this, why]() {
@@ -280,7 +298,7 @@ qint64 TRemotePeer::bufferedBytes() const
 void TRemotePeer::close()
 {
     post(mAlive, [this]() {
-        //: Why a phone's connection to this Mudlet ended: it spoke a protocol this Mudlet does not
+        //: Why a phone's connection to this Mudlet ended: it spoke a protocol this Mudlet does not. It ends a longer sentence, so it starts in lower case and has no final full stop
         finish(tr("the phone's app does not speak this Mudlet's protocol"));
     });
 }
@@ -291,5 +309,14 @@ void TRemotePeer::finish(const QString& why)
         return;
     }
     mFinished = true;
+    // Closed now, not when deleted later, so the phone learns at once
+    if (mChannel) {
+        mChannel->resetCallbacks();
+        mChannel->close();
+    }
+    if (mPeer) {
+        mPeer->resetCallbacks();
+        mPeer->close();
+    }
     emit finished(why);
 }

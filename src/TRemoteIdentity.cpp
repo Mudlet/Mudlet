@@ -99,7 +99,7 @@ QString TRemoteIdentity::load(const QString& dir)
 
     QFile file(filePath());
     if (file.exists() && !file.open(QIODevice::ReadOnly)) {
-        // Not replaced: that would unpair every phone over what may pass, such as a backup holding the file
+        // Not replaced: a file that cannot be read now, such as one a backup holds open, may be readable next time
         return qsl("cannot read %1: %2").arg(filePath(), file.errorString());
     }
     if (file.isOpen()) {
@@ -122,10 +122,13 @@ QString TRemoteIdentity::renew(const QString& dir)
     if (const QString error = useDir(dir); !error.isEmpty()) {
         return error;
     }
-    // Whatever happens, the identity before this one stops working: renewing is how a lost phone is shut out
+    // Cleared first, so this Mudlet answers no phone with the old identity even if what follows fails: renewing is
+    // how a lost phone is shut out
     mParts = {};
     mFingerprint.clear();
-    QFile::remove(filePath());
+    if (QFile::exists(filePath()) && !QFile::remove(filePath())) {
+        return qsl("cannot remove %1, so the phones paired before can still connect").arg(filePath());
+    }
 
     Parts parts;
     parts.id = QString::fromLatin1(randomBytes(csmIdBytes).toBase64(csmBase64Url));
@@ -155,6 +158,17 @@ bool TRemoteIdentity::take(const Parts& parts)
 {
     const QList<QSslCertificate> certificates = QSslCertificate::fromData(parts.certificatePem, QSsl::Pem);
     if (certificates.isEmpty() || certificates.constFirst().isNull()) {
+        return false;
+    }
+    // A key that is not the certificate's would fail every handshake, with the phones blaming the network
+    const std::unique_ptr<BIO, decltype(&BIO_free)> certificateBio(BIO_new_mem_buf(parts.certificatePem.constData(), static_cast<int>(parts.certificatePem.size())), &BIO_free);
+    const std::unique_ptr<BIO, decltype(&BIO_free)> keyBio(BIO_new_mem_buf(parts.keyPem.constData(), static_cast<int>(parts.keyPem.size())), &BIO_free);
+    if (!certificateBio || !keyBio) {
+        return false;
+    }
+    const std::unique_ptr<X509, decltype(&X509_free)> certificate(PEM_read_bio_X509(certificateBio.get(), nullptr, nullptr, nullptr), &X509_free);
+    const std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key(PEM_read_bio_PrivateKey(keyBio.get(), nullptr, nullptr, nullptr), &EVP_PKEY_free);
+    if (!certificate || !key || X509_check_private_key(certificate.get(), key.get()) != 1) {
         return false;
     }
     mParts = parts;

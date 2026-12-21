@@ -39,9 +39,10 @@ class WebSocket;
 } // namespace rtc
 
 // Lets a paired phone play through this Mudlet over a direct WebRTC data channel, speaking TRemoteEngine's protocol.
-// An introducing server only passes offer and answer; the phone checks this PC's certificate against the fingerprint
-// its pairing code gave it, and this PC answers only a phone proving the code's secret, so that server can pose as
-// neither.
+// An introducing server passes offer and answer; the phone checks this PC's certificate against the fingerprint its
+// pairing code gave it, and this PC answers only a phone proving the code's secret. That shuts out anyone who only sees
+// the introductions pass, but not a server that also serves the page the pairing link opens, which reads the secret:
+// the player has to trust that server.
 class TRemoteAccess : public QObject
 {
     Q_OBJECT
@@ -50,7 +51,8 @@ public:
     struct Settings
     {
         bool enabled = false;
-        // As a browser on the phone reaches it, e.g. https://example.org; its WebSocket is /ws there
+        // As a browser on the phone reaches it, e.g. https://example.org, or http:// for a test server on this
+        // computer; its WebSocket is /ws there
         QString server;
         // The one UDP port phones connect to, so a firewall needs a single rule; 0 for any
         quint16 udpPort = csmDefaultUdpPort;
@@ -89,14 +91,15 @@ public:
     const QString& path() const { return mPath; }
     // What the pairing code carries, as a link the phone opens; empty while it cannot be made
     QString pairingUrl() const;
-    // A new identity: every phone paired before has to scan the new code
+    // A new identity: every phone paired before has to scan the new code. False, with error() saying why, when not
     bool forgetPairedPhones();
     const TRemoteIdentity& identity() const { return mIdentity; }
     TRemoteEngine* engine() const { return mpEngine; }
     // For the next phone to connect; none finds a route on the local network only
     void setIceServers(const QStringList& servers) { mIceServers = servers; }
 
-    // The introducing server's WebSocket for a server address as the settings hold it, e.g. wss://example.org/ws
+    // The introducing server's WebSocket for a server address as the settings hold it, e.g. wss://example.org/ws;
+    // empty unless the address is https://, or http:// for a server on this computer
     static QString webSocketUrl(const QString& server);
 
 signals:
@@ -105,6 +108,8 @@ signals:
 private:
     void start();
     void stop();
+    // Stops, so the pairing is free for another Mudlet, and says why
+    void fail(const QString& why);
     void setState(State, const QString& error = QString());
     void setProblem(const QString&);
     // The introducer's progress shows only while no phone plays
@@ -112,7 +117,7 @@ private:
     void connectIntroducer();
     void closeIntroducer();
     void retryIntroducer();
-    QString certificateAuthoritiesFile() const;
+    static QByteArray certificateAuthorities();
     bool sendToIntroducer(const QJsonObject&);
     void introducerMessage(const QJsonObject&);
     void answerOffer(const QString& sid, const QString& sdp, const QString& mac);
@@ -122,7 +127,7 @@ private:
 
     TRemoteIdentity mIdentity;
     QString mDir;
-    QString mAuthoritiesFile;
+    QByteArray mAuthorities;
     QStringList mIceServers = defaultIceServers();
     Settings mSettings;
     State mState = State::Off;
@@ -139,7 +144,7 @@ private:
     int mRetryMs = 0;
     // Bumped by stop(), so an introducer callback or retry queued before a stop is dropped
     int mGeneration = 0;
-    // Lives as long as this does; callbacks hold a weak copy to find out
+    // Reset first in the destructor; callbacks hold a weak copy to find out whether this is still there
     std::shared_ptr<int> mAlive = std::make_shared<int>(0);
 };
 

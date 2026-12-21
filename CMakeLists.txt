@@ -205,7 +205,8 @@ include_optional_module(ENVIRONMENT_VARIABLE WITH_MCPSERVER
                         OPTION_VARIABLE USE_MCPSERVER
                         READABLE_NAME "MCP server"
                         DEFAULT ${DESKTOP_ONLY_DEFAULT})
-# Fetches libdatachannel at configure time where the system has none; see cmake/RemoteAccess.cmake
+# Fetches libdatachannel or the QR code generator at configure time where the system lacks it; see
+# cmake/RemoteAccess.cmake
 include_optional_module(ENVIRONMENT_VARIABLE WITH_REMOTE_ACCESS
                         OPTION_VARIABLE USE_REMOTE_ACCESS
                         READABLE_NAME "playing from a phone through this Mudlet"

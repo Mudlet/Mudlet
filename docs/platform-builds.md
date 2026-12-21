@@ -347,11 +347,11 @@ cmake --preset linux-debug -DUSE_MCPSERVER=OFF
 
 `USE_REMOTE_ACCESS`, on by default for the desktop GUI, builds "Play from your phone" (#13423):
 `TRemoteAccess` and the classes beside it, which mirror the profile in front to a phone over a WebRTC
-data channel. It needs OpenSSL 3, which Mudlet already links, plus
+data channel. It needs OpenSSL 3's development files, plus
 [libdatachannel](https://github.com/paullouisageneau/libdatachannel) and Nayuki's
 [QR code generator](https://github.com/nayuki/QR-Code-generator). `cmake/RemoteAccess.cmake` uses a
-libdatachannel 0.23 or later that `find_package(LibDataChannel)` finds, and Debian's `libqrcodegencpp-dev`; failing
-those it fetches both at configure time, pinned, which needs network access. A build with none, such as
+libdatachannel 0.25 or later that `find_package(LibDataChannel)` finds, and Debian's `libqrcodegencpp-dev`; whichever of
+the two it does not find it fetches at configure time, pinned, which needs network access. A build without network access, such as
 the Flatpak, turns it off with `-DUSE_REMOTE_ACCESS=OFF` or `WITH_REMOTE_ACCESS=NO` in the environment.
 
 ### Leaving out what a mobile build cannot use

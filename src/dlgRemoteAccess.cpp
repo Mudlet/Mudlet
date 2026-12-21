@@ -72,8 +72,9 @@ dlgRemoteAccess::dlgRemoteAccess(TRemoteAccess* pRemoteAccess, QWidget* parent)
 
     //: What the phone pairing dialog does, at its top
     auto* pIntro = new QLabel(tr("<p>Play from your phone while this Mudlet keeps the game, your triggers and your scripts "
-                                 "running. Your phone talks to this computer directly: the introducing server only "
-                                 "passes on how to reach each other, and never sees what you play.</p>"),
+                                 "running. Your phone talks to this computer directly: the introducing server passes on how "
+                                 "the two can reach each other, and serves the page your phone opens, so use a server "
+                                 "you trust.</p>"),
                               mpShell);
     pIntro->setObjectName(qsl("remoteAccessIntro"));
     pIntro->setWordWrap(true);
@@ -93,7 +94,8 @@ dlgRemoteAccess::dlgRemoteAccess(TRemoteAccess* pRemoteAccess, QWidget* parent)
     mpServer->setPlaceholderText(qsl("https://"));
     //: Tooltip of the introducing server's address in the phone pairing dialog
     mpServer->setToolTip(tr("<p>The web address of the server that introduces your phone to this computer. It passes on "
-                            "only how the two can reach each other.</p>"));
+                            "how the two can reach each other and serves the page your phone opens. It has to start "
+                            "with https://, or http:// for a test server on this computer.</p>"));
     //: Label of the introducing server's address in the phone pairing dialog
     auto* pServerLabel = new QLabel(tr("Introducing server"), pForm);
     pServerLabel->setBuddy(mpServer);

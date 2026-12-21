@@ -29,7 +29,8 @@
 class TRemoteIdentity
 {
 public:
-    // Reads the identity from dir, making one on the first run; an empty string on success, else why not
+    // Reads the identity from dir, making a new one on the first run or when the file there is damaged; an empty
+    // string on success, else why not
     QString load(const QString& dir);
     // A new id, secret and certificate in dir: every phone paired before has to scan the code again
     QString renew(const QString& dir);
