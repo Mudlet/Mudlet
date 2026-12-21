@@ -175,9 +175,12 @@ QString TRemoteIdentity::makeCertificate(Parts& parts)
     X509_gmtime_adj(X509_getm_notBefore(certificate.get()), -24L * 3600);
     X509_gmtime_adj(X509_getm_notAfter(certificate.get()), 10L * 365 * 24 * 3600);
     X509_set_pubkey(certificate.get(), key.get());
-    X509_NAME* name = X509_get_subject_name(certificate.get());
-    X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char*>("mudlet-remote"), -1, -1, 0);
-    X509_set_issuer_name(certificate.get(), name);
+    // A name of its own: OpenSSL 4 hands out the certificate's subject name as const
+    const std::unique_ptr<X509_NAME, decltype(&X509_NAME_free)> name(X509_NAME_new(), &X509_NAME_free);
+    if (!name || X509_NAME_add_entry_by_txt(name.get(), "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char*>("mudlet-remote"), -1, -1, 0) != 1
+        || X509_set_subject_name(certificate.get(), name.get()) != 1 || X509_set_issuer_name(certificate.get(), name.get()) != 1) {
+        return qsl("cannot name the certificate");
+    }
     if (X509_sign(certificate.get(), key.get(), EVP_sha256()) <= 0) {
         return qsl("cannot sign the certificate");
     }
