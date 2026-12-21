@@ -7193,6 +7193,94 @@ describe("Tests saveJsonMap and loadJsonMap", function()
       assert.is_nil(getRoomBorderThickness(roomA))
     end)
 
+    it("renames all but the lowest id of areas that share a name in the file, as a binary map load does", function()
+      deleteMap()
+      local alpha = addAreaName("MapperSpecJsonSameName")
+      local beta = addAreaName("MapperSpecJsonOtherName")
+      local gamma = addAreaName("MapperSpecJsonThirdName")
+      rewriteExport(function(document)
+        local areas = {}
+        -- last to first, so that it is the id and not the order in the file that keeps the name
+        for index = #document.areas, 1, -1 do
+          local exportedArea = document.areas[index]
+          if exportedArea.id == beta or exportedArea.id == gamma then
+            exportedArea.name = "MapperSpecJsonSameName"
+          end
+          areas[#areas + 1] = exportedArea
+        end
+        document.areas = areas
+      end)
+
+      local names = getAreaTableSwap()
+      assert.are.equal("MapperSpecJsonSameName", names[alpha])
+      assert.are.equal("MapperSpecJsonSameName_001", names[beta])
+      assert.are.equal("MapperSpecJsonSameName_002", names[gamma])
+      assert.are.equal(gamma, getAreaTable()["MapperSpecJsonSameName_002"])
+    end)
+
+    it("leaves the name of an area alone when it only matches the default area a file without one is given", function()
+      deleteMap()
+      local defaultName = getAreaTableSwap()[-1]
+      local area = addAreaName("MapperSpecJsonDefaultNameClash")
+      rewriteExport(function(document)
+        local areas = {}
+        for _, exportedArea in ipairs(document.areas) do
+          if exportedArea.id ~= -1 then
+            if exportedArea.id == area then
+              exportedArea.name = defaultName
+            end
+            areas[#areas + 1] = exportedArea
+          end
+        end
+        document.areas = areas
+      end)
+
+      assert.are.equal(defaultName, getAreaTableSwap()[area])
+      assert.are.equal(defaultName, getAreaTableSwap()[-1])
+    end)
+
+    it("reports each renamed area under its own id when a file already uses a suffixed name", function()
+      deleteMap()
+      local first = addAreaName("MapperSpecJsonSuffixed")
+      local second = addAreaName("MapperSpecJsonSuffixedSecond")
+      local third = addAreaName("MapperSpecJsonSuffixedThird")
+      local logPath = getMudletHomeDir() .. "/log/errors.txt"
+      local function readLog()
+        local file = io.open(logPath, "r")
+        if not file then
+          return ""
+        end
+        local text = file:read("*a")
+        file:close()
+        return text
+      end
+      local logSize = #readLog()
+      rewriteExport(function(document)
+        for _, exportedArea in ipairs(document.areas) do
+          if exportedArea.id == second then
+            exportedArea.name = "MapperSpecJsonSuffixed"
+          elseif exportedArea.id == third then
+            exportedArea.name = "MapperSpecJsonSuffixed_001"
+          end
+        end
+      end)
+
+      local names = getAreaTableSwap()
+      assert.are.equal("MapperSpecJsonSuffixed", names[first])
+      assert.are.equal("MapperSpecJsonSuffixed_001", names[second])
+      assert.are.equal("MapperSpecJsonSuffixed_002", names[third])
+      local report = readLog():sub(logSize + 1)
+      local function areaSection(id)
+        local start = report:find(("Area id: %d "):format(id), 1, true)
+        assert.is_truthy(start, report)
+        local finish = report:find("Area id: ", start + 1, true) or report:find("Room issues", start, true)
+        return report:sub(start, finish)
+      end
+      assert.is_truthy(areaSection(second):find('old name: "MapperSpecJsonSuffixed", new name: "MapperSpecJsonSuffixed_001"', 1, true), report)
+      assert.is_falsy(areaSection(second):find('old name: "MapperSpecJsonSuffixed_001"', 1, true), report)
+      assert.is_truthy(areaSection(third):find('old name: "MapperSpecJsonSuffixed_001", new name: "MapperSpecJsonSuffixed_002"', 1, true), report)
+    end)
+
     it("gives a label the outline color an older export keeps for it in the area's user data", function()
       deleteMap()
       local area = addAreaName("MapperSpecJsonKeptLabelKeysArea")
