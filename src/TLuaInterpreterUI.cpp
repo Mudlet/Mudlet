@@ -4490,11 +4490,18 @@ int TLuaInterpreter::resetSvgTransform(lua_State* L)
 // Documentation: https://mudlet.org
 int TLuaInterpreter::setLabelCanvas(lua_State* L)
 {
-    const QString labelName = getVerifiedString(L, __func__, 1, "label name");
+    if (!checkStringArg(L, __func__, 1, "label name")) {
+        return lua_error(L);
+    }
+
     Host& host = getHostFromLua(L);
 
     if (lua_type(L, 2) == LUA_TSTRING) {
-        const QString imagePath = getVerifiedString(L, __func__, 2, "image path");
+        if (!checkStringArg(L, __func__, 2, "image path")) {
+            return lua_error(L);
+        }
+        const QString labelName = QString::fromUtf8(lua_tostring(L, 1));
+        const QString imagePath = QString::fromUtf8(lua_tostring(L, 2));
         if (!host.setLabelCanvasFromImage(labelName, imagePath)) {
             return warnArgumentValue(L, __func__, qsl("label '%1' not found or image '%2' could not be loaded").arg(labelName, imagePath));
         }
@@ -4502,11 +4509,17 @@ int TLuaInterpreter::setLabelCanvas(lua_State* L)
         return 1;
     }
 
-    const int width = getVerifiedInt(L, __func__, 2, "width");
-    const int height = getVerifiedInt(L, __func__, 3, "height");
+    if (!checkIntArg(L, __func__, 2, "width") || !checkIntArg(L, __func__, 3, "height")) {
+        return lua_error(L);
+    }
+
+    const int width = static_cast<int>(lua_tointeger(L, 2));
+    const int height = static_cast<int>(lua_tointeger(L, 3));
     if (width <= 0 || height <= 0) {
         return warnArgumentValue(L, __func__, qsl("canvas dimensions must be positive (got %1x%2)").arg(width).arg(height));
     }
+
+    const QString labelName = QString::fromUtf8(lua_tostring(L, 1));
     if (!host.setLabelCanvas(labelName, width, height)) {
         return warnArgumentValue(L, __func__, qsl("label '%1' not found or canvas allocation failed").arg(labelName));
     }
@@ -4518,19 +4531,25 @@ int TLuaInterpreter::setLabelCanvas(lua_State* L)
 // Documentation: https://mudlet.org
 int TLuaInterpreter::blitLabelTile(lua_State* L)
 {
-    const QString labelName = getVerifiedString(L, __func__, 1, "label name");
-    const int destX = getVerifiedInt(L, __func__, 2, "destination X");
-    const int destY = getVerifiedInt(L, __func__, 3, "destination Y");
-    const QString tilesetPath = getVerifiedString(L, __func__, 4, "tileset path");
-    const int srcX = getVerifiedInt(L, __func__, 5, "source X");
-    const int srcY = getVerifiedInt(L, __func__, 6, "source Y");
-    const int width = getVerifiedInt(L, __func__, 7, "tile width");
-    const int height = getVerifiedInt(L, __func__, 8, "tile height");
+    if (!checkStringArg(L, __func__, 1, "label name") || !checkIntArg(L, __func__, 2, "destination X") || !checkIntArg(L, __func__, 3, "destination Y")
+        || !checkStringArg(L, __func__, 4, "tileset path") || !checkIntArg(L, __func__, 5, "source X") || !checkIntArg(L, __func__, 6, "source Y") || !checkIntArg(L, __func__, 7, "tile width")
+        || !checkIntArg(L, __func__, 8, "tile height")) {
+        return lua_error(L);
+    }
+
+    const int destX = static_cast<int>(lua_tointeger(L, 2));
+    const int destY = static_cast<int>(lua_tointeger(L, 3));
+    const int srcX = static_cast<int>(lua_tointeger(L, 5));
+    const int srcY = static_cast<int>(lua_tointeger(L, 6));
+    const int width = static_cast<int>(lua_tointeger(L, 7));
+    const int height = static_cast<int>(lua_tointeger(L, 8));
 
     if (width <= 0 || height <= 0) {
         return warnArgumentValue(L, __func__, qsl("tile dimensions must be positive (got %1x%2)").arg(width).arg(height));
     }
 
+    const QString labelName = QString::fromUtf8(lua_tostring(L, 1));
+    const QString tilesetPath = QString::fromUtf8(lua_tostring(L, 4));
     Host& host = getHostFromLua(L);
     if (!host.blitLabelTile(labelName, destX, destY, tilesetPath, srcX, srcY, width, height)) {
         return warnArgumentValue(L, __func__, qsl("label '%1' not found, has no canvas, or tileset '%2' could not be loaded").arg(labelName, tilesetPath));
@@ -4543,18 +4562,21 @@ int TLuaInterpreter::blitLabelTile(lua_State* L)
 // Documentation: https://mudlet.org
 int TLuaInterpreter::setLabelCanvasView(lua_State* L)
 {
-    const QString labelName = getVerifiedString(L, __func__, 1, "label name");
-    const double centerX = getVerifiedDouble(L, __func__, 2, "center X");
-    const double centerY = getVerifiedDouble(L, __func__, 3, "center Y");
-    double zoom = 1.0;
-    if (lua_gettop(L) >= 4 && !lua_isnil(L, 4)) {
-        zoom = getVerifiedDouble(L, __func__, 4, "zoom", true);
+    const bool hasZoom = (lua_gettop(L) >= 4 && !lua_isnil(L, 4));
+    if (!checkStringArg(L, __func__, 1, "label name") || !checkNumberArg(L, __func__, 2, "center X") || !checkNumberArg(L, __func__, 3, "center Y")
+        || (hasZoom && !checkNumberArg(L, __func__, 4, "zoom"))) {
+        return lua_error(L);
     }
+
+    const double centerX = lua_tonumber(L, 2);
+    const double centerY = lua_tonumber(L, 3);
+    const double zoom = hasZoom ? lua_tonumber(L, 4) : 1.0;
 
     if (zoom <= 0.0) {
         return warnArgumentValue(L, __func__, qsl("zoom must be positive (got %1)").arg(zoom));
     }
 
+    const QString labelName = QString::fromUtf8(lua_tostring(L, 1));
     Host& host = getHostFromLua(L);
     if (!host.setLabelCanvasView(labelName, centerX, centerY, zoom)) {
         return warnArgumentValue(L, __func__, qsl("label '%1' not found or has no canvas").arg(labelName));
@@ -4567,9 +4589,13 @@ int TLuaInterpreter::setLabelCanvasView(lua_State* L)
 // Documentation: https://mudlet.org
 int TLuaInterpreter::getLabelCanvasCoord(lua_State* L)
 {
-    const QString labelName = getVerifiedString(L, __func__, 1, "label name");
-    const double labelX = getVerifiedDouble(L, __func__, 2, "label X");
-    const double labelY = getVerifiedDouble(L, __func__, 3, "label Y");
+    if (!checkStringArg(L, __func__, 1, "label name") || !checkNumberArg(L, __func__, 2, "label X") || !checkNumberArg(L, __func__, 3, "label Y")) {
+        return lua_error(L);
+    }
+
+    const double labelX = lua_tonumber(L, 2);
+    const double labelY = lua_tonumber(L, 3);
+    const QString labelName = QString::fromUtf8(lua_tostring(L, 1));
 
     Host& host = getHostFromLua(L);
     const std::optional<QPointF> coord = host.getLabelCanvasCoord(labelName, labelX, labelY);
@@ -4585,8 +4611,12 @@ int TLuaInterpreter::getLabelCanvasCoord(lua_State* L)
 // Documentation: https://mudlet.org
 int TLuaInterpreter::saveLabelCanvas(lua_State* L)
 {
-    const QString labelName = getVerifiedString(L, __func__, 1, "label name");
-    const QString filePath = getVerifiedString(L, __func__, 2, "file path");
+    if (!checkStringArg(L, __func__, 1, "label name") || !checkStringArg(L, __func__, 2, "file path")) {
+        return lua_error(L);
+    }
+
+    const QString labelName = QString::fromUtf8(lua_tostring(L, 1));
+    const QString filePath = QString::fromUtf8(lua_tostring(L, 2));
 
     Host& host = getHostFromLua(L);
     if (!host.saveLabelCanvas(labelName, filePath)) {
