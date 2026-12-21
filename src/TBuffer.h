@@ -1086,6 +1086,7 @@ private:
     bool mCustomTrackedItalics = false;
     bool mCustomTrackedUnderline = false;
     bool mCustomTrackedBlink = false;
+    std::string mCustomTrackedAnsiCarry;
     std::string mCustomHeaderBuffer;
 
     //*********end of ai snippet
