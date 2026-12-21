@@ -67,6 +67,12 @@ bool editedInUserDataTable(const QString& key)
     return !key.startsWith(scmMudletOwnedUserDataPrefix);
 }
 
+// QColor's == also tells apart the ways one colour can be specified, which says nothing about the room
+bool sameColour(const QColor& left, const QColor& right)
+{
+    return left.isValid() == right.isValid() && (!left.isValid() || left.rgba() == right.rgba());
+}
+
 // What toPlainText() gives, but with non-breaking spaces kept: it turns them into plain ones, and a mapper script
 // matching the game's description would then miss the room
 QString plainTextKeepingSpaces(const QPlainTextEdit& edit)
@@ -477,6 +483,8 @@ dlgRoomProperties::dlgRoomProperties(Host* pHost, QWidget* pParentWidget)
 {
     // init generated dialog
     setupUi(this);
+    // Added here rather than in the form, which would make translators translate the title again
+    setWindowTitle(windowTitle() + qsl("[*]"));
 
     mpRoomColour = new uiDesign::ColourValue(tab_general);
     mpRoomColour->setObjectName(qsl("roomPropertiesRoomColour"));
@@ -637,6 +645,16 @@ dlgRoomProperties::dlgRoomProperties(Host* pHost, QWidget* pParentWidget)
     });
     connect(roomPropertiesValueBox, &QPlainTextEdit::textChanged, this, &dlgRoomProperties::slot_valueBoxEdited);
     connect(lineEdit_hash, &QLineEdit::textChanged, this, &dlgRoomProperties::slot_hashChanged);
+
+    connect(lineEdit_name, &QLineEdit::textChanged, this, &dlgRoomProperties::slot_checkModified);
+    connect(comboBox_area, qOverload<int>(&QComboBox::currentIndexChanged), this, &dlgRoomProperties::slot_checkModified);
+    connect(lineEdit_hash, &QLineEdit::textChanged, this, &dlgRoomProperties::slot_checkModified);
+    connect(lineEdit_roomSymbol, &QLineEdit::textChanged, this, &dlgRoomProperties::slot_checkModified);
+    connect(comboBox_roomSymbol, &QComboBox::currentTextChanged, this, &dlgRoomProperties::slot_checkModified);
+    connect(spinBox_weight, qOverload<int>(&QSpinBox::valueChanged), this, &dlgRoomProperties::slot_checkModified);
+    connect(comboBox_weight, &QComboBox::currentTextChanged, this, &dlgRoomProperties::slot_checkModified);
+    connect(checkBox_locked, &QCheckBox::checkStateChanged, this, &dlgRoomProperties::slot_checkModified);
+    connect(checkBox_hidden, &QCheckBox::checkStateChanged, this, &dlgRoomProperties::slot_checkModified);
     tableWidget_userData->installEventFilter(this);
     tableWidget_userData->viewport()->installEventFilter(this);
     roomPropertiesScriptData->installEventFilter(this);
@@ -656,8 +674,7 @@ void dlgRoomProperties::init(
         QHash<QString, int> usedNames, QHash<int, int>& pColors, QHash<QString, int>& pSymbols, QHash<int, int>& pWeights, QHash<bool, int> lockStatus, int hiddenRoomCount, const QSet<int>& roomIds)
 {
     // Rooms with different names show none: the field left empty renames nothing
-    mNamesDiffer = usedNames.size() > 1;
-    if (mNamesDiffer) {
+    if (usedNames.size() > 1) {
         lineEdit_name->clear();
         lineEdit_name->setPlaceholderText(multipleValuesPlaceholder);
     } else if (usedNames.size() == 1) {
@@ -666,6 +683,7 @@ void dlgRoomProperties::init(
     } else {
         lineEdit_name->clear();
     }
+    mShownName = lineEdit_name->text();
 
 
     // Configure symbols display
@@ -683,6 +701,7 @@ void dlgRoomProperties::init(
             pFirstRoom = room;
         }
         mRoomSerials[roomId] = room->serial();
+        mOriginalSymbolColors[roomId] = room->mSymbolColor;
         mOriginalBorderColors[roomId] = room->mBorderColor;
         mOriginalBorderThicknesses[roomId] = room->mBorderThickness;
     }
@@ -703,6 +722,7 @@ void dlgRoomProperties::init(
         comboBox_roomSymbol->addItems(getComboBoxSymbolItems());
         selectFromTheEnd(comboBox_roomSymbol->lineEdit());
     }
+    mShownSymbol = getNewSymbol();
     auto mapSymbolFont = mpHost->mpMap->mMapSymbolFont;
     mapSymbolFont.setPointSize(qApp->font().pointSize());
     if (!lineEdit_roomSymbol->isHidden()) {
@@ -720,11 +740,11 @@ void dlgRoomProperties::init(
     if (!mRoomColorsDiffer) {
         mRoomColor = mpHost->mpMap->getColor(pFirstRoom->getId());
         mRoomColorNumber = pColors.constBegin().key();
+        mOriginalRoomColorNumber = mRoomColorNumber;
     } else {
         mRoomColor = QColor(128, 128, 128); // theme-fixed: the preview's stand-in for rooms of different colors
     }
     showRoomColour();
-    slot_updatePreview();
 
     //   Configure weight display
     mpWeights = pWeights;
@@ -744,6 +764,7 @@ void dlgRoomProperties::init(
         comboBox_weight->addItems(getComboBoxWeightItems());
         selectFromTheEnd(comboBox_weight->lineEdit());
     }
+    mShownWeight = getNewWeight();
 
     // Configure lock display
     // Are all locks the same or mixed status? Then show dialog in tristate.
@@ -768,6 +789,8 @@ void dlgRoomProperties::init(
         checkBox_hidden->setTristate(false);
         checkBox_hidden->setChecked(hiddenRoomCount == mRoomIds.size());
     }
+    mShownLockState = checkBox_locked->checkState();
+    mShownHiddenState = checkBox_hidden->checkState();
     initLockAndHiddenWords();
 
     // Configure border display
@@ -775,12 +798,17 @@ void dlgRoomProperties::init(
     mBorderThickness = pFirstRoom->mBorderThickness;
     showBorderColour();
 
-    // Set thickness spinbox
-    spinBox_borderThickness->setValue(mBorderThickness);
+    // Shown without the change signal: it is the first room's width, which the others may not share
+    {
+        const QSignalBlocker blocker(spinBox_borderThickness);
+        spinBox_borderThickness->setValue(mBorderThickness);
+    }
+    slot_updatePreview();
 
     initGeneral();
     initUserData();
     alignValueBoxes();
+    slot_checkModified();
 
     // The name is what is most often changed: typed straight away, Enter renames. Set here, as the buttons not in the
     // tab order would otherwise be the first to take focus
@@ -885,15 +913,15 @@ void dlgRoomProperties::accept()
     tableWidget_userData->setCurrentIndex(QModelIndex());
     QDialog::accept();
 
-    // Left empty over rooms with different names, the field decides nothing
+    // A field left as it opened decides nothing, so an untouched name or symbol is not rewritten in another Unicode form
     const QString newName = lineEdit_name->text();
-    const bool changeName = !mNamesDiffer || !newName.isEmpty();
+    const bool changeName = newName != mShownName;
 
     // mChangeRoomColor and mRoomColorNumber were already set when the color selector closed with OK
 
     // Find symbol to return back
     const QString newSymbol = getNewSymbol();
-    bool changeSymbol = true;
+    bool changeSymbol = newSymbol != mShownSymbol;
     const QColor newSymbolColor = selectedSymbolColor;
     bool changeSymbolColor = mSymbolColorWasChanged;
     if (newSymbol == multipleValuesPlaceholder) {
@@ -984,7 +1012,7 @@ void dlgRoomProperties::accept()
 }
 
 
-QString dlgRoomProperties::getNewSymbol()
+QString dlgRoomProperties::getNewSymbol() const
 {
     if (mpSymbols.size() <= 1) {
         return lineEdit_roomSymbol->text();
@@ -1000,7 +1028,7 @@ QString dlgRoomProperties::getNewSymbol()
 }
 
 
-int dlgRoomProperties::getNewWeight()
+int dlgRoomProperties::getNewWeight() const
 {
     if (mpWeights.size() <= 1) {
         return spinBox_weight->value();
@@ -1093,6 +1121,7 @@ void dlgRoomProperties::slot_symbolColorSelected(const QColor& color)
     selectedSymbolColor = color;
     mSymbolColorWasChanged = true;
     slot_updatePreview();
+    slot_checkModified();
 }
 
 
@@ -1101,6 +1130,7 @@ void dlgRoomProperties::slot_resetSymbolColor()
     selectedSymbolColor = QColor();
     mSymbolColorWasChanged = true;
     slot_updatePreview();
+    slot_checkModified();
 }
 
 // Sheets go on the shell, not the dialog: a profile's Lua stylesheet may be given to the dialog
@@ -1392,6 +1422,7 @@ void dlgRoomProperties::slot_openRoomColorSelector()
         mRoomColor = mpHost->mpMap->mCustomEnvColors.value(mRoomColorNumber);
         showRoomColour();
         slot_updatePreview();
+        slot_checkModified();
     }
 }
 
@@ -1433,6 +1464,7 @@ void dlgRoomProperties::slot_borderColorSelected(const QColor& color)
     showBorderColour();
     emitBorderPreview();
     slot_updatePreview();
+    slot_checkModified();
 }
 
 // The field shows the first room's colour, so it is everyone's only while the rooms agree or once one was decided for
@@ -1448,6 +1480,7 @@ void dlgRoomProperties::slot_borderOpacitySelected(const QColor& colour)
     mBorderAlphaOnly = colour.alpha();
     emitBorderPreview();
     slot_updatePreview();
+    slot_checkModified();
 }
 
 void dlgRoomProperties::slot_resetBorderColor()
@@ -1457,6 +1490,7 @@ void dlgRoomProperties::slot_resetBorderColor()
     showBorderColour();
     emitBorderPreview();
     slot_updatePreview();
+    slot_checkModified();
 }
 
 void dlgRoomProperties::slot_borderThicknessChanged(int value)
@@ -1465,6 +1499,7 @@ void dlgRoomProperties::slot_borderThicknessChanged(int value)
     mBorderThicknessWasChanged = true;
     emitBorderPreview();
     slot_updatePreview();
+    slot_checkModified();
 }
 
 void dlgRoomProperties::initGeneral()
@@ -1716,6 +1751,7 @@ void dlgRoomProperties::slot_removeUserData()
     showUserDataEmpty();
     updateUserDataKeyWarning();
     showChosenValue();
+    slot_checkModified();
 }
 
 void dlgRoomProperties::updateUserDataKeyWarning()
@@ -1764,6 +1800,7 @@ void dlgRoomProperties::updateUserDataKeyWarning()
 
 void dlgRoomProperties::slot_userDataItemChanged(QTableWidgetItem* item)
 {
+    slot_checkModified();
     if (!item || item->column() != 0) {
         return;
     }
@@ -1863,6 +1900,7 @@ void dlgRoomProperties::slot_valueBoxEdited()
     }
     showValueLabel();
     fitScriptData();
+    slot_checkModified();
 }
 
 void dlgRoomProperties::focusValueBox()
@@ -2089,6 +2127,52 @@ void dlgRoomProperties::restoreOriginalBorders()
         room->mBorderColor = mOriginalBorderColors.value(roomId);
         room->mBorderThickness = mOriginalBorderThicknesses.value(roomId);
     }
+}
+
+bool dlgRoomProperties::hasChanges() const
+{
+    if (lineEdit_name->text() != mShownName) {
+        return true;
+    }
+    if (mChangeRoomColor && mRoomColorNumber != mOriginalRoomColorNumber) {
+        return true;
+    }
+    const QString newSymbol = getNewSymbol();
+    if (newSymbol != mShownSymbol && newSymbol != multipleValuesPlaceholder) {
+        return true;
+    }
+    const int newWeight = getNewWeight();
+    if (newWeight > -1 && newWeight != mShownWeight) {
+        return true;
+    }
+    if (checkBox_locked->checkState() != mShownLockState || checkBox_hidden->checkState() != mShownHiddenState) {
+        return true;
+    }
+    for (const int roomId : std::as_const(mRoomIds)) {
+        if (mSymbolColorWasChanged && !sameColour(mOriginalSymbolColors.value(roomId), selectedSymbolColor)) {
+            return true;
+        }
+        const QColor borderColour = mOriginalBorderColors.value(roomId);
+        if (mBorderColorWasChanged && !sameColour(borderColour, selectedBorderColor)) {
+            return true;
+        }
+        if (!mBorderColorWasChanged && mBorderAlphaOnly && borderColour.isValid() && borderColour.alpha() != *mBorderAlphaOnly) {
+            return true;
+        }
+        if (mBorderThicknessWasChanged && mOriginalBorderThicknesses.value(roomId) != mBorderThickness) {
+            return true;
+        }
+    }
+    if (!userDataChanges().isEmpty() || lineEdit_hash->text() != mOriginalHash) {
+        return true;
+    }
+    const QVariant areaId = comboBox_area->currentData();
+    return areaId.isValid() && areaId.toInt() != mOriginalAreaId;
+}
+
+void dlgRoomProperties::slot_checkModified()
+{
+    setWindowModified(hasChanges());
 }
 
 void dlgRoomProperties::reject()

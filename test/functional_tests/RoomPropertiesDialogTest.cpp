@@ -62,6 +62,7 @@
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTimer>
+#include <QWindow>
 #include <QtMath>
 #include <QtTest/QtTest>
 
@@ -84,6 +85,7 @@
 #include "GroupedTest.h"
 
 #include <algorithm>
+#include <functional>
 #include <cstdlib>
 
 // What the dialog shows in place of a value the selection does not agree on.
@@ -197,9 +199,7 @@ private:
                 continue;
             }
             rooms.insert(roomId);
-            if (!pRoom->name.isEmpty()) {
-                ++usedNames[pRoom->name];
-            }
+            ++usedNames[pRoom->name];
             ++usedColors[pRoom->environment];
             ++usedSymbols[pRoom->mSymbol];
             if (pRoom->getWeight() > 0) {
@@ -276,6 +276,18 @@ private:
         pDlg->init(usedNames, usedColors, usedSymbols, usedWeights, usedLockStatus, hiddenRoomCount, rooms);
         mpDialog = pDlg;
         return pDlg;
+    }
+
+    // Opened as the map's "Configure room..." opens it, the mapper's own scan of the rooms and its save included
+    dlgRoomProperties* openFromTheMapOn(const QSet<int>& roomIds)
+    {
+        mp2dMap->mAreaID = mAreaId;
+        mp2dMap->mMultiSelectionSet = roomIds;
+        mp2dMap->slot_showPropertiesDialog();
+        mp2dMap->mMultiSelectionSet.clear();
+        const QList<dlgRoomProperties*> dialogs = mp2dMap->findChildren<dlgRoomProperties*>();
+        mpDialog = dialogs.size() == 1 ? dialogs.constFirst() : nullptr;
+        return mpDialog;
     }
 
     // The keys the user data table lists, top to bottom
@@ -1138,7 +1150,7 @@ private slots:
         buildMap();
         auto* pDlg = openDialogOn({scmFirstRoom});
 
-        QCOMPARE(pDlg->windowTitle(), qsl("Configure room"));
+        QCOMPARE(pDlg->windowTitle(), qsl("Configure room[*]"));
         QCOMPARE(pDlg->tabWidget_room->count(), 2);
         QCOMPARE(pDlg->tabWidget_room->tabText(0), qsl("Room"));
         QCOMPARE(pDlg->tabWidget_room->tabText(1), qsl("Script data"));
@@ -3929,6 +3941,259 @@ private slots:
         QCOMPARE(mEmitted.emitCount, 1);
         QVERIFY(mEmitted.changeName);
         QCOMPARE(mEmitted.newName, qsl("Armoury"));
+    }
+
+    // The width box can show only one width, the first room's; left alone, it must not give it to the others (#13176)
+    void okOnUntouchedRoomsWithDifferentBorderWidthsKeepsEachOnesOwn()
+    {
+        buildMap();
+        const QMap<int, int> widths{{scmFirstRoom, 2}, {scmSecondRoom, 4}, {scmThirdRoom, 6}};
+        for (auto it = widths.cbegin(); it != widths.cend(); ++it) {
+            room(it.key())->mBorderThickness = it.value();
+        }
+
+        auto* pDlg = openFromTheMapOn({scmFirstRoom, scmSecondRoom, scmThirdRoom});
+        QVERIFY(pDlg);
+        pDlg->accept();
+
+        for (auto it = widths.cbegin(); it != widths.cend(); ++it) {
+            QVERIFY2(
+                    room(it.key())->mBorderThickness == it.value(),
+                    qPrintable(qsl("room %1's border width became %2, not its own %3").arg(QString::number(it.key()), QString::number(room(it.key())->mBorderThickness), QString::number(it.value()))));
+        }
+    }
+
+    // An unnamed room is a name of its own, so the field cannot show the others' name as everyone's (#13177)
+    void okOnUntouchedRoomsWhereOneHasNoNameLeavesItUnnamed()
+    {
+        buildMap();
+        room(scmFirstRoom)->name = qsl("A");
+        room(scmSecondRoom)->name = qsl("A");
+
+        auto* pDlg = openFromTheMapOn({scmFirstRoom, scmSecondRoom, scmThirdRoom});
+        QVERIFY(pDlg);
+        QVERIFY2(pDlg->lineEdit_name->text().isEmpty(), qPrintable(pDlg->lineEdit_name->text()));
+        QCOMPARE(pDlg->lineEdit_name->placeholderText(), scmMultipleValues);
+        pDlg->accept();
+
+        QCOMPARE(room(scmFirstRoom)->name, qsl("A"));
+        QCOMPARE(room(scmSecondRoom)->name, qsl("A"));
+        QVERIFY2(room(scmThirdRoom)->name.isEmpty(), qPrintable(qsl("the unnamed room was named '%1'").arg(room(scmThirdRoom)->name)));
+    }
+
+    // A map can hold a name or symbol in decomposed form; only text the player edits is composed (#13178)
+    void okOnAnUntouchedRoomKeepsItsNameAndSymbolCodePointForCodePoint()
+    {
+        buildMap();
+        const QString decomposedName = qsl("Cafe\u0301");
+        const QString decomposedSymbol = qsl("e\u0301");
+        room(scmFirstRoom)->name = decomposedName;
+        room(scmFirstRoom)->mSymbol = decomposedSymbol;
+
+        auto* pDlg = openFromTheMapOn({scmFirstRoom});
+        QVERIFY(pDlg);
+        pDlg->accept();
+
+        QCOMPARE(room(scmFirstRoom)->name, decomposedName);
+        QCOMPARE(room(scmFirstRoom)->mSymbol, decomposedSymbol);
+
+        cleanup();
+        pDlg = openFromTheMapOn({scmFirstRoom});
+        QVERIFY(pDlg);
+        pDlg->lineEdit_name->setText(qsl("Bistro\u0301"));
+        pDlg->accept();
+
+        QCOMPARE(room(scmFirstRoom)->name, qsl("Bistr\u00F3"));
+        QCOMPARE(room(scmFirstRoom)->mSymbol, decomposedSymbol);
+    }
+
+    // The empty field also means "leave the names alone", but not where it held the rooms' one shared name
+    void clearingTheShownNameRemovesIt()
+    {
+        buildMap();
+        room(scmFirstRoom)->name = qsl("Armoury");
+
+        auto* pDlg = openFromTheMapOn({scmFirstRoom});
+        QVERIFY(pDlg);
+        pDlg->lineEdit_name->clear();
+        pDlg->accept();
+
+        QVERIFY2(room(scmFirstRoom)->name.isEmpty(), qPrintable(room(scmFirstRoom)->name));
+
+        cleanup();
+        room(scmFirstRoom)->name = qsl("Armoury");
+        room(scmSecondRoom)->name = qsl("Armoury");
+        pDlg = openFromTheMapOn({scmFirstRoom, scmSecondRoom});
+        QVERIFY(pDlg);
+        pDlg->lineEdit_name->clear();
+        pDlg->accept();
+
+        QVERIFY2(room(scmFirstRoom)->name.isEmpty(), qPrintable(room(scmFirstRoom)->name));
+        QVERIFY2(room(scmSecondRoom)->name.isEmpty(), qPrintable(room(scmSecondRoom)->name));
+    }
+
+    // Qt shows a * in place of the placeholder while the window is modified
+    void theTitleHasThePlaceholderForTheChangedMarkAndKeepsIt()
+    {
+        buildMap();
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        pDlg->show();
+        QVERIFY(QTest::qWaitForWindowExposed(pDlg));
+
+        QCOMPARE(pDlg->windowHandle()->title(), qsl("Configure room"));
+        pDlg->lineEdit_name->setText(qsl("Armoury"));
+        QCOMPARE(pDlg->windowHandle()->title(), qsl("Configure room*"));
+        QEvent languageChange(QEvent::LanguageChange);
+        QApplication::sendEvent(pDlg, &languageChange);
+        QCOMPARE(pDlg->windowTitle(), qsl("Configure room[*]"));
+        QCOMPARE(pDlg->windowHandle()->title(), qsl("Configure room*"));
+    }
+
+    void theDialogOpensUnmodifiedOnOneRoomAndOnADisagreeingSelection()
+    {
+        buildMap();
+        TRoom* pRoom = room(scmFirstRoom);
+        pRoom->name = qsl("Armoury");
+        pRoom->mSymbol = qsl("!");
+        pRoom->setWeight(5);
+        pRoom->mBorderThickness = 3;
+        pRoom->userData = {{qsl("zone"), qsl("Orcland")}};
+        QVERIFY(roomDB()->setRoomHash(scmFirstRoom, qsl("armoury")));
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        QVERIFY(!pDlg->isWindowModified());
+
+        cleanup();
+        const int otherArea = roomDB()->addArea(qsl("Other area"));
+        QVERIFY(map()->setRoomArea(scmSecondRoom, otherArea));
+        TRoom* pSecond = room(scmSecondRoom);
+        pSecond->name = qsl("Kitchen");
+        pSecond->mSymbol = qsl("?");
+        pSecond->setWeight(7);
+        pSecond->isLocked = true;
+        pSecond->mBorderThickness = 1;
+        pSecond->userData = {{qsl("zone"), qsl("Moonglow")}};
+        pSecond->setHidden(true);
+
+        pDlg = openDialogOn({scmFirstRoom, scmSecondRoom});
+        QCOMPARE(pDlg->comboBox_weight->currentText(), scmMultipleValues);
+        QCOMPARE(pDlg->checkBox_locked->checkState(), Qt::PartiallyChecked);
+        QCOMPARE(pDlg->checkBox_hidden->checkState(), Qt::PartiallyChecked);
+        QCOMPARE(pDlg->comboBox_area->currentText(), scmMultipleValues);
+        QVERIFY(!pDlg->isWindowModified());
+    }
+
+    void editingTheNameAndPuttingItBackClearsTheChangedMark()
+    {
+        buildMap();
+        room(scmFirstRoom)->name = qsl("Armoury");
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        pDlg->lineEdit_name->setText(qsl("Armory"));
+        QVERIFY(pDlg->isWindowModified());
+        pDlg->lineEdit_name->setText(qsl("Armoury"));
+        QVERIFY(!pDlg->isWindowModified());
+    }
+
+    void eachKindOfChangeMarksTheTitle()
+    {
+        buildMap();
+        TRoom* pRoom = room(scmFirstRoom);
+        pRoom->mSymbol = qsl("!");
+        pRoom->setWeight(5);
+        pRoom->userData = {{qsl("zone"), qsl("Orcland")}};
+        const int otherArea = roomDB()->addArea(qsl("Other area"));
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        const auto marksAndPutBack = [pDlg](const char* what, const std::function<void()>& change, const std::function<void()>& putBack) {
+            change();
+            QVERIFY2(pDlg->isWindowModified(), what);
+            putBack();
+            QVERIFY2(!pDlg->isWindowModified(), what);
+        };
+        marksAndPutBack(
+                "weight",
+                [pDlg]() {
+                    pDlg->spinBox_weight->setValue(6);
+                },
+                [pDlg]() {
+                    pDlg->spinBox_weight->setValue(5);
+                });
+        marksAndPutBack(
+                "locked",
+                [pDlg]() {
+                    pDlg->checkBox_locked->setCheckState(Qt::Checked);
+                },
+                [pDlg]() {
+                    pDlg->checkBox_locked->setCheckState(Qt::Unchecked);
+                });
+        marksAndPutBack(
+                "hidden",
+                [pDlg]() {
+                    pDlg->checkBox_hidden->setCheckState(Qt::Checked);
+                },
+                [pDlg]() {
+                    pDlg->checkBox_hidden->setCheckState(Qt::Unchecked);
+                });
+        marksAndPutBack(
+                "symbol",
+                [pDlg]() {
+                    pDlg->lineEdit_roomSymbol->setText(qsl("?"));
+                },
+                [pDlg]() {
+                    pDlg->lineEdit_roomSymbol->setText(qsl("!"));
+                });
+        marksAndPutBack(
+                "hash",
+                [pDlg]() {
+                    pDlg->lineEdit_hash->setText(qsl("armoury"));
+                },
+                [pDlg]() {
+                    pDlg->lineEdit_hash->clear();
+                });
+        marksAndPutBack(
+                "area",
+                [pDlg, otherArea]() {
+                    pDlg->comboBox_area->setCurrentIndex(pDlg->comboBox_area->findData(otherArea));
+                },
+                [pDlg, this]() {
+                    pDlg->comboBox_area->setCurrentIndex(pDlg->comboBox_area->findData(mAreaId));
+                });
+        marksAndPutBack(
+                "border width",
+                [pDlg]() {
+                    pDlg->spinBox_borderThickness->setValue(4);
+                },
+                [pDlg]() {
+                    pDlg->spinBox_borderThickness->setValue(0);
+                });
+        QVERIFY(chooseRow(pDlg, qsl("zone")));
+        marksAndPutBack(
+                "script data value",
+                [pDlg]() {
+                    typeAtTheEndOfTheValue(pDlg, qsl("s"));
+                },
+                [pDlg]() {
+                    valueBox(pDlg)->setPlainText(qsl("Orcland"));
+                });
+        pDlg->pushButton_removeUserData->click();
+        QCOMPARE(pDlg->tableWidget_userData->rowCount(), 0);
+        QVERIFY2(pDlg->isWindowModified(), "script data removed");
+    }
+
+    // A mixed weight left on the placeholder changes none, but picking one the rooms already use changes the others
+    void pickingAWeightForRoomsThatDisagreeMarksTheTitle()
+    {
+        buildMap();
+        room(scmFirstRoom)->setWeight(5);
+        room(scmSecondRoom)->setWeight(7);
+
+        auto* pDlg = openDialogOn({scmFirstRoom, scmSecondRoom});
+        pDlg->comboBox_weight->setCurrentIndex(1);
+        QVERIFY(pDlg->isWindowModified());
+        pDlg->comboBox_weight->setCurrentIndex(0);
+        QVERIFY(!pDlg->isWindowModified());
     }
 };
 
