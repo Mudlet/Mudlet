@@ -104,6 +104,8 @@ QString TRemoteIdentity::load(const QString& dir)
     }
     if (file.isOpen()) {
         const QJsonObject json = QJsonDocument::fromJson(file.readAll()).object();
+        // Closed before renewing: Windows will not remove a file that is open
+        file.close();
         Parts parts;
         parts.id = json.value(qsl("id")).toString();
         parts.secret = QByteArray::fromBase64(json.value(qsl("secret")).toString().toLatin1(), csmBase64Url);
