@@ -238,6 +238,8 @@ modules:
       - -DBUILD_TESTING=OFF
       # Flatpak delivers updates itself
       - -DUSE_UPDATER=OFF
+      # libdatachannel is fetched at configure time, which the sandboxed build has no network for
+      - -DUSE_REMOTE_ACCESS=OFF
       # The rocks are in /app, where only the Lua built above looks
       - -DUSE_BUNDLED_LUA=OFF
       # The SDK has a newer Lua in /usr, which CMake would otherwise find first

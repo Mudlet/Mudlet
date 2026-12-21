@@ -94,6 +94,9 @@ class MudletWebExport;
 #ifdef INCLUDE_MCPSERVER
 class TMCPServer;
 #endif
+#ifdef INCLUDE_REMOTE_ACCESS
+class TRemoteAccess;
+#endif
 class MudletInstanceCoordinator;
 class ShortcutManager;
 struct TelnetUriData;
@@ -545,6 +548,9 @@ public slots:
     void slot_showHelpDialog();
     void slot_showKeyDialog();
     void slot_showPreferencesDialog();
+#ifdef INCLUDE_REMOTE_ACCESS
+    void slot_showRemoteAccessDialog();
+#endif
     void slot_showScriptDialog();
     void slot_showUiTour();
     void slot_uiTourClosed(bool completed);
@@ -730,6 +736,10 @@ private:
     std::optional<bool> mMenuVisibleState;
     QString mMudletDiscordInvite = qsl("https://www.mudlet.org/chat");
     bool mMultiView = false;
+#ifdef INCLUDE_REMOTE_ACCESS
+    // Playing from a paired phone; made once the settings are read
+    TRemoteAccess* mpRemoteAccess = nullptr;
+#endif
 #ifdef INCLUDE_MCPSERVER
     bool mEnableMCP = false;
     quint16 mMCPServerPort = 11235;
