@@ -95,6 +95,7 @@ QStringList systemEvents()
                                    qsl("sysMapLoaded"),
                                    qsl("sysMapLocationSet"),
                                    qsl("sysMapModeChanged"),
+                                   qsl("sysMapWindowMouseDoubleClicked"),
                                    qsl("sysMapWindowMousePressed"),
                                    qsl("sysMapWindowMousePressEvent"),
                                    qsl("sysMapWindowOpened"),

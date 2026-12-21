@@ -96,6 +96,8 @@ struct TMapPainterView
     bool mMapViewOnly = false;
     // The area sysMapAreaChanged was last raised for
     int mLastViewedAreaID = -2;
+    // The script overlay under the pointer in this view, lit; empty for none
+    QString mHoveredOverlayId;
     qreal xyzoom = 0.0;
     float xspan = 0.0f;
     float yspan = 0.0f;
@@ -228,7 +230,21 @@ public:
     static std::optional<bool>
     zoomAtPoint(TArea&, qreal& xyzoom, qreal& mapCenterX, qreal& mapCenterY, const QSize& size, const QPointF& position, const QPoint& angleDelta, Qt::KeyboardModifiers, bool invertZoom);
     static void startSpeedWalk(Host*, TMap*, int fromRoomId, int toRoomId);
-    static void raiseMousePressEvent(Host*);
+    // What a press or double click on the map was on, which the event passes on after its name
+    struct MousePlace
+    {
+        Qt::MouseButton button = Qt::NoButton;
+        int areaId = 0;
+        // In room units, as room coordinates are; none before a frame has laid the area out
+        std::optional<QPointF> point;
+        int z = 0;
+        std::optional<int> roomId;
+        // The clickable overlay hit, empty for none
+        QString overlayId;
+    };
+    // Without a place, only the event's name: the views that do not hit-test overlays
+    static void raiseMousePressEvent(Host*, const std::optional<MousePlace>& place = std::nullopt);
+    static void raiseMouseDoubleClickEvent(Host*, const MousePlace& place);
 
     // A highlight reaches over the rooms around it but stays under their symbols, ids, names and exit markers, so
     // with one in view every room's body is drawn first, then the highlights, then everything else.
@@ -373,6 +389,8 @@ public:
     int roomBorderWidth(const TRoom&) const;
     void paintRoomExits(QPainter&, QPen&, QList<ExitToPaint>& exitList, const TArea*, int zLevel, const QRect& roomBounds, const QList<int>& viewportRooms, float exitWidth, QMap<int, QPointF>&);
     void drawDoor(QPainter&, const TRoom&, const QString&, const QLineF&);
+    // The overlays scripts laid over the area shown, on its z level: those under the rooms or those over them
+    void paintMapOverlays(QPainter&, int areaId, int z, bool under);
     // Under every other exit line and door, as each room's stubs were when it painted its own
     void paintExitStubs(QPainter&, const QList<int>& roomsToPaint, const std::function<bool(const TRoom*)>& exitsReachWidget);
     // From the room's center to the destination's: straight, or, with mDirectionalExitLines, leaving each end in its

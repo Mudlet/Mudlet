@@ -262,6 +262,9 @@ public:
     static int sendMSDP(lua_State*);
     static int auditAreas(lua_State*);
     static int getAreaExits(lua_State*);
+    static int addMapOverlay(lua_State*);
+    static int removeMapOverlay(lua_State*);
+    static int clearMapOverlays(lua_State*);
     static int getAreaGraph(lua_State*);
     static int setAreaParent(lua_State*);
     static int getAreaParent(lua_State*);

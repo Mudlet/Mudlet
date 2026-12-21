@@ -63,6 +63,7 @@ class QOpenGLWidget;
 #endif
 class TArea;
 class TAreaGraph;
+class TMapOverlays;
 class TMapViewManager;
 class TRoom;
 class TRoomDB;
@@ -371,12 +372,15 @@ public:
     quint64 pathGraphRevision() const { return mPathGraphRevision; }
     // Call TAreaGraph::refresh() before reading it.
     TAreaGraph* areaGraph() const { return mpAreaGraph.get(); }
+    TMapOverlays* mapOverlays() const { return mpMapOverlays.get(); }
     void setSaveError(bool state);
     bool hasSaveError() const { return mSaveError; }
     void setDefaultAreaShown(bool);
     bool getDefaultAreaShown() { return mShowDefaultArea; }
 
 
+    // Before mpRoomDB, so it outlives the rooms and areas whose removal reaches it
+    std::unique_ptr<TMapOverlays> mpMapOverlays;
     std::unique_ptr<TRoomDB> mpRoomDB;
     // Made by the GUI when it gives the profile a console, so null without one.
     // Non-owning: Qt parent-child system (TMap as parent) handles lifetime.

@@ -55,6 +55,7 @@ class CustomLineDrawHandler;
 class CustomLineEditContextMenuHandler;
 class CustomLineEditHandler;
 class CustomLineSession;
+class MapOverlayHandler;
 class MiddleMousePanHandler;
 class RoomMoveActivationHandler;
 class RoomMoveDragHandler;
@@ -108,6 +109,7 @@ public:
     friend class SelectionRectangleHandler;
     friend class PanInteractionHandler;
     friend class MiddleMousePanHandler;
+    friend class MapOverlayHandler;
 
     friend class MapMouseInteractionTest;
     friend class MapViewCueTest;
@@ -179,7 +181,17 @@ public:
     void updateSelectionWidget();
     std::optional<int> roomIdAtWidgetPosition(const QPoint& widgetPosition, const TArea* area) const;
     QSet<int> roomIdsAtWidgetPosition(const QPoint& widgetPosition, const TArea* area) const;
-    void populateUserContextMenus(QMenu& menu);
+    // The addMapMenu() menu an overlay opens, whose events then name the overlay and its area
+    struct OverlayMenu
+    {
+        QString menu;
+        QString overlayId;
+        int areaId = 0;
+    };
+    // The map's own right-click menu leaves out the menus overlays open; with an overlay's, only that menu's entries
+    void populateUserContextMenus(QMenu& menu, const std::optional<OverlayMenu>& overlayMenu = std::nullopt);
+    // What a press or double click at the pixel is on, for the map's mouse events
+    TMapPainter::MousePlace mousePlaceAt(const QPoint& widgetPosition, Qt::MouseButton button) const;
 
     // Was getTopLeft() which returned an index into mMultiSelectionList but that
     // has been been changed to mMultiSelectionSet which cannot be accessed via
@@ -424,6 +436,7 @@ public slots:
     void slot_setCustomLine();
     void slot_setCustomLine2();
     void slot_userAction(QString);
+    void slot_overlayAction(const QString& uniqueName, const QString& overlayId, int areaId);
     void slot_setCustomLine2B(QTreeWidgetItem*, int);
     void slot_undoCustomLineLastPoint();
     void slot_doneCustomLine();
@@ -471,6 +484,8 @@ private:
     std::unique_ptr<IInteractionHandler> mSelectionRectangleInteractionHandler;
     std::unique_ptr<IInteractionHandler> mLabelInteractionHandler;
     std::unique_ptr<MiddleMousePanHandler> mMiddleMousePanHandler;
+    // Typed, as T2DMap hands it the hover events the dispatcher does not carry
+    std::unique_ptr<MapOverlayHandler> mMapOverlayHandler;
     std::unique_ptr<IInteractionHandler> mPanInteractionHandler;
 
     MapInteractionContext buildInteractionContext(QMouseEvent* event);

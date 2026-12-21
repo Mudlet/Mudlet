@@ -1,0 +1,132 @@
+/***************************************************************************
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *                                                                         *
+ *   This program is distributed in the hope that it will be useful,       *
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the         *
+ *   GNU General Public License for more details.                          *
+ *                                                                         *
+ *   You should have received a copy of the GNU General Public License     *
+ *   along with this program; if not, write to the                         *
+ *   Free Software Foundation, Inc.,                                       *
+ *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
+ ***************************************************************************/
+
+#include "TMapOverlays.h"
+
+#include <QLineF>
+
+#include <algorithm>
+
+bool TMapOverlays::Overlay::contains(const QPointF& mapPoint, const bool under) const
+{
+    return std::any_of(shapes.cbegin(), shapes.cend(), [&mapPoint, under](const Shape& shape) {
+        return shape.under == under && shape.closed && shape.points.size() > 2 && shape.points.containsPoint(mapPoint, Qt::OddEvenFill);
+    });
+}
+
+void TMapOverlays::set(const int areaId, const Overlay& overlay)
+{
+    QList<Overlay>& list = mOverlays[areaId];
+    for (Overlay& existing : list) {
+        if (existing.id == overlay.id) {
+            existing = overlay;
+            return;
+        }
+    }
+    list.append(overlay);
+}
+
+bool TMapOverlays::remove(const int areaId, const QString& id)
+{
+    auto it = mOverlays.find(areaId);
+    if (it == mOverlays.end()) {
+        return false;
+    }
+    return it->removeIf([&id](const Overlay& overlay) {
+        return overlay.id == id;
+    }) > 0;
+}
+
+void TMapOverlays::clear(const std::optional<int> areaId)
+{
+    if (areaId) {
+        mOverlays.remove(*areaId);
+    } else {
+        mOverlays.clear();
+    }
+}
+
+const QList<TMapOverlays::Overlay>& TMapOverlays::overlays(const int areaId) const
+{
+    static const QList<Overlay> cNone;
+    auto it = mOverlays.constFind(areaId);
+    return it == mOverlays.cend() ? cNone : it.value();
+}
+
+const TMapOverlays::Overlay* TMapOverlays::clickableAt(const int areaId, const int z, const QPointF& mapPoint) const
+{
+    const QList<Overlay>& list = overlays(areaId);
+    // Shapes drawn over the rooms are on top of those under them, and each kind in the order added
+    for (const bool under : {false, true}) {
+        for (auto it = list.crbegin(); it != list.crend(); ++it) {
+            if (it->clickable && it->z == z && it->contains(mapPoint, under)) {
+                return &*it;
+            }
+        }
+    }
+    return nullptr;
+}
+
+bool TMapOverlays::opensMenu(const QString& menu) const
+{
+    if (menu.isEmpty()) {
+        return false;
+    }
+    for (const QList<Overlay>& list : mOverlays) {
+        for (const Overlay& overlay : list) {
+            if (overlay.menu == menu) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+QPainterPath TMapOverlays::outline(const Shape& shape, const std::function<QPointF(const QPointF&)>& toWidget, const qreal radiusScale)
+{
+    QPolygonF points;
+    for (const QPointF& point : shape.points) {
+        points.append(toWidget(point));
+    }
+    QPainterPath path;
+    const qsizetype count = points.size();
+    const qreal radius = shape.radius * radiusScale;
+    if (count < 3 || radius <= 0.0) {
+        path.addPolygon(points);
+        path.closeSubpath();
+        return path;
+    }
+    // Each corner cut back along both its sides, at most halfway, and bent through the corner
+    for (qsizetype i = 0; i < count; ++i) {
+        const QPointF corner = points.at(i);
+        const QPointF before = points.at((i + count - 1) % count);
+        const QPointF after = points.at((i + 1) % count);
+        const qreal toBefore = QLineF(corner, before).length();
+        const qreal toAfter = QLineF(corner, after).length();
+        const qreal cut = std::min({radius, toBefore / 2.0, toAfter / 2.0});
+        const QPointF start = toBefore > 0.0 ? corner + (before - corner) * (cut / toBefore) : corner;
+        const QPointF end = toAfter > 0.0 ? corner + (after - corner) * (cut / toAfter) : corner;
+        if (i == 0) {
+            path.moveTo(start);
+        } else {
+            path.lineTo(start);
+        }
+        path.quadTo(corner, end);
+    }
+    path.closeSubpath();
+    return path;
+}

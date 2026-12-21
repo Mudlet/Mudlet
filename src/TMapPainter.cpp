@@ -30,8 +30,10 @@
 #include "TArea.h"
 #include "TBackgroundTask.h"
 #include "TEvent.h"
+#include "TLuaInterpreter.h"
 #include "TMap.h"
 #include "TMapLabel.h"
+#include "TMapOverlays.h"
 #include "TRoom.h"
 #include "TRoomDB.h"
 #include "mapInfoContributorManager.h"
@@ -1692,6 +1694,86 @@ void TMapPainter::drawDoor(QPainter& painter, const TRoom& room, const QString& 
     painter.restore();
 }
 
+void TMapPainter::paintMapOverlays(QPainter& painter, const int areaId, const int z, const bool under)
+{
+    const TMapOverlays* overlays = mpMap ? mpMap->mapOverlays() : nullptr;
+    if (!overlays || overlays->overlays(areaId).isEmpty()) {
+        return;
+    }
+    const auto toWidget = [this](const QPointF& point) {
+        return QPointF(point.x() * mRoomWidth + mRX, -point.y() * mRoomHeight + mRY);
+    };
+    const QRectF widgetRect(0, 0, width(), height());
+    // A lit overlay's outlines and lines take this colour, and its fills lighten
+    const QColor lit(255, 225, 140);
+    QFont probe;
+    probe.setPixelSize(100);
+    const QFontMetricsF probeMetrics(probe);
+
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    for (const TMapOverlays::Overlay& overlay : overlays->overlays(areaId)) {
+        if (overlay.z != z) {
+            continue;
+        }
+        const bool isLit = overlay.clickable && !mHoveredOverlayId.isEmpty() && overlay.id == mHoveredOverlayId;
+        for (const TMapOverlays::Shape& shape : overlay.shapes) {
+            if (shape.under != under || shape.points.size() < 2) {
+                continue;
+            }
+            QPainterPath path;
+            if (shape.closed) {
+                path = TMapOverlays::outline(shape, toWidget, mRoomWidth);
+            } else {
+                QPolygonF line;
+                for (const QPointF& point : shape.points) {
+                    line.append(toWidget(point));
+                }
+                path.addPolygon(line);
+            }
+            const qreal penWidth = std::max(1.0, shape.width * mRoomWidth * (isLit ? 2.0 : 1.0));
+            const QRectF bounds = path.boundingRect();
+            if (!bounds.adjusted(-penWidth, -penWidth, penWidth, penWidth).intersects(widgetRect)) {
+                continue;
+            }
+            if (shape.color.isValid() && shape.width > 0.0) {
+                QPen pen(isLit ? lit : shape.color);
+                pen.setWidthF(penWidth);
+                pen.setStyle(shape.dash ? Qt::DashLine : Qt::SolidLine);
+                pen.setJoinStyle(Qt::RoundJoin);
+                painter.setPen(pen);
+            } else {
+                painter.setPen(Qt::NoPen);
+            }
+            if (shape.closed && shape.fill.isValid()) {
+                painter.setBrush(isLit ? shape.fill.lighter(150) : shape.fill);
+            } else {
+                painter.setBrush(Qt::NoBrush);
+            }
+            painter.drawPath(path);
+
+            if (shape.text.isEmpty()) {
+                continue;
+            }
+            // As large as the shape's height allows, shrunk to its width
+            qreal fontSize = bounds.height() * 0.6;
+            const qreal textWidth = probeMetrics.horizontalAdvance(shape.text) / 100.0;
+            const qreal space = bounds.width() - 0.4 * bounds.height();
+            if (textWidth > 0.0 && textWidth * fontSize > space) {
+                fontSize = space / textWidth;
+            }
+            if (fontSize >= 6.0) {
+                QFont font;
+                font.setPixelSize(static_cast<int>(fontSize));
+                painter.setFont(font);
+                painter.setPen(shape.textColor);
+                painter.drawText(bounds, Qt::AlignCenter, shape.text);
+            }
+        }
+    }
+    painter.restore();
+}
+
 // Not QRect::contains(): it computes left - 1, which overflows at the coordinate limit and inverts the test.
 static bool withinViewportBounds(const QRect& bounds, const int x, const int y)
 {
@@ -3054,6 +3136,7 @@ void TMapPainter::paintFrame(QPainter& painter, PaintResult& result, const std::
             paintLabelHighlight(painter, labelPaintRectangle, mapLabel.clickSize);
         }
     }
+    paintMapOverlays(painter, mAreaID, zLevel, true);
 
     phase4Time = phaseTimer.nsecsElapsed() / 1000000.0;
     phaseTimer.restart();
@@ -3233,6 +3316,8 @@ void TMapPainter::paintFrame(QPainter& painter, PaintResult& result, const std::
 
     phase6Time = phaseTimer.nsecsElapsed() / 1000000.0;
     phaseTimer.restart();
+
+    paintMapOverlays(painter, mAreaID, zLevel, false);
 
     // Draw the ("foreground") labels that are on the top of the map:
     itMapLabel.toFront();
@@ -3810,12 +3895,51 @@ void TMapPainter::startSpeedWalk(Host* pHost, TMap* pMap, const int fromRoomId, 
     }
 }
 
-void TMapPainter::raiseMousePressEvent(Host* pHost)
+// button, areaId, x, y, z, roomId, overlayId: nil for what was not there
+static void appendMousePlace(TEvent& event, const TMapPainter::MousePlace& place)
+{
+    auto append = [&event](const QString& value, const int type) {
+        event.mArgumentList.append(value);
+        event.mArgumentTypeList.append(type);
+    };
+    auto appendNumber = [&append](const std::optional<double> value) {
+        if (value) {
+            append(QString::number(*value, 'g', 10), ARGUMENT_TYPE_NUMBER);
+        } else {
+            append(QString(), ARGUMENT_TYPE_NIL);
+        }
+    };
+    append(TLuaInterpreter::csmMouseButtons.value(place.button), ARGUMENT_TYPE_STRING);
+    appendNumber(place.areaId);
+    appendNumber(place.point ? std::optional<double>(place.point->x()) : std::nullopt);
+    appendNumber(place.point ? std::optional<double>(place.point->y()) : std::nullopt);
+    appendNumber(place.z);
+    appendNumber(place.roomId ? std::optional<double>(*place.roomId) : std::nullopt);
+    if (place.overlayId.isEmpty()) {
+        append(QString(), ARGUMENT_TYPE_NIL);
+    } else {
+        append(place.overlayId, ARGUMENT_TYPE_STRING);
+    }
+}
+
+void TMapPainter::raiseMousePressEvent(Host* pHost, const std::optional<MousePlace>& place)
 {
     TEvent mousePressedEvent{};
     mousePressedEvent.mArgumentList.append(QLatin1String("sysMapWindowMousePressed"));
     mousePressedEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    if (place) {
+        appendMousePlace(mousePressedEvent, *place);
+    }
     pHost->raiseEventWithOldName(mousePressedEvent);
+}
+
+void TMapPainter::raiseMouseDoubleClickEvent(Host* pHost, const MousePlace& place)
+{
+    TEvent doubleClickEvent{};
+    doubleClickEvent.mArgumentList.append(QLatin1String("sysMapWindowMouseDoubleClicked"));
+    doubleClickEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    appendMousePlace(doubleClickEvent, place);
+    pHost->raiseEvent(doubleClickEvent);
 }
 
 std::pair<bool, QString> TMapPainter::exportArea(int areaId, const QString& filePath, std::optional<int> zLevel, qreal zoom, bool exportAllZLevels, QObject* saveOwner)

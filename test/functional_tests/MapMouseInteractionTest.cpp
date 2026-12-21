@@ -68,6 +68,7 @@
 #include "TMainConsole.h"
 #include "TMap.h"
 #include "TMapLabel.h"
+#include "TMapOverlays.h"
 #include "TMapView.h"
 #include "TMapViewManager.h"
 #include "TRoom.h"
@@ -858,6 +859,27 @@ private:
     }
 
     bool runLua(const QString& code) const { return mpHost->getLuaInterpreter()->compileAndExecuteScript(code); }
+
+    // A script's clickable box over the east room, which a click would otherwise select, and a record of the map's mouse events
+    bool addOverlayOverTheEastRoom(const QString& extra = QString()) const
+    {
+        return runLua(qsl("addMapOverlay(%1, 'east', {clickable = true%2, shapes = {{closed = true, points = {0.6, -0.3, 1.4, -0.3, 1.4, 0.3, 0.6, 0.3}, text = 'east'}}})\n"
+                          "mouseEvents = {}\n"
+                          "if not mouseHandlers then\n"
+                          "  mouseHandlers = true\n"
+                          "  for _, name in ipairs({'sysMapWindowMousePressed', 'sysMapWindowMouseDoubleClicked'}) do\n"
+                          "    registerAnonymousEventHandler(name, function(event, button, area, x, y, z, room, overlay)\n"
+                          "      mouseEvents[#mouseEvents + 1] = table.concat({event, button, tostring(area), tostring(room), tostring(overlay)}, ':')\n"
+                          "    end)\n"
+                          "  end\n"
+                          "end")
+                              .arg(mAreaId)
+                              .arg(extra));
+    }
+
+    QString luaText(const QString& expression) const { return mpHost->getLuaInterpreter()->getLuaString(expression); }
+
+    QString mouseEventLog() const { return luaText(qsl("table.concat(mouseEvents, ',')")); }
 
     // The pointer moving over the map with no button down, which is all the
     // map sees of a move started from the context menu.
@@ -2798,6 +2820,127 @@ private slots:
 
         QVERIFY2(runLua(qsl("assert(table.concat(pressEvents, ',') == 'sysMapWindowMousePressEvent,sysMapWindowMousePressed')")),
                  "a click on the map did not raise the old and then the new name of the press once each");
+    }
+
+    void test_aPressSaysWhereOnTheMapItWas()
+    {
+        buildMap();
+        showMapper(false);
+        QVERIFY(addOverlayOverTheEastRoom());
+        QVERIFY(runLua(qsl("removeMapOverlay(%1, 'east')").arg(mAreaId)));
+
+        clickAt(pointUnitsFromCentre(1, 0));
+        clickAt(pointUnitsFromCentre(3, 3));
+
+        QCOMPARE(mouseEventLog(),
+                 qsl("sysMapWindowMousePressed:LeftButton:%1:%2:nil,sysMapWindowMousePressed:LeftButton:%1:nil:nil").arg(mAreaId).arg(kEastRoomId));
+    }
+
+    void test_clickingAnOverlayNamesItInsteadOfSelectingTheRoomUnderIt()
+    {
+        buildMap();
+        showMapper(false);
+        QVERIFY(addOverlayOverTheEastRoom());
+
+        clickAt(pointUnitsFromCentre(1, 0));
+
+        QVERIFY(mp2dMap->mMultiSelectionSet.isEmpty());
+        QCOMPARE(mouseEventLog(), qsl("sysMapWindowMousePressed:LeftButton:%1:%2:east").arg(mAreaId).arg(kEastRoomId));
+    }
+
+    void test_doubleClickingAnOverlayDoesNotWalkToTheRoomUnderIt()
+    {
+        buildMap();
+        QVERIFY(map()->setExit(kPlayerRoomId, kEastRoomId, DIR_EAST));
+        showMapper(true);
+        QVERIFY(runLua(qsl("walked = false\nfunction doSpeedWalk() walked = true end")));
+        QVERIFY(addOverlayOverTheEastRoom());
+        const QPoint overEast = pointUnitsFromCentre(1, 0);
+
+        clickAt(overEast);
+        doubleClickAt(overEast);
+        releaseAt(overEast);
+        renderFrame();
+
+        QCOMPARE(mouseEventLog(),
+                 qsl("sysMapWindowMousePressed:LeftButton:%1:%2:east,sysMapWindowMouseDoubleClicked:LeftButton:%1:%2:east").arg(mAreaId).arg(kEastRoomId));
+        QVERIFY(runLua(qsl("assert(not walked, 'a double-click on an overlay walked to the room under it')")));
+    }
+
+    void test_rightClickingAnOverlayOpensItsMenuAlone()
+    {
+        buildMap();
+        showMapper(false);
+        QVERIFY(runLua(qsl("addMapMenu('overlayMenu', '', 'Overlay')\n"
+                           "addMapEvent('walkThere', 'overlayWalk', 'overlayMenu', 'Walk there', 'fast')\n"
+                           "addMapEvent('mapWide', 'mapWideEvent', '', 'Map wide')\n"
+                           "overlayMenuEvents = {}\n"
+                           "registerAnonymousEventHandler('overlayWalk', function(event, name, overlay, area, extra)\n"
+                           "  overlayMenuEvents[#overlayMenuEvents + 1] = table.concat({event, name, overlay, tostring(area), extra}, ':')\n"
+                           "end)")));
+        QVERIFY(addOverlayOverTheEastRoom(qsl(", menu = 'overlayMenu'")));
+
+        rightClickAt(pointUnitsFromCentre(1, 0));
+        QVERIFY(!contextMenuItem(qsl("Set exits...")));
+        QVERIFY(!contextMenuItem(qsl("Map wide")));
+        QVERIFY(pickContextMenuItem(qsl("Walk there")));
+        QCOMPARE(luaText(qsl("table.concat(overlayMenuEvents, ',')")), qsl("overlayWalk:walkThere:east:%1:fast").arg(mAreaId));
+
+        // Elsewhere the map's own menu leaves the overlay's out
+        rightClickAt(pointUnitsFromCentre(-1, 0));
+        QVERIFY(contextMenuItem(qsl("Map wide")));
+        QVERIFY(!contextMenuItem(qsl("Walk there")));
+        closeContextMenu();
+    }
+
+    void test_anOverlayWithoutAMenuLeavesTheRightClickToTheMap()
+    {
+        buildMap();
+        showMapper(false);
+        QVERIFY(addOverlayOverTheEastRoom());
+
+        rightClickAt(pointUnitsFromCentre(1, 0));
+
+        QVERIFY2(contextMenuItem(qsl("Set exits...")), "the map's own menu did not open over an overlay that has none");
+        closeContextMenu();
+    }
+
+    void test_hoveringAnOverlayLightsItUntilThePointerLeaves()
+    {
+        buildMap();
+        showMapper(false);
+        QVERIFY(addOverlayOverTheEastRoom());
+        const auto hover = [this](const QEvent::Type type, const QPoint& position) {
+            QHoverEvent event(type, QPointF(position), QPointF(mp2dMap->mapToGlobal(position)), QPointF(-1, -1));
+            QApplication::sendEvent(mp2dMap, &event);
+        };
+
+        hover(QEvent::HoverMove, pointUnitsFromCentre(1, 0));
+        QCOMPARE(mp2dMap->painterView().mHoveredOverlayId, qsl("east"));
+        QCOMPARE(mp2dMap->cursor().shape(), Qt::PointingHandCursor);
+
+        hover(QEvent::HoverMove, pointUnitsFromCentre(-1, 0));
+        QVERIFY(mp2dMap->painterView().mHoveredOverlayId.isEmpty());
+        QVERIFY(mp2dMap->cursor().shape() != Qt::PointingHandCursor);
+
+        hover(QEvent::HoverMove, pointUnitsFromCentre(1, 0));
+        hover(QEvent::HoverLeave, QPoint(-1, -1));
+        QVERIFY(mp2dMap->painterView().mHoveredOverlayId.isEmpty());
+    }
+
+    // A later area given the deleted one's id must not inherit its overlays
+    void test_deletingAnAreaDropsItsOverlays()
+    {
+        buildMap();
+        showMapper(false);
+        const int areaId = map()->mpRoomDB->addArea(qsl("Overlay test"));
+        QVERIFY(areaId > 0);
+        QVERIFY(runLua(qsl("addMapOverlay(%1, 'box', {shapes = {{points = {0, 0, 1, 1}}}})").arg(areaId)));
+        QCOMPARE(map()->mapOverlays()->overlays(areaId).size(), 1);
+
+        QVERIFY(runLua(qsl("deleteArea(%1)").arg(areaId)));
+
+        QVERIFY(map()->mapOverlays()->overlays(areaId).isEmpty());
     }
 
     void test_theMenuSwitchesBetweenViewingAndEditing()

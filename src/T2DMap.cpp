@@ -36,6 +36,7 @@
 #include "CustomLineEditHandler.h"
 #include "CustomLineSession.h"
 #include "LabelInteractionHandler.h"
+#include "MapOverlayHandler.h"
 #include "MiddleMousePanHandler.h"
 #include "PanInteractionHandler.h"
 #include "RoomAppearance.h"
@@ -587,6 +588,10 @@ T2DMap::T2DMap(QWidget* parent)
     mMiddleMousePanHandler = std::make_unique<MiddleMousePanHandler>(*this);
     registerInteractionHandler(mMiddleMousePanHandler.get(), 500);
 
+    mMapOverlayHandler = std::make_unique<MapOverlayHandler>(*this);
+    registerInteractionHandler(mMapOverlayHandler.get(), 460);
+    setAttribute(Qt::WA_Hover);
+
     mCustomLineDrawContextMenuHandler = std::make_unique<CustomLineDrawContextMenuHandler>(*this);
     registerInteractionHandler(mCustomLineDrawContextMenuHandler.get(), 450);
 
@@ -1134,6 +1139,7 @@ TMapPainter::View T2DMap::painterView() const
     view.mMapCenterY = mMapCenterY;
     view.mIsSecondaryView = mIsSecondaryView;
     view.mLastViewedAreaID = mLastViewedAreaID;
+    view.mHoveredOverlayId = mMapOverlayHandler ? mMapOverlayHandler->hoveredId() : QString();
     view.xyzoom = xyzoom;
     view.xspan = xspan;
     view.yspan = yspan;
@@ -1354,7 +1360,12 @@ void T2DMap::mouseDoubleClickEvent(QMouseEvent* event)
         event->ignore();
         return;
     }
-    if (mDialogLock || (event->buttons() != Qt::LeftButton)) {
+    const TMapPainter::MousePlace place = mousePlaceAt(event->pos(), event->button());
+    if (!mDialogLock) {
+        TMapPainter::raiseMouseDoubleClickEvent(mpHost, place);
+    }
+    // A double click on a clickable overlay is the script's, not a walk to the room under it
+    if (mDialogLock || (event->buttons() != Qt::LeftButton) || !place.overlayId.isEmpty()) {
         event->ignore();
         return;
     }
@@ -1531,8 +1542,28 @@ bool T2DMap::event(QEvent* event)
         //        }
     } else if (event->type() == QEvent::Resize) { // Tweak the room selection widget to fit
         resizeMultiSelectionWidget();
+    } else if (event->type() == QEvent::HoverMove && mMapOverlayHandler) {
+        mMapOverlayHandler->hover(static_cast<QHoverEvent*>(event)->position().toPoint());
+    } else if (event->type() == QEvent::HoverLeave && mMapOverlayHandler) {
+        mMapOverlayHandler->leave();
     }
     return QWidget::event(event);
+}
+
+TMapPainter::MousePlace T2DMap::mousePlaceAt(const QPoint& widgetPosition, const Qt::MouseButton button) const
+{
+    TMapPainter::MousePlace place;
+    place.button = button;
+    place.areaId = mAreaID;
+    place.z = mMapCenterZ;
+    place.point = mapPointAt(widgetPosition);
+    if (mpMap && mpMap->mpRoomDB) {
+        place.roomId = roomIdAtWidgetPosition(widgetPosition, mpMap->mpRoomDB->getArea(mAreaID));
+    }
+    if (const TMapOverlays::Overlay* overlay = mMapOverlayHandler ? mMapOverlayHandler->overlayAt(widgetPosition) : nullptr) {
+        place.overlayId = overlay->id;
+    }
+    return place;
 }
 
 void T2DMap::mousePressEvent(QMouseEvent* event)
@@ -1541,13 +1572,15 @@ void T2DMap::mousePressEvent(QMouseEvent* event)
         event->ignore();
         return;
     }
+    // Before the press acts, which may show another area
+    const TMapPainter::MousePlace place = mousePlaceAt(event->pos(), event->button());
     auto context = buildInteractionContext(event);
 
     mInteractionDispatcher.dispatch(context);
 
     mudlet::self()->activateProfile(mpHost);
     mNewMoveAction = true;
-    TMapPainter::raiseMousePressEvent(mpHost);
+    TMapPainter::raiseMousePressEvent(mpHost, place);
     takeFocusAwayFromTheCommandLine(Qt::MouseFocusReason);
 
     updateSelectionWidget();
@@ -2089,11 +2122,22 @@ void T2DMap::slot_toggleMapViewOnly()
     }
 }
 
-void T2DMap::populateUserContextMenus(QMenu& menu)
+void T2DMap::populateUserContextMenus(QMenu& menu, const std::optional<OverlayMenu>& overlayMenu)
 {
     if (!mpMap) {
         return;
     }
+    const TMapOverlays* overlays = mpMap->mapOverlays();
+    // The overlay's menu is the top level itself; the map's own leaves overlays' menus, and so their entries, out
+    auto skipped = [&](const QString& uniqueName) {
+        return overlayMenu ? uniqueName == overlayMenu->menu : overlays && overlays->opensMenu(uniqueName);
+    };
+    auto parentOf = [&](const QString& parentKey, const QMap<QString, QMenu*>& made) -> QMenu* {
+        if (overlayMenu) {
+            return parentKey == overlayMenu->menu ? &menu : made.value(parentKey, nullptr);
+        }
+        return parentKey.isEmpty() ? &menu : made.value(parentKey, nullptr);
+    };
     struct UserEntry
     {
         int priority;
@@ -2104,6 +2148,9 @@ void T2DMap::populateUserContextMenus(QMenu& menu)
     QMap<QString, QMenu*> userMenus;
     QList<UserEntry> entries;
     for (const auto& [uniqueName, menuInfo] : std::as_const(mpMap->mUserMenus).asKeyValueRange()) {
+        if (skipped(uniqueName)) {
+            continue;
+        }
         userMenus.insert(uniqueName, new QMenu(menuInfo.value(1), &menu));
         entries.append({mpMap->mUserMenuPriorities.value(uniqueName), true, uniqueName, menuInfo.value(0)});
     }
@@ -2119,11 +2166,8 @@ void T2DMap::populateUserContextMenus(QMenu& menu)
         const QString& uniqueName = entry.uniqueName;
         const QString& menuParentKey = entry.parent;
         if (entry.menu) {
-            QMenu* childMenu = userMenus.value(uniqueName);
-            if (menuParentKey.isEmpty()) {
-                menu.addMenu(childMenu);
-            } else if (auto* parentMenu = userMenus.value(menuParentKey, nullptr)) {
-                parentMenu->addMenu(childMenu);
+            if (auto* parentMenu = parentOf(menuParentKey, userMenus)) {
+                parentMenu->addMenu(userMenus.value(uniqueName));
             }
             continue;
         }
@@ -2131,19 +2175,44 @@ void T2DMap::populateUserContextMenus(QMenu& menu)
         const QString displayText = mpMap->mUserActions.value(uniqueName).value(2);
 
         auto* action = new QAction(displayText, &menu);
-        if (menuParentKey.isEmpty()) {
-            menu.addAction(action);
-        } else if (auto* parentMenu = userMenus.value(menuParentKey, nullptr)) {
+        if (auto* parentMenu = parentOf(menuParentKey, userMenus)) {
             parentMenu->addAction(action);
         } else {
             delete action;
             continue;
         }
 
-        QObject::connect(action, &QAction::triggered, this, [this, uniqueName](bool) {
-            slot_userAction(uniqueName);
-        });
+        if (overlayMenu) {
+            const OverlayMenu target = *overlayMenu;
+            QObject::connect(action, &QAction::triggered, this, [this, uniqueName, target](bool) {
+                slot_overlayAction(uniqueName, target.overlayId, target.areaId);
+            });
+        } else {
+            QObject::connect(action, &QAction::triggered, this, [this, uniqueName](bool) {
+                slot_userAction(uniqueName);
+            });
+        }
     }
+}
+
+// An entry of an overlay's menu: the event, its unique name, the overlay and its area, then the entry's own arguments
+void T2DMap::slot_overlayAction(const QString& uniqueName, const QString& overlayId, const int areaId)
+{
+    if (!mpMap) {
+        return;
+    }
+    const QStringList userEvent = mpMap->mUserActions.value(uniqueName);
+    if (userEvent.isEmpty()) {
+        return;
+    }
+    TEvent event{};
+    event.mArgumentList << userEvent.at(0) << uniqueName << overlayId << QString::number(areaId);
+    event.mArgumentTypeList << ARGUMENT_TYPE_STRING << ARGUMENT_TYPE_STRING << ARGUMENT_TYPE_STRING << ARGUMENT_TYPE_NUMBER;
+    for (int i = 3; i < userEvent.size(); ++i) {
+        event.mArgumentList << userEvent.at(i);
+        event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
+    }
+    mpHost->raiseEvent(event);
 }
 
 void T2DMap::slot_userAction(QString uniqueName)

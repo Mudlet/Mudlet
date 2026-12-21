@@ -26,6 +26,7 @@
 #include "TAreaGraph.h"
 #include "TEvent.h"
 #include "TMap.h"
+#include "TMapOverlays.h"
 
 #include <QDataStream>
 #include <QElapsedTimer>
@@ -425,6 +426,10 @@ void TRoomDB::removeRoom(QSet<int>& ids)
 
 bool TRoomDB::removeArea(int id)
 {
+    // Not handed on to a later area given its id
+    if (mpMap->mapOverlays()) {
+        mpMap->mapOverlays()->clear(id);
+    }
     if (TArea* pA = areas.value(id)) {
         const std::optional<int> parentId = getAreaParent(id);
         const QList<int> movedChildren = reparentChildrenOf(id);
@@ -1582,6 +1587,9 @@ void TRoomDB::clearMapDB()
 
     ++mMapGeneration;
     mpMap->areasAboutToBeDeleted();
+    if (mpMap->mapOverlays()) {
+        mpMap->mapOverlays()->clear();
+    }
 
     // Set bulk deletion mode to prevent expensive individual cleanup
     mBulkDeletionMode = true;
