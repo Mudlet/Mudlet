@@ -3616,11 +3616,14 @@ void TMap::setRoomNamesShown(bool shown)
 // owns. A font picked from a font combo-box or named from Lua has neither, so
 // carry the existing strategy (and size) over instead of taking the incoming
 // font wholesale.
+// Neither offers a weight either, so the one handed over was never chosen: it
+// can be the Black (900) that earlier Qt 6 builds wrongly saved into maps.
 bool TMap::setSymbolFont(const QFont& font)
 {
     QFont wantedFont = font;
     wantedFont.setPointSize(mMapSymbolFont.pointSize());
     wantedFont.setStyleStrategy(mMapSymbolFont.styleStrategy());
+    wantedFont.setWeight(QFont::Normal);
     if (mMapSymbolFont == wantedFont) {
         return false;
     }

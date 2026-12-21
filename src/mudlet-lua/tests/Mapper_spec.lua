@@ -7038,6 +7038,61 @@ describe("Tests saveJsonMap and loadJsonMap", function()
       assert.are.equal(0.5, getConfig("mapSymbolFontScaling"))
     end)
 
+    -- earlier Qt 6 builds saved the symbol font back at Black (900), and
+    -- nothing offers a weight, so picking a family has to undo it
+    it("puts the symbol font back to normal weight when a family is picked", function()
+      deleteMap()
+      local area = addAreaName("MapperSpecJsonSymbolWeightArea")
+      roomA = createRoomID(); addRoom(roomA); setRoomArea(roomA, area)
+      local original = getConfig("mapSymbolFont")
+      finally(function() setConfig("mapSymbolFont", original) end)
+
+      local weightPattern = '("mapSymbolFontDetails": "[^,"]*,[^,"]*,[^,"]*,[^,"]*,)(%d+)'
+      local function savedMap()
+        assert.is_true(saveJsonMap(jsonPath))
+        local file = assert(io.open(jsonPath, "rb"))
+        local text = file:read("*a")
+        file:close()
+        return text
+      end
+      local function savedWeight()
+        local _, weight = savedMap():match(weightPattern)
+        return weight
+      end
+      local damaged, count = savedMap():gsub(weightPattern, "%1900", 1)
+      assert.are.equal(1, count, "no symbol font weight found in the saved map")
+      local function loadDamaged()
+        local file = assert(io.open(jsonPath, "wb"))
+        file:write(damaged)
+        file:close()
+        assert.is_true(loadJsonMap(jsonPath))
+        assert.are.equal("900", savedWeight())
+      end
+
+      local names = {}
+      for name in pairs(getAvailableFonts()) do
+        names[#names + 1] = name
+      end
+      table.sort(names)
+      local otherFont
+      for _, name in ipairs(names) do
+        if name ~= original then
+          otherFont = name
+          break
+        end
+      end
+      assert.is_string(otherFont)
+
+      -- the family already in use, which is all a player has to pick
+      loadDamaged()
+      assert.is_true(setConfig("mapSymbolFont", original))
+      assert.are.equal("400", savedWeight())
+
+      loadDamaged()
+      assert.is_true(setConfig("mapSymbolFont", otherFont))
+      assert.are.equal("400", savedWeight())
+    end)
+
     it("puts a text map label back with its position, size, colours and flags", function()
       deleteMap()
       local area = addAreaName("MapperSpecJsonLabelArea")
