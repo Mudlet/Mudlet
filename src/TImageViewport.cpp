@@ -145,7 +145,6 @@ std::pair<bool, QString> TImageViewport::addMarker(const QString& markerId, int 
 
     // Build and validate the replacement item first so a failed icon load preserves any existing marker.
     QGraphicsItem* pItem = nullptr;
-    QPointF itemPos(x, y);
     if (!iconOrText.isEmpty() && QFileInfo::exists(iconOrText)) {
         QPixmap pix(iconOrText);
         if (pix.isNull()) {
@@ -162,14 +161,15 @@ std::pair<bool, QString> TImageViewport::addMarker(const QString& markerId, int 
         font.setBold(true);
         pTextItem->setFont(font);
         const QRectF bounds = pTextItem->boundingRect();
-        itemPos = QPointF(x - bounds.width() / 2.0, y - bounds.height() / 2.0);
+        // Center single-glyph pins (@, ◆) on (x, y); anchor multi-char labels on their leading ◆ glyph.
+        const double offsetX = (iconOrText.length() <= 2) ? (-bounds.width() / 2.0) : -6.0;
+        pTextItem->setTransform(QTransform::fromTranslate(offsetX, -bounds.height() / 2.0));
         pItem = pTextItem;
     }
 
     removeMarker(markerId);
 
-    pItem->setPos(itemPos);
-
+    pItem->setPos(x, y);
     pItem->setZValue(kMarkerZ);
     pItem->setData(kMarkerIdRole, markerId);
     if (ignoreZoom) {
