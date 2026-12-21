@@ -1060,7 +1060,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
              qsl("efferdland.de"),
              31416,
              true,
-             qsl("<a href='https://www.efferdland.de/'>Website</a><br>"
+             qsl("<a href='https://efferdland.de/'>Website</a><br>"
                  "<a href='https://github.com/Hutschat/EL_mudlet'>Mudlet package</a><br>"
                  "<a href='https://discord.gg/8YE3bb6Kz'>Discord</a>"),
              qsl(":/icons/efferdland_480x120.png"),
@@ -1081,8 +1081,10 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "GA is sent after every prompt; 'gui aus' removes the interface, 'gui an' "
                  "brings it back."
                  "\n\n"
-                 "Plain telnet on port 31415 works too. A channel is mirrored to Discord, and "
-                 "the MUD is connected to Intermud 2 and 3. Players should understand German."),
+                 "Plain telnet on port 31415 works too. Blind players can connect to "
+                 "blindmud.de instead, which starts in a screen-reader friendly mode. A "
+                 "channel is mirrored to Discord, and the MUD is connected to Intermud 2 "
+                 "and 3. Players should understand German."),
              GameDetail::OwnUi::ClientGui},
             };
     // clang-format on
