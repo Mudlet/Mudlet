@@ -709,7 +709,7 @@ int TLuaInterpreter::createLabel(lua_State* L)
     return lua_error(L);
 }
 
-// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#deleteImageViewport
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#createImageViewport
 // Usage: createImageViewport([windowname], name, x, y, width, height)
 int TLuaInterpreter::createImageViewport(lua_State* L)
 {
