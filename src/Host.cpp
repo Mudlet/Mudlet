@@ -1808,6 +1808,50 @@ bool Host::resetProfile_phase1()
     return true;
 }
 
+// The same choice as XMLexport::writeVariable(), so a reset keeps what a save and reload would
+static void copySavedVariable(TVar* pVar, VarUnit* pUnit, TVar* pCopyParent, const bool insideSavedTable, const bool rideAlongAllowed)
+{
+    if (!pUnit->saveWrites(pVar, insideSavedTable, rideAlongAllowed)) {
+        return;
+    }
+    auto pCopy = new TVar(pCopyParent, pVar->getName(), pVar->getKeyType(), pVar->getValue(), pVar->getValueType());
+    pCopyParent->addChild(pCopy);
+    if (pVar->getValueType() == LUA_TTABLE) {
+        for (TVar* pChild : pVar->getChildren(false)) {
+            copySavedVariable(pChild, pUnit, pCopy, true, rideAlongAllowed);
+        }
+    }
+}
+
+// The values a profile save would write, held apart from the lua_State they were read from
+static std::unique_ptr<TVar> copySavedVariables(LuaInterface& liveInterface)
+{
+    auto pCopies = std::make_unique<TVar>();
+    pCopies->setName(qsl("_G"), LUA_TSTRING);
+    LuaInterface readInterface(liveInterface.getState());
+    readInterface.getSavedVarsOf(*liveInterface.getVarUnit());
+    VarUnit* pReadUnit = readInterface.getVarUnit();
+    if (TVar* pBase = pReadUnit->getBase()) {
+        const QSet<QString> unsaveableRoots = readInterface.savedRootsHoldingUnsaveableValues();
+        for (TVar* pVariable : pBase->getChildren(false)) {
+            copySavedVariable(pVariable, pReadUnit, pCopies.get(), false, !unsaveableRoots.contains(pVariable->getName()));
+        }
+    }
+    readInterface.releaseVariableReferences();
+    return pCopies;
+}
+
+// Parents before children, and each one marked saved, as XMLimport::readVariable() does at
+// profile load: hideMudletsVariables() hides any member without its own savedVars entry
+static void restoreSavedVariable(TVar* pVar, LuaInterface& liveInterface)
+{
+    liveInterface.getVarUnit()->addSavedVar(pVar);
+    liveInterface.setValue(pVar);
+    for (TVar* pChild : pVar->getChildren(false)) {
+        restoreSavedVariable(pChild, liveInterface);
+    }
+}
+
 void Host::resetProfile_phase2()
 {
     // A close that has come in meanwhile makes the reset moot. With no main window
@@ -1867,14 +1911,17 @@ void Host::resetProfile_phase2()
     mMapperButtonMode = MapperButtonMode::Default;
     TAppFrontend::instance()->updateMapActionAvailability();
     mLuaInterpreter.abortAllDownloads();
+    // Read before initLuaGlobals() closes the state they live in: as at a profile
+    // load, the saved variables are back before any of the profile's Lua runs
+    const std::unique_ptr<TVar> savedValues = copySavedVariables(*mLuaInterface);
     mLuaInterpreter.initLuaGlobals();
     mainConsoleModel().buffer.setSilenceIncomingLines(false);
     // initLuaGlobals() closed the old lua_State, so the LuaInterface (and its
     // VarUnit tree of registry references) must be rebuilt against the new one.
     // The VarUnit's name-keyed saved/hidden bookkeeping does not depend on the
-    // lua_State though and is only repopulated by XMLimport at profile open, so
-    // carry it over - otherwise the first save after a reset silently drops all
-    // of the user's saved variables from the profile:
+    // lua_State though, so carry it over: the values restored below put back
+    // their own savedVars entries, but the user's left-out and hidden choices,
+    // and saved names that hold no value right now, exist only in these sets:
     const QSet<QString> savedVars = mLuaInterface->getVarUnit()->savedVars;
     const QSet<QString> leftOutVars = mLuaInterface->getVarUnit()->leftOutVars;
     const QSet<QString> hiddenByUserVars = mLuaInterface->getVarUnit()->hiddenByUser;
@@ -1882,6 +1929,9 @@ void Host::resetProfile_phase2()
     mLuaInterface->getVarUnit()->savedVars = savedVars;
     mLuaInterface->getVarUnit()->leftOutVars = leftOutVars;
     mLuaInterface->getVarUnit()->hiddenByUser = hiddenByUserVars;
+    for (TVar* pVariable : savedValues->getChildren(false)) {
+        restoreSavedVariable(pVariable, *mLuaInterface);
+    }
     mLuaInterpreter.loadGlobal();
     // Profile load hides Mudlet's own Lua API right after loadGlobal() (see
     // mudlet::slot_connectionDialogueFinished()); do the same here so the
