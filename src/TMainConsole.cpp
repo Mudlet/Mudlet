@@ -938,8 +938,11 @@ void TMainConsole::registerImageViewport(const QString& name, TImageViewport* pV
     mpHost->windowRegistry().registerImageViewport(name);
     watchWindowState(name, pViewport);
 
-    connect(pViewport, &QObject::destroyed, this, [this, pViewport]() {
-        deregisterImageViewport(pViewport);
+    connect(pViewport, &QObject::destroyed, this, [this, name]() {
+        if (auto it = mImageViewportMap.find(name); it != mImageViewportMap.end() && it.value().isNull()) {
+            mImageViewportMap.erase(it);
+            mpHost->windowRegistry().deregisterImageViewport(name);
+        }
     });
 }
 
@@ -1011,15 +1014,17 @@ void TMainConsole::resetMainConsole()
         textBox->deleteLater();
     }
 
-    const QList<QPointer<TImageViewport>> imageViewports = mImageViewportMap.values();
-    for (const auto& pViewport : imageViewports) {
-        if (pViewport) {
+    const QStringList imageViewportNames = mImageViewportMap.keys();
+    for (const auto& viewportName : imageViewportNames) {
+        if (auto pViewport = mImageViewportMap.value(viewportName)) {
             deregisterImageViewport(pViewport);
             pViewport->clearClickCallback();
             pViewport->deleteLater();
+        } else {
+            mImageViewportMap.remove(viewportName);
+            mpHost->windowRegistry().deregisterImageViewport(viewportName);
         }
     }
-    mImageViewportMap.clear();
 }
 
 // This is a sub-console overlaid on to the main or other console
