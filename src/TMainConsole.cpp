@@ -7,7 +7,7 @@
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
  *   the Free Software Foundation; either version 2 of the License, or     *
- *   (at your option) any later version.                                   *
+ *   (at your option) any later version.    imageViewports                               *
  *                                                                         *
  *   This program is distributed in the hope that it will be useful,       *
  *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
@@ -474,14 +474,17 @@ TMainConsole::~TMainConsole()
     // They sit on the main window, so would otherwise outlive this console pointing at its Host's actions
     deleteActionToolBars();
     // During console teardown, release any Lua registry callback references held by
-    // active viewports before the Lua state is closed, then delete the widgets.
-    for (auto& pViewport : mImageViewportMap) {
-        if (pViewport) {
+    // active viewports before the Lua state is closed, disconnect destroyed() handlers
+    // so they cannot mutate mImageViewportMap during teardown, and delete the widgets.
+    const auto imageViewports = std::exchange(mImageViewportMap, {});
+    for (auto it = imageViewports.cbegin(); it != imageViewports.cend(); ++it) {
+        mpHost->windowRegistry().deregisterImageViewport(it.key());
+        if (const auto& pViewport = it.value()) {
+            disconnect(pViewport, &QObject::destroyed, this, nullptr);
             pViewport->clearClickCallback();
             delete pViewport;
         }
     }
-    mImageViewportMap.clear();
 }
 
 std::pair<bool, QString> TMainConsole::setLabelStyleSheet(const QString& name, const QString& stylesheet)
