@@ -1086,7 +1086,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "channel is mirrored to Discord, and the MUD is connected to Intermud 2 "
                  "and 3. Players should understand German."),
              GameDetail::OwnUi::ClientGui},
-            {qsl("Vampire Wars: The Final Sunset"),
+            {qsl("Vampire Wars - The Final Sunset"),
              qsl("godwars.net"),
              4888,
              false,
