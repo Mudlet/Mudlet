@@ -126,6 +126,7 @@ State colours (ok, warning, error) come from `stateColor(scmStateHue_*, darkPage
 | A row of "word field word" | `buildControlSentenceRow(row, sentence, controls)` | Placeholders reorder per language |
 | Grip dots on a draggable thing | `gripGlyphFile(colour, alongTheBar)` | Background image, not `image:` (it stretches) |
 | Focus ring for a deep link | `spotlightStyleSheet(accent, strength)` | |
+| A placeholder in a field drawn in the profile's input colours | `setReadablePlaceholder(palette)` | Halfway from Base to Text, walked to `scmQuietMinimumRatio`; the command line, the password box and script text boxes. Call it on the palette after Base and Text are set |
 | A link in rich text | `withLinkColour(richText, colour)` and keep the raw text in a property | A label bakes link colour at `setText` time |
 | Instant apply and dirty tracking | `SettingsSnapshot`, `controlValue()`, `beingTypedInto()` | See `docs/design-language.md` section 5 |
 | Search over a widget tree | `collectSearchText()`, `foldForSearch()`, `setSearchMatch()` | Section 4 |

@@ -411,6 +411,9 @@ inline constexpr qreal scmDisabledBarMinimumRatio = 2.0;
 
 // fallback when the lightness walk runs out before minimumRatio
 QColor readableOn(const QColor& background, const QColor& wanted, const QColor& fallback, const qreal minimumRatio);
+// For a field in a profile's input colours, set after its Base and Text: Qt leaves a placeholder at the application's, or
+// the text at half its alpha, which is unreadable on the dim pairs a profile can pick, the default grey on black among them
+void setReadablePlaceholder(QPalette& palette);
 
 // QLayout::setAlignment() does not look in child layouts, and cards nest controls in them
 bool alignInLayoutTree(QLayout* pLayout, const QWidget* pWidget, const Qt::Alignment alignment);
