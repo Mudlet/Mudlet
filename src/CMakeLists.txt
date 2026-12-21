@@ -310,6 +310,7 @@ set(mudlet_app_SRCS
     TEasyButtonBar.cpp
     TFeatureCallout.cpp
     TFlipButton.cpp
+    TImageViewport.cpp
     TKeySequenceEdit.cpp
     TLabel.cpp
     TMainConsole.cpp
@@ -679,6 +680,7 @@ set(mudlet_app_HDRS
     TEasyButtonBar.h
     TFeatureCallout.h
     TFlipButton.h
+    TImageViewport.h
     TKeySequenceEdit.h
     TLabel.h
     TMainConsole.h

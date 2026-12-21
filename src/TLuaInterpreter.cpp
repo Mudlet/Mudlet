@@ -7735,6 +7735,15 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "createScrollBox", TLuaInterpreter::createScrollBox);
     lua_register(pGlobalLua, "createLabel", TLuaInterpreter::createLabel);
     lua_register(pGlobalLua, "deleteLabel", TLuaInterpreter::deleteLabel);
+    lua_register(pGlobalLua, "createImageViewport", TLuaInterpreter::createImageViewport);
+    lua_register(pGlobalLua, "deleteImageViewport", TLuaInterpreter::deleteImageViewport);
+    lua_register(pGlobalLua, "setImageViewportSource", TLuaInterpreter::setImageViewportSource);
+    lua_register(pGlobalLua, "paintImageViewportTile", TLuaInterpreter::paintImageViewportTile);
+    lua_register(pGlobalLua, "addImageViewportMarker", TLuaInterpreter::addImageViewportMarker);
+    lua_register(pGlobalLua, "removeImageViewportMarker", TLuaInterpreter::removeImageViewportMarker);
+    lua_register(pGlobalLua, "centerImageViewport", TLuaInterpreter::centerImageViewport);
+    lua_register(pGlobalLua, "setImageViewportClickCallback", TLuaInterpreter::setImageViewportClickCallback);
+    lua_register(pGlobalLua, "saveImageViewport", TLuaInterpreter::saveImageViewport);
     lua_register(pGlobalLua, "deleteMiniConsole", TLuaInterpreter::deleteMiniConsole);
     lua_register(pGlobalLua, "deleteCommandLine", TLuaInterpreter::deleteCommandLine);
     lua_register(pGlobalLua, "createTextEdit", TLuaInterpreter::createTextEdit);

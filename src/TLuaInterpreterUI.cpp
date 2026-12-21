@@ -709,6 +709,332 @@ int TLuaInterpreter::createLabel(lua_State* L)
     return lua_error(L);
 }
 
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#deleteImageViewport
+// Usage: createImageViewport([windowname], name, x, y, width, height)
+int TLuaInterpreter::createImageViewport(lua_State* L)
+{
+    int argIndex = 1;
+    const char* rawWindowName = "";
+    if (lua_gettop(L) >= 6) {
+        if (!lua_isstring(L, argIndex)) {
+            return warnArgumentValue(L, __func__, qsl("bad argument #%1 type (string expected, got %2!)").arg(argIndex).arg(luaL_typename(L, argIndex)));
+        }
+        rawWindowName = lua_tostring(L, argIndex++);
+    }
+
+    if (!lua_isstring(L, argIndex)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #%1 type (string expected, got %2!)").arg(argIndex).arg(luaL_typename(L, argIndex)));
+    }
+    const char* rawName = lua_tostring(L, argIndex++);
+
+    if (!lua_isnumber(L, argIndex)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #%1 type (number expected, got %2!)").arg(argIndex).arg(luaL_typename(L, argIndex)));
+    }
+    const int x = static_cast<int>(lua_tonumber(L, argIndex++));
+
+    if (!lua_isnumber(L, argIndex)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #%1 type (number expected, got %2!)").arg(argIndex).arg(luaL_typename(L, argIndex)));
+    }
+    const int y = static_cast<int>(lua_tonumber(L, argIndex++));
+
+    if (!lua_isnumber(L, argIndex)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #%1 type (number expected, got %2!)").arg(argIndex).arg(luaL_typename(L, argIndex)));
+    }
+    const int width = static_cast<int>(lua_tonumber(L, argIndex++));
+
+    if (!lua_isnumber(L, argIndex)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #%1 type (number expected, got %2!)").arg(argIndex).arg(luaL_typename(L, argIndex)));
+    }
+    const int height = static_cast<int>(lua_tonumber(L, argIndex++));
+
+    Host& host = getHostFromLua(L);
+    const auto [ok, errMsg] = host.consoleFrontend()->createImageViewport(QString::fromUtf8(rawWindowName), QString::fromUtf8(rawName), x, y, width, height);
+    if (!ok) {
+        return warnArgumentValue(L, __func__, errMsg);
+    }
+
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#deleteImageViewport
+// Usage: deleteImageViewport(name)
+int TLuaInterpreter::deleteImageViewport(lua_State* L)
+{
+    if (!lua_isstring(L, 1)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #1 type (string expected, got %1!)").arg(luaL_typename(L, 1)));
+    }
+    const char* rawName = lua_tostring(L, 1);
+
+    Host& host = getHostFromLua(L);
+    const QString name = QString::fromUtf8(rawName);
+    if (!host.consoleFrontend()->deleteImageViewport(name)) {
+        return warnArgumentValue(L, __func__, qsl("image viewport '%1' does not exist").arg(name));
+    }
+
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setImageViewportSource
+// Usage: setImageViewportSource(name, imagePath, [fallbackWidth, fallbackHeight])
+int TLuaInterpreter::setImageViewportSource(lua_State* L)
+{
+    if (!lua_isstring(L, 1)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #1 type (string expected, got %1!)").arg(luaL_typename(L, 1)));
+    }
+    const char* rawName = lua_tostring(L, 1);
+
+    if (!lua_isstring(L, 2)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #2 type (string expected, got %1!)").arg(luaL_typename(L, 2)));
+    }
+    const char* rawImagePath = lua_tostring(L, 2);
+
+    int fallbackWidth = 0;
+    int fallbackHeight = 0;
+    if (lua_gettop(L) >= 3 && !lua_isnil(L, 3)) {
+        if (!lua_isnumber(L, 3)) {
+            return warnArgumentValue(L, __func__, qsl("bad argument #3 type (number expected, got %1!)").arg(luaL_typename(L, 3)));
+        }
+        fallbackWidth = static_cast<int>(lua_tonumber(L, 3));
+    }
+    if (lua_gettop(L) >= 4 && !lua_isnil(L, 4)) {
+        if (!lua_isnumber(L, 4)) {
+            return warnArgumentValue(L, __func__, qsl("bad argument #4 type (number expected, got %1!)").arg(luaL_typename(L, 4)));
+        }
+        fallbackHeight = static_cast<int>(lua_tonumber(L, 4));
+    }
+
+    Host& host = getHostFromLua(L);
+    const auto [ok, errMsg] = host.consoleFrontend()->setImageViewportSource(QString::fromUtf8(rawName), QString::fromUtf8(rawImagePath), fallbackWidth, fallbackHeight);
+    if (!ok) {
+        return warnArgumentValue(L, __func__, errMsg);
+    }
+
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#paintImageViewportTile
+// Usage: paintImageViewportTile(name, destX, destY, tilesetPath, srcX, srcY, width, height)
+int TLuaInterpreter::paintImageViewportTile(lua_State* L)
+{
+    if (!lua_isstring(L, 1)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #1 type (string expected, got %1!)").arg(luaL_typename(L, 1)));
+    }
+    const char* rawName = lua_tostring(L, 1);
+
+    if (!lua_isnumber(L, 2)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #2 type (number expected, got %1!)").arg(luaL_typename(L, 2)));
+    }
+    const int destX = static_cast<int>(lua_tonumber(L, 2));
+
+    if (!lua_isnumber(L, 3)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #3 type (number expected, got %1!)").arg(luaL_typename(L, 3)));
+    }
+    const int destY = static_cast<int>(lua_tonumber(L, 3));
+
+    if (!lua_isstring(L, 4)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #4 type (string expected, got %1!)").arg(luaL_typename(L, 4)));
+    }
+    const char* rawTilesetPath = lua_tostring(L, 4);
+
+    if (!lua_isnumber(L, 5)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #5 type (number expected, got %1!)").arg(luaL_typename(L, 5)));
+    }
+    const int srcX = static_cast<int>(lua_tonumber(L, 5));
+
+    if (!lua_isnumber(L, 6)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #6 type (number expected, got %1!)").arg(luaL_typename(L, 6)));
+    }
+    const int srcY = static_cast<int>(lua_tonumber(L, 6));
+
+    if (!lua_isnumber(L, 7)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #7 type (number expected, got %1!)").arg(luaL_typename(L, 7)));
+    }
+    const int width = static_cast<int>(lua_tonumber(L, 7));
+
+    if (!lua_isnumber(L, 8)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #8 type (number expected, got %1!)").arg(luaL_typename(L, 8)));
+    }
+    const int height = static_cast<int>(lua_tonumber(L, 8));
+
+    Host& host = getHostFromLua(L);
+    const auto [ok, errMsg] = host.consoleFrontend()->paintImageViewportTile(QString::fromUtf8(rawName), destX, destY, QString::fromUtf8(rawTilesetPath), srcX, srcY, width, height);
+    if (!ok) {
+        return warnArgumentValue(L, __func__, errMsg);
+    }
+
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#removeImageViewportMarker
+// Usage: addImageViewportMarker(name, markerId, x, y, iconOrText, [ignoreZoom])
+int TLuaInterpreter::addImageViewportMarker(lua_State* L)
+{
+    if (!lua_isstring(L, 1)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #1 type (string expected, got %1!)").arg(luaL_typename(L, 1)));
+    }
+    const char* rawName = lua_tostring(L, 1);
+
+    if (!lua_isstring(L, 2)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #2 type (string expected, got %1!)").arg(luaL_typename(L, 2)));
+    }
+    const char* rawMarkerId = lua_tostring(L, 2);
+
+    if (!lua_isnumber(L, 3)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #3 type (number expected, got %1!)").arg(luaL_typename(L, 3)));
+    }
+    const int x = static_cast<int>(lua_tonumber(L, 3));
+
+    if (!lua_isnumber(L, 4)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #4 type (number expected, got %1!)").arg(luaL_typename(L, 4)));
+    }
+    const int y = static_cast<int>(lua_tonumber(L, 4));
+
+    if (!lua_isstring(L, 5)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #5 type (string expected, got %1!)").arg(luaL_typename(L, 5)));
+    }
+    const char* rawIconOrText = lua_tostring(L, 5);
+
+    bool ignoreZoom = false;
+    if (lua_gettop(L) >= 6 && !lua_isnil(L, 6)) {
+        if (!lua_isboolean(L, 6)) {
+            return warnArgumentValue(L, __func__, qsl("bad argument #6 type (boolean expected, got %1!)").arg(luaL_typename(L, 6)));
+        }
+        ignoreZoom = lua_toboolean(L, 6) != 0;
+    }
+
+    Host& host = getHostFromLua(L);
+    const auto [ok, errMsg] = host.consoleFrontend()->addImageViewportMarker(QString::fromUtf8(rawName), QString::fromUtf8(rawMarkerId), x, y, QString::fromUtf8(rawIconOrText), ignoreZoom);
+    if (!ok) {
+        return warnArgumentValue(L, __func__, errMsg);
+    }
+
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#removeImageViewportMarker
+// Usage: removeImageViewportMarker(name, markerId)
+int TLuaInterpreter::removeImageViewportMarker(lua_State* L)
+{
+    if (!lua_isstring(L, 1)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #1 type (string expected, got %1!)").arg(luaL_typename(L, 1)));
+    }
+    const char* rawName = lua_tostring(L, 1);
+
+    if (!lua_isstring(L, 2)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #2 type (string expected, got %1!)").arg(luaL_typename(L, 2)));
+    }
+    const char* rawMarkerId = lua_tostring(L, 2);
+
+    Host& host = getHostFromLua(L);
+    const QString name = QString::fromUtf8(rawName);
+    const auto [found, removed] = host.consoleFrontend()->removeImageViewportMarker(name, QString::fromUtf8(rawMarkerId));
+    if (!found) {
+        return warnArgumentValue(L, __func__, qsl("image viewport '%1' does not exist").arg(name));
+    }
+
+    lua_pushboolean(L, removed);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#centerImageViewport
+// Usage: centerImageViewport(name, x, y, [zoom])
+int TLuaInterpreter::centerImageViewport(lua_State* L)
+{
+    if (!lua_isstring(L, 1)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #1 type (string expected, got %1!)").arg(luaL_typename(L, 1)));
+    }
+    const char* rawName = lua_tostring(L, 1);
+
+    if (!lua_isnumber(L, 2)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #2 type (number expected, got %1!)").arg(luaL_typename(L, 2)));
+    }
+    const int x = static_cast<int>(lua_tonumber(L, 2));
+
+    if (!lua_isnumber(L, 3)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #3 type (number expected, got %1!)").arg(luaL_typename(L, 3)));
+    }
+    const int y = static_cast<int>(lua_tonumber(L, 3));
+
+    double zoom = 0.0;
+    if (lua_gettop(L) >= 4 && !lua_isnil(L, 4)) {
+        if (!lua_isnumber(L, 4)) {
+            return warnArgumentValue(L, __func__, qsl("bad argument #4 type (number expected, got %1!)").arg(luaL_typename(L, 4)));
+        }
+        zoom = lua_tonumber(L, 4);
+    }
+
+    Host& host = getHostFromLua(L);
+    const QString name = QString::fromUtf8(rawName);
+    if (!host.consoleFrontend()->centerImageViewport(name, x, y, zoom)) {
+        return warnArgumentValue(L, __func__, qsl("image viewport '%1' does not exist").arg(name));
+    }
+
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setImageViewportClickCallback
+// Usage: setImageViewportClickCallback(name, callbackFunctionOrNil)
+int TLuaInterpreter::setImageViewportClickCallback(lua_State* L)
+{
+    if (!lua_isstring(L, 1)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #1 type (string expected, got %1!)").arg(luaL_typename(L, 1)));
+    }
+    const char* rawName = lua_tostring(L, 1);
+
+    const bool clearing = lua_isnoneornil(L, 2);
+    if (!clearing && !lua_isfunction(L, 2)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #2 type (function or nil expected, got %1!)").arg(luaL_typename(L, 2)));
+    }
+
+    Host& host = getHostFromLua(L);
+    const QString name = QString::fromUtf8(rawName);
+    int ref = LUA_NOREF;
+    if (!clearing) {
+        lua_pushvalue(L, 2);
+        ref = luaL_ref(L, LUA_REGISTRYINDEX);
+    }
+
+    if (!host.consoleFrontend()->setImageViewportClickCallback(name, L, ref)) {
+        if (ref != LUA_NOREF) {
+            luaL_unref(L, LUA_REGISTRYINDEX, ref);
+        }
+        return warnArgumentValue(L, __func__, qsl("image viewport '%1' does not exist").arg(name));
+    }
+
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Documentation: https://mudlet.org
+// Usage: saveImageViewport(name, filePath)
+int TLuaInterpreter::saveImageViewport(lua_State* L)
+{
+    if (!lua_isstring(L, 1)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #1 type (string expected, got %1!)").arg(luaL_typename(L, 1)));
+    }
+    const char* rawName = lua_tostring(L, 1);
+
+    if (!lua_isstring(L, 2)) {
+        return warnArgumentValue(L, __func__, qsl("bad argument #2 type (string expected, got %1!)").arg(luaL_typename(L, 2)));
+    }
+    const char* rawFilePath = lua_tostring(L, 2);
+
+    Host& host = getHostFromLua(L);
+    const auto [ok, errMsg] = host.consoleFrontend()->saveImageViewport(QString::fromUtf8(rawName), QString::fromUtf8(rawFilePath));
+    if (!ok) {
+        return warnArgumentValue(L, __func__, errMsg);
+    }
+
+    lua_pushboolean(L, true);
+    return 1;
+}
+
 // Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#createMiniConsole
 int TLuaInterpreter::createMiniConsole(lua_State* L)
 {

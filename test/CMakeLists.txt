@@ -162,6 +162,7 @@ set(UNIT_TESTS
     TAreaGridIndexTest
     TKeySequenceEditTest
     TScrollBoxWidgetTest
+    TImageViewportTest
     TEncodingHelperTest
     PasswordMigrationTest
     TMediaPathTraversalTest

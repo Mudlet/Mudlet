@@ -36,6 +36,7 @@
 #include "TEasyButtonBar.h"
 #include "TEvent.h"
 #include "TFlipButton.h"
+#include "TImageViewport.h"
 #include "TLabel.h"
 #include "TMap.h"
 #include "TMedia.h"
@@ -472,6 +473,15 @@ TMainConsole::~TMainConsole()
     }
     // They sit on the main window, so would otherwise outlive this console pointing at its Host's actions
     deleteActionToolBars();
+    // During console teardown, release any Lua registry callback references held by
+    // active viewports before the Lua state is closed, then delete the widgets.
+    for (auto& pViewport : mImageViewportMap) {
+        if (pViewport) {
+            pViewport->clearClickCallback();
+            delete pViewport;
+        }
+    }
+    mImageViewportMap.clear();
 }
 
 std::pair<bool, QString> TMainConsole::setLabelStyleSheet(const QString& name, const QString& stylesheet)
@@ -1606,6 +1616,125 @@ void TMainConsole::deleteLabel(const QString& name)
         // suchlike:
         pL->deleteLater();
     }
+}
+
+std::pair<bool, QString> TMainConsole::createImageViewport(const QString& windowname, const QString& name, int x, int y, int width, int height)
+{
+    if (name.isEmpty()) {
+        return {false, qsl("name cannot be empty")};
+    }
+
+    // Prevent name collisions across existing UI widgets (ScrollBox, SubCommandLine, ImageViewport, Label)
+    if (plainWindowWidget(name)) {
+        return {false, qsl("a window or widget named '%1' already exists").arg(name)};
+    }
+
+    // Resolve parent container matching createLabel's hierarchy:
+    // empty -> main console frame, otherwise UserWindow (mDockWidgetMap) or ScrollBox (mScrollBoxMap).
+    QWidget* pParent = nullptr;
+    if (windowname.isEmpty()) {
+        pParent = mpMainFrame;
+    } else if (auto pW = mDockWidgetMap.value(windowname)) {
+        pParent = pW->widget();
+    } else if (auto pS = mScrollBoxMap.value(windowname)) {
+        pParent = pS->widget();
+    } else {
+        return {false, qsl("parent window '%1' does not exist").arg(windowname)};
+    }
+
+    // Parent ownership ensures Qt destroys pViewport if pParent is closed/deleted;
+    // mImageViewportMap holds a QPointer so it safely nulls out without dangling.
+    auto pViewport = new TImageViewport(mpHost, name, pParent);
+    pViewport->setObjectName(name);
+    pViewport->move(x, y);
+    pViewport->resize(width, height);
+    pViewport->show();
+
+    mImageViewportMap.insert(name, pViewport);
+    return {true, QString()};
+}
+
+std::pair<bool, QString> TMainConsole::setImageViewportSource(const QString& name, const QString& imagePath, int fallbackWidth, int fallbackHeight)
+{
+    TImageViewport* pViewport = imageViewportWidget(name);
+    if (!pViewport) {
+        return {false, qsl("image viewport '%1' does not exist").arg(name)};
+    }
+    return pViewport->setSource(imagePath, fallbackWidth, fallbackHeight);
+}
+
+std::pair<bool, QString> TMainConsole::paintImageViewportTile(const QString& name, int destX, int destY, const QString& tilesetPath, int srcX, int srcY, int width, int height)
+{
+    TImageViewport* pViewport = imageViewportWidget(name);
+    if (!pViewport) {
+        return {false, qsl("image viewport '%1' does not exist").arg(name)};
+    }
+    return pViewport->paintTile(destX, destY, tilesetPath, srcX, srcY, width, height);
+}
+
+std::pair<bool, QString> TMainConsole::addImageViewportMarker(const QString& name, const QString& markerId, int x, int y, const QString& iconOrText, bool ignoreZoom)
+{
+    TImageViewport* pViewport = imageViewportWidget(name);
+    if (!pViewport) {
+        return {false, qsl("image viewport '%1' does not exist").arg(name)};
+    }
+    return pViewport->addMarker(markerId, x, y, iconOrText, ignoreZoom);
+}
+
+std::pair<bool, bool> TMainConsole::removeImageViewportMarker(const QString& name, const QString& markerId)
+{
+    TImageViewport* pViewport = imageViewportWidget(name);
+    if (!pViewport) {
+        return {false, false};
+    }
+    return {true, pViewport->removeMarker(markerId)};
+}
+
+bool TMainConsole::setImageViewportClickCallback(const QString& name, lua_State* L, int ref)
+{
+    TImageViewport* pViewport = imageViewportWidget(name);
+    if (!pViewport) {
+        return false;
+    }
+    pViewport->setClickCallback(L, ref);
+    return true;
+}
+
+std::pair<bool, QString> TMainConsole::saveImageViewport(const QString& name, const QString& filePath)
+{
+    TImageViewport* pViewport = imageViewportWidget(name);
+    if (!pViewport) {
+        return {false, qsl("image viewport '%1' does not exist").arg(name)};
+    }
+    return pViewport->saveImage(filePath);
+}
+
+TImageViewport* TMainConsole::imageViewportWidget(const QString& name) const
+{
+    return mImageViewportMap.value(name);
+}
+
+bool TMainConsole::centerImageViewport(const QString& name, int x, int y, double zoom)
+{
+    TImageViewport* pViewport = imageViewportWidget(name);
+    if (!pViewport) {
+        return false;
+    }
+    pViewport->centerOnMap(x, y, zoom);
+    return true;
+}
+
+bool TMainConsole::deleteImageViewport(const QString& name)
+{
+    auto pViewport = mImageViewportMap.take(name);
+    if (!pViewport) {
+        return false;
+    }
+
+    // Release any stored Lua LUA_REGISTRYINDEX click callback reference before scheduling deletion.
+    pViewport->clearClickCallback();
+    pViewport->deleteLater();
+    return true;
 }
 
 void TMainConsole::deleteMiniConsole(const QString& name)
@@ -3761,6 +3890,11 @@ QWidget* TMainConsole::plainWindowWidget(const QString& name) const
     if (auto pN = mSubCommandLineMap.value(name)) {
         return pN;
     }
+    if (auto pV = mImageViewportMap.value(name)) {
+        return pV;
+    }
+    // Keep mTextBoxMap as the final fallback (returns nullptr if not found)
+    // so Label geometry and visibility functions continue working unchanged.
     return mTextBoxMap.value(name);
 }
 

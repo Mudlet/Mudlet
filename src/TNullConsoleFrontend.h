@@ -249,6 +249,15 @@ public:
     void createLabel(const QString& windowname, const QString& name, int x, int y, int width, int height, bool fillBackground, bool clickThrough) override;
     void deleteLabel(const QString& name) override;
     std::pair<bool, QString> setLabelStyleSheet(const QString& name, const QString& stylesheet) override;
+    std::pair<bool, QString> createImageViewport(const QString& windowname, const QString& name, int x, int y, int width, int height) override;
+    bool deleteImageViewport(const QString& name) override;
+    std::pair<bool, QString> setImageViewportSource(const QString& name, const QString& imagePath, int fallbackWidth, int fallbackHeight) override;
+    std::pair<bool, QString> paintImageViewportTile(const QString& name, int destX, int destY, const QString& tilesetPath, int srcX, int srcY, int width, int height) override;
+    std::pair<bool, QString> addImageViewportMarker(const QString& name, const QString& markerId, int x, int y, const QString& iconOrText, bool ignoreZoom) override;
+    std::pair<bool, bool> removeImageViewportMarker(const QString& name, const QString& markerId) override;
+    bool centerImageViewport(const QString& name, int x, int y, double zoom) override;
+    bool setImageViewportClickCallback(const QString& name, lua_State* L, int ref) override;
+    std::pair<bool, QString> saveImageViewport(const QString& name, const QString& filePath) override;
     std::optional<QSize> getLabelSizeHint(const QString& name) const override;
     std::pair<bool, QString> setLabelToolTip(const QString& name, const QString& text, double duration) override;
     std::pair<bool, QString> setLabelCursor(const QString& name, int shape) override;

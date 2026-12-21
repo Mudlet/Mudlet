@@ -36,6 +36,8 @@ class QString;
 class TAction;
 class TMxpFrameFrontend;
 
+struct lua_State;
+
 // A profile's main console as core code sees it. TMainConsole implements it, and TNullConsoleFrontend
 // stands in while there is none; core code reaches it through Host::consoleFrontend() and names
 // windows, never widgets.
@@ -50,6 +52,15 @@ public:
     virtual void deleteLabel(const QString& name) = 0;
     // These fail for a name that is not a label's.
     virtual std::pair<bool, QString> setLabelStyleSheet(const QString& name, const QString& stylesheet) = 0;
+    virtual std::pair<bool, QString> createImageViewport(const QString& windowname, const QString& name, int x, int y, int width, int height) = 0;
+    virtual bool deleteImageViewport(const QString& name) = 0;
+    virtual std::pair<bool, QString> setImageViewportSource(const QString& name, const QString& imagePath, int fallbackWidth, int fallbackHeight) = 0;
+    virtual std::pair<bool, QString> paintImageViewportTile(const QString& name, int destX, int destY, const QString& tilesetPath, int srcX, int srcY, int width, int height) = 0;
+    virtual std::pair<bool, QString> addImageViewportMarker(const QString& name, const QString& markerId, int x, int y, const QString& iconOrText, bool ignoreZoom) = 0;
+    virtual std::pair<bool, bool> removeImageViewportMarker(const QString& name, const QString& markerId) = 0;
+    virtual bool centerImageViewport(const QString& name, int x, int y, double zoom) = 0;
+    virtual bool setImageViewportClickCallback(const QString& name, lua_State* L, int ref) = 0;
+    virtual std::pair<bool, QString> saveImageViewport(const QString& name, const QString& filePath) = 0;
     virtual std::optional<QSize> getLabelSizeHint(const QString& name) const = 0;
     virtual std::pair<bool, QString> setLabelToolTip(const QString& name, const QString& text, double duration) = 0;
     virtual std::pair<bool, QString> setLabelCursor(const QString& name, int shape) = 0;

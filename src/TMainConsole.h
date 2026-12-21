@@ -42,6 +42,7 @@ class EAction;
 class TAction;
 class TEasyButtonBar;
 class TFlipButton;
+class TImageViewport;
 class TMediaPlayer;
 class TMxpFrameWidgets;
 class TPasswordEntry;
@@ -276,6 +277,18 @@ public:
     // Raises sysMainCommandLineHeightChanged when the line's height or the height its rows want has changed
     void announceMainCommandLineHeight();
     TTextBox* textBoxWidget(const QString& name) const { return mTextBoxMap.value(name); }
+    TImageViewport* imageViewportWidget(const QString& name) const;
+    std::pair<bool, QString> createImageViewport(const QString& windowname, const QString& name, int x, int y, int width, int height) override;
+    std::pair<bool, QString> setImageViewportSource(const QString& name, const QString& imagePath, int fallbackWidth, int fallbackHeight) override;
+    std::pair<bool, QString> paintImageViewportTile(const QString& name, int destX, int destY, const QString& tilesetPath, int srcX, int srcY, int width, int height) override;
+    std::pair<bool, QString> addImageViewportMarker(const QString& name, const QString& markerId, int x, int y, const QString& iconOrText, bool ignoreZoom) override;
+    std::pair<bool, bool> removeImageViewportMarker(const QString& name, const QString& markerId) override;
+    bool centerImageViewport(const QString& name, int x, int y, double zoom) override;
+    bool setImageViewportClickCallback(const QString& name, lua_State* L, int ref) override;
+    std::pair<bool, QString> saveImageViewport(const QString& name, const QString& filePath) override;
+    bool deleteImageViewport(const QString& name) override;
+    bool setImageViewportImage(const QString& name, const QString& imagePath);
+    bool setImageViewportZoom(const QString& name, double zoom);
     bool setTextBoxText(const QString& name, const QString& text) override;
     bool clearTextBox(const QString& name) override;
     bool setTextBoxReadOnly(const QString& name, bool readOnly) override;
@@ -491,6 +504,9 @@ private:
     QMap<QString, TCommandLine*> mSubCommandLineMap;
     QStack<QPointer<TCommandLine>> mLastCommandLineUsed;
     QMap<QString, TTextBox*> mTextBoxMap;
+    // QPointer automatically resets to nullptr if a parent UserWindow or ScrollBox
+    // is destroyed by Qt before deleteImageViewport() is explicitly called.
+    QMap<QString, QPointer<TImageViewport>> mImageViewportMap;
     QMap<QString, TScrollBox*> mScrollBoxMap;
 
     // An entry lasts as long as its action, so an address a later action is

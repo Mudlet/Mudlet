@@ -113,6 +113,7 @@ public:
     void initIndenterGlobals();
     lua_State* getLuaGlobalState();
 
+    bool callReference(lua_State*, QString name, int parameters);
     bool call(const QString& function, const QString& mName, const bool muteDebugOutput = false, const bool aliasScript = false);
     std::pair<bool, bool> callReturnBool(const QString& function, const QString& mName);
     bool callMulti(const QString& function, const QString& mName);
@@ -586,6 +587,15 @@ public:
     static int createLabelMainWindow(lua_State*, const char* labelName);
     static int createLabelUserWindow(lua_State*, const char* windowName, const char* labelName);
     static int deleteLabel(lua_State*);
+    static int createImageViewport(lua_State*);
+    static int deleteImageViewport(lua_State*);
+    static int setImageViewportSource(lua_State*);
+    static int paintImageViewportTile(lua_State*);
+    static int addImageViewportMarker(lua_State*);
+    static int removeImageViewportMarker(lua_State*);
+    static int centerImageViewport(lua_State*);
+    static int setImageViewportClickCallback(lua_State*);
+    static int saveImageViewport(lua_State*);
     static int deleteMiniConsole(lua_State*);
     static int deleteCommandLine(lua_State*);
     static int createTextEdit(lua_State*);
@@ -1085,7 +1095,6 @@ private:
     static void parseHintsTable(lua_State*, const char*, int&, QStringList&);
     static QByteArray parseTelnetCodes(const QByteArray&);
 
-    bool callReference(lua_State*, QString name, int parameters);
     void logError(std::string& e, const QString&, const QString& function);
     void logEventError(const QString& event, const QString& error);
     std::pair<bool, QString> validLuaCode(const QString& code);

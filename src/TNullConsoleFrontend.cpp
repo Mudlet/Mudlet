@@ -3752,6 +3752,51 @@ std::pair<bool, QString> TNullConsoleFrontend::setLabelStyleSheet(const QString&
     return {true, QString()};
 }
 
+std::pair<bool, QString> TNullConsoleFrontend::createImageViewport(const QString&, const QString&, int, int, int, int)
+{
+    return {false, qsl("image viewports are not supported in headless mode")};
+}
+
+bool TNullConsoleFrontend::deleteImageViewport(const QString&)
+{
+    return false;
+}
+
+std::pair<bool, QString> TNullConsoleFrontend::setImageViewportSource(const QString&, const QString&, int, int)
+{
+    return {false, qsl("image viewports are not supported in headless mode")};
+}
+
+std::pair<bool, QString> TNullConsoleFrontend::paintImageViewportTile(const QString&, int, int, const QString&, int, int, int, int)
+{
+    return {false, qsl("image viewports are not supported in headless mode")};
+}
+
+std::pair<bool, QString> TNullConsoleFrontend::addImageViewportMarker(const QString&, const QString&, int, int, const QString&, bool)
+{
+    return {false, qsl("image viewports are not supported in headless mode")};
+}
+
+std::pair<bool, bool> TNullConsoleFrontend::removeImageViewportMarker(const QString&, const QString&)
+{
+    return {false, false};
+}
+
+bool TNullConsoleFrontend::centerImageViewport(const QString&, int, int, double)
+{
+    return false;
+}
+
+bool TNullConsoleFrontend::setImageViewportClickCallback(const QString&, lua_State*, int)
+{
+    return false;
+}
+
+std::pair<bool, QString> TNullConsoleFrontend::saveImageViewport(const QString&, const QString&)
+{
+    return {false, qsl("image viewports are not supported in headless mode")};
+}
+
 std::pair<bool, QString> TNullConsoleFrontend::setLabelToolTip(const QString& name, const QString& text, const double duration)
 {
     mWindowNotifier.note();
