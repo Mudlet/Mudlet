@@ -694,6 +694,7 @@ bool TLabel::setBackgroundImage(const QString& path)
         return false;
     }
 
+    clearCanvas();
     clearSvgImage();
     stopMovie();
     setPixmap(raster);
@@ -716,6 +717,7 @@ bool TLabel::setSvgImage(const QString& path)
     // the tint and the transforms belong to the label rather than to the document,
     // so they carry over to the new image - and one set before any SVG arrived
     // applies as soon as it does
+    clearCanvas();
     delete mpSvgRenderer;
     mpSvgRenderer = renderer;
     // a raster background is the label's content, so it would otherwise stay on
@@ -733,6 +735,7 @@ void TLabel::resetBackgroundImage()
 {
     // the SVG layer and whatever image sits in QLabel's content slot go together;
     // text is not an image and stays
+    clearCanvas();
     clearSvgImage();
     if (!pixmap().isNull() || movie()) {
         stopMovie();
