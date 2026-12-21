@@ -1162,6 +1162,8 @@ void dlgPackageExporter::setModuleCreationMode(bool isModule)
 
         // In this mode startOver() puts back the module template, not the package one
         mFreshDescription = ui->textEdit_description->toPlainText();
+        // Shown on focus-in and exported, so the package template must not stay behind it
+        mPlainDescription = mFreshDescription;
         refreshStartOverButton();
 
         // Focus on the module name input

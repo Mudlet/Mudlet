@@ -149,6 +149,33 @@ QRectF cellPartRect(const QRect& cell, const CellPart& part)
     return QRectF(QPointF(cell.x() + cell.width() * part.left / 8.0, cell.y() + cell.height() * part.top / 8.0),
                   QPointF(cell.x() + cell.width() * part.right / 8.0, cell.y() + cell.height() * part.bottom / 8.0));
 }
+
+// Caret columns are QChar indices, but the caret keys step over a whole character - a surrogate pair, a letter and its
+// combining marks, an emoji sequence - as a mouse selection does, so a copy never ends halfway through one
+int characterStart(const QString& line, const int column)
+{
+    if (column <= 0 || column >= line.size()) {
+        return column;
+    }
+    QTextBoundaryFinder graphemes(QTextBoundaryFinder::Grapheme, line);
+    graphemes.setPosition(column);
+    return graphemes.isAtBoundary() ? column : static_cast<int>(graphemes.toPreviousBoundary());
+}
+
+int nextCharacter(const QString& line, const int column)
+{
+    QTextBoundaryFinder graphemes(QTextBoundaryFinder::Grapheme, line);
+    graphemes.setPosition(column);
+    const qsizetype next = graphemes.toNextBoundary();
+    return static_cast<int>(next == -1 ? line.size() : next);
+}
+
+int previousCharacter(const QString& line, const int column)
+{
+    QTextBoundaryFinder graphemes(QTextBoundaryFinder::Grapheme, line);
+    graphemes.setPosition(column);
+    return std::max(0, static_cast<int>(graphemes.toPreviousBoundary()));
+}
 } // namespace
 
 // Renders text on screen
@@ -4373,8 +4400,19 @@ void TTextEdit::moveCaretToLink(bool first)
     setCaretPosition(line, column);
 }
 
-void TTextEdit::setCaretPosition(int line, int column)
+void TTextEdit::setCaretPosition(int line, int column, const bool keepBankedColumn)
 {
+    // A column carried over from another line, or given by a screen reader, can land inside a character. Tab looks for
+    // the next link after the one under the caret, so a link starting on a combining mark keeps the caret on that mark.
+    if (mpBuffer && line >= 0 && line < mpBuffer->lineBuffer.size()) {
+        const int start = characterStart(mpBuffer->lineBuffer.at(line), column);
+        if (mpBuffer->getLinkIndexAt(line, start) == mpBuffer->getLinkIndexAt(line, column)) {
+            column = start;
+        }
+    }
+    if (!keepBankedColumn && (line != mCaretLine || column != mCaretColumn)) {
+        mOldCaretColumn = 0;
+    }
     mCaretLine = line;
     mCaretColumn = column;
 
@@ -4734,6 +4772,10 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
                 newCaretColumn = newLineLength - 1;
             }
         }
+        // setCaretPosition() moves a column inside a character back to its start, so bank the one the user was in
+        if (mOldCaretColumn == 0 && characterStart(mpBuffer->line(newCaretLine), static_cast<int>(newCaretColumn)) != newCaretColumn) {
+            mOldCaretColumn = newCaretColumn;
+        }
     };
 
     // True when it handed the focus on to the script buttons, which the key press then belongs to
@@ -4771,6 +4813,20 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
         return false;
     };
 
+    // Either end can be a column carried over from another line; mPB is the last QChar selected, so it takes the rest
+    // of its character
+    auto selectWholeCharacters = [&]() {
+        if (mPA.y() >= 0 && mPA.y() < mpBuffer->lineBuffer.size()) {
+            mPA.setX(characterStart(mpBuffer->lineBuffer.at(mPA.y()), mPA.x()));
+        }
+        if (mPB.y() >= 0 && mPB.y() < mpBuffer->lineBuffer.size()) {
+            const QString& endLine = mpBuffer->lineBuffer.at(mPB.y());
+            if (mPB.x() >= 0 && mPB.x() < endLine.size()) {
+                mPB.setX(nextCharacter(endLine, mPB.x()) - 1);
+            }
+        }
+    };
+
     auto updateSelection = [&](bool useNewColumn) {
         if (QGuiApplication::keyboardModifiers().testFlag(Qt::ShiftModifier) && !mShiftSelection) {
             mShiftSelection = true;
@@ -4787,6 +4843,7 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
             mDragSelectionEnd.setX(useNewColumn && newCaretColumn >= 0 ? newCaretColumn : mCaretColumn);
             unHighlight();
             normaliseSelection();
+            selectWholeCharacters();
             highlightSelection();
         } else if (mShiftSelection) {
             if (!QGuiApplication::keyboardModifiers().testFlag(Qt::ShiftModifier)) {
@@ -4804,11 +4861,13 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
 
             unHighlight();
             normaliseSelection();
+            selectWholeCharacters();
             highlightSelection();
         }
     };
 
-    switch (event->key()) {
+    const int key = event->key();
+    switch (key) {
     case Qt::Key_Up: {
         if (mCaretLine == 0) {
             newCaretLine = mCaretLine;
@@ -4853,7 +4912,7 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
                 newCaretColumn = nextBoundary;
             } else {
                 newCaretLine = mCaretLine;
-                newCaretColumn = mCaretColumn - 1;
+                newCaretColumn = previousCharacter(mpBuffer->lineBuffer.at(mCaretLine), mCaretColumn);
             }
         } else if (mCaretLine > 0) {
             newCaretLine = mCaretLine - 1;
@@ -4868,7 +4927,9 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
     } break;
     case Qt::Key_Right: {
         bool jumpedLines = false;
-        if (mCaretColumn < (mpBuffer->lineBuffer.at(mCaretLine).length() - 1)) {
+        const QString& caretLineText = mpBuffer->lineBuffer.at(mCaretLine);
+        const int nextColumn = nextCharacter(caretLineText, mCaretColumn);
+        if (nextColumn < caretLineText.length()) {
             if (QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier)) {
                 const auto& line = mpBuffer->line(mCaretLine);
                 QTextBoundaryFinder finder(QTextBoundaryFinder::Word, line);
@@ -4885,7 +4946,7 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
                 newCaretColumn = nextBoundary;
                 newCaretLine = mCaretLine;
             } else {
-                newCaretColumn = mCaretColumn + 1;
+                newCaretColumn = nextColumn;
                 newCaretLine = mCaretLine;
             }
             // last line of the buffer is empty, so we need to check for that:
@@ -5035,7 +5096,8 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
         newCaretColumn = mCaretColumn;
     }
 
-    setCaretPosition(newCaretLine, newCaretColumn);
+    const bool verticalMove = key == Qt::Key_Up || key == Qt::Key_Down || key == Qt::Key_PageUp || key == Qt::Key_PageDown;
+    setCaretPosition(newCaretLine, newCaretColumn, verticalMove);
 }
 
 int TTextEdit::offsetForPosition(int line, int column) const

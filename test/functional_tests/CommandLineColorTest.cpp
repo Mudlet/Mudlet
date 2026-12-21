@@ -29,7 +29,10 @@
 #include "TCommandLine.h"
 #include "TLuaInterpreter.h"
 #include "TMainConsole.h"
+#include "TPasswordEntry.h"
+#include "TTextBox.h"
 #include "TelnetServerStub.h"
+#include "ctelnet.h"
 #include "mudlet.h"
 #include "uiDesign.h"
 
@@ -68,6 +71,60 @@ private:
         mpHost->mCommandLineBgColor = background;
         mpHost->mainConsoleView()->changeColors();
         QTest::qWait(50ms);
+    }
+
+    // The default pair, black on white, and white on a mid blue
+    static QList<QPair<QColor, QColor>> hintPairs() { return {{QColor(Qt::darkGray), QColor(Qt::black)}, {QColor(Qt::black), QColor(Qt::white)}, {QColor(Qt::white), QColor(0, 128, 255)}}; }
+
+    TPasswordEntry* passwordBox() const { return mpHost->mainConsoleView()->findChild<TPasswordEntry*>(); }
+
+    void serverSaysEcho(const char command)
+    {
+        QByteArray data;
+        data.append(TN_IAC).append(command).append(OPT_ECHO);
+        mpHost->mTelnet.loopbackTest(data);
+    }
+
+    void closePasswordBox()
+    {
+        if (passwordBox()) {
+            serverSaysEcho(TN_WONT);
+        }
+    }
+
+    static QString appearanceName(const enums::Appearance appearance) { return appearance == enums::Appearance::light ? qsl("light") : qsl("dark"); }
+
+    // Empty when pPainted is drawn on background and the hint pWidget shows reaches 3:1 on it, as its palette says and
+    // as painted left of paintedWidth. Pixels in the text colour are skipped, as the caret is drawn in it.
+    static QString unreadableHint(QWidget* pWidget, QWidget* pPainted, const QColor& background, const int paintedWidth)
+    {
+        const QColor hint = pWidget->palette().color(QPalette::PlaceholderText);
+        const QColor shownHint = uiDesign::blend(background, QColor(hint.red(), hint.green(), hint.blue()), hint.alphaF());
+        const qreal hintRatio = uiDesign::contrastRatio(shownHint, background);
+        if (hintRatio < uiDesign::scmQuietMinimumRatio) {
+            return qsl("the hint is %1 on %2, %3:1").arg(shownHint.name(), background.name()).arg(hintRatio, 0, 'f', 2);
+        }
+        const QRgb caret = pWidget->palette().color(QPalette::Text).rgb();
+        const QImage shot = pPainted->grab().toImage();
+        // Below the hint and short of anything at the trailing edge
+        const QColor surface = shot.pixelColor(shot.width() * 3 / 4, shot.height() - 3);
+        if (surface.rgb() != background.rgb()) {
+            return qsl("it is drawn on %1, not on %2").arg(surface.name(), background.name());
+        }
+        const int scannedWidth = std::min(paintedWidth, shot.width());
+        qreal best = 0.0;
+        for (int y = 0; y < shot.height(); ++y) {
+            for (int x = 0; x < scannedWidth; ++x) {
+                const QColor pixel = shot.pixelColor(x, y);
+                if (pixel.rgb() != caret) {
+                    best = std::max(best, uiDesign::contrastRatio(pixel, background));
+                }
+            }
+        }
+        if (best < uiDesign::scmQuietMinimumRatio) {
+            return qsl("nothing drawn on %1 reaches 3:1, the best is %2:1").arg(background.name()).arg(best, 0, 'f', 2);
+        }
+        return {};
     }
 
 private slots:
@@ -211,6 +268,168 @@ private slots:
 
         runLua(qsl("resetCmdLinePlaceholder()"));
         QCOMPARE(commandLine()->placeholderText(), hintBefore);
+    }
+
+    // The password box over the line shows its hint in the line's readable colour in both appearances, as it opens
+    // and as the colours change under it
+    void test_thePasswordBoxsHintReads()
+    {
+        const QColor foregroundBefore = mpHost->mCommandLineFgColor;
+        const QColor backgroundBefore = mpHost->mCommandLineBgColor;
+        const auto restore = qScopeGuard([this, foregroundBefore, backgroundBefore]() {
+            closePasswordBox();
+            mudlet::self()->setAppearance(enums::Appearance::systemSetting);
+            applyColors(foregroundBefore, backgroundBefore);
+        });
+        commandLine()->clear();
+
+        for (const auto appearance : {enums::Appearance::light, enums::Appearance::dark}) {
+            mudlet::self()->setAppearance(appearance);
+            applyColors(Qt::darkGray, Qt::black);
+            serverSaysEcho(TN_WILL);
+            QTRY_VERIFY2(passwordBox(), "WILL ECHO opened no password box");
+            TPasswordEntry* pBox = passwordBox();
+            QVERIFY(pBox->text().isEmpty());
+            QVERIFY(!pBox->placeholderText().isEmpty());
+            QString failure = unreadableHint(pBox, pBox, Qt::black, pBox->width() / 2);
+            QVERIFY2(failure.isEmpty(), qPrintable(qsl("as the box opens, %1 appearance: %2").arg(appearanceName(appearance), failure)));
+
+            for (const auto& [foreground, background] : hintPairs()) {
+                applyColors(foreground, background);
+                failure = unreadableHint(pBox, pBox, background, pBox->width() / 2);
+                QVERIFY2(failure.isEmpty(), qPrintable(qsl("after a colour change, %1 appearance: %2").arg(appearanceName(appearance), failure)));
+            }
+
+            serverSaysEcho(TN_WONT);
+            QTRY_VERIFY2(!passwordBox(), "WONT ECHO left the password box up");
+        }
+    }
+
+    // The box's own sheet would outrank a script's, so a script's sheet naming QLineEdit is left to style it
+    void test_aScriptSheetNamingLineEditsKeepsThePasswordBox()
+    {
+        const QString appSheetBefore = qApp->styleSheet();
+        const auto restore = qScopeGuard([this, appSheetBefore]() {
+            closePasswordBox();
+            qApp->setStyleSheet(appSheetBefore);
+        });
+        commandLine()->clear();
+
+        qApp->setStyleSheet(qsl("QLineEdit { background-color: rgb(1, 2, 3); }"));
+        serverSaysEcho(TN_WILL);
+        QTRY_VERIFY2(passwordBox(), "WILL ECHO opened no password box");
+        QVERIFY2(passwordBox()->styleSheet().isEmpty(), "the password box set a sheet of its own over a script's sheet naming QLineEdit");
+        serverSaysEcho(TN_WONT);
+        QTRY_VERIFY2(!passwordBox(), "WONT ECHO left the password box up");
+
+        qApp->setStyleSheet(appSheetBefore);
+        serverSaysEcho(TN_WILL);
+        QTRY_VERIFY2(passwordBox(), "WILL ECHO opened no password box");
+        QVERIFY2(!passwordBox()->styleSheet().isEmpty(), "without a script's sheet the password box did not take the command line's colours");
+    }
+
+    void test_aSheetSetWhileThePasswordBoxIsOpenTakesIt()
+    {
+        const QString appSheetBefore = qApp->styleSheet();
+        const auto restore = qScopeGuard([this, appSheetBefore]() {
+            closePasswordBox();
+            mudlet::self()->setAppStyleSheet(appSheetBefore);
+        });
+        commandLine()->clear();
+
+        serverSaysEcho(TN_WILL);
+        QTRY_VERIFY2(passwordBox(), "WILL ECHO opened no password box");
+        QVERIFY2(!passwordBox()->styleSheet().isEmpty(), "without a script's sheet the password box did not take the command line's colours");
+        mudlet::self()->setAppStyleSheet(qsl("QLineEdit { background-color: rgb(1, 2, 3); }"));
+        QVERIFY2(passwordBox()->styleSheet().isEmpty(), "the open password box kept a sheet of its own over a script's sheet set after it opened");
+        mudlet::self()->setAppStyleSheet(appSheetBefore);
+        QVERIFY2(!passwordBox()->styleSheet().isEmpty(), "the open password box did not take the command line's colours back once the script's sheet went");
+    }
+
+    void test_aProfileSheetNamingLineEditsTakesThePasswordBox()
+    {
+        const auto restore = qScopeGuard([this]() {
+            closePasswordBox();
+            runLua(qsl("setProfileStyleSheet('')"));
+        });
+        commandLine()->clear();
+
+        runLua(qsl("setProfileStyleSheet([[QLineEdit { background-color: rgb(1, 2, 3); }]])"));
+        serverSaysEcho(TN_WILL);
+        QTRY_VERIFY2(passwordBox(), "WILL ECHO opened no password box");
+        QVERIFY2(passwordBox()->styleSheet().isEmpty(), "the password box set a sheet of its own over a profile sheet naming QLineEdit");
+        runLua(qsl("setProfileStyleSheet('')"));
+        QVERIFY2(!passwordBox()->styleSheet().isEmpty(), "the open password box did not take the command line's colours once the profile sheet went");
+        runLua(qsl("setProfileStyleSheet([[QLineEdit { background-color: rgb(1, 2, 3); }]])"));
+        QVERIFY2(passwordBox()->styleSheet().isEmpty(), "the open password box kept a sheet of its own over a profile sheet set after it opened");
+    }
+
+    // As when a script moves the command line, the box with it, into a user window it has styled
+    void test_aPasswordBoxMovedUnderASheetNamingLineEditsTakesIt()
+    {
+        commandLine()->clear();
+        serverSaysEcho(TN_WILL);
+        QTRY_VERIFY2(passwordBox(), "WILL ECHO opened no password box");
+        QPointer<TPasswordEntry> pBox = passwordBox();
+        QPointer<QWidget> pHomeParent = pBox->parentWidget();
+        auto* pStyledWindow = new QWidget(mpHost->mainConsoleView());
+        pStyledWindow->setStyleSheet(qsl("QLineEdit { background-color: rgb(1, 2, 3); }"));
+        const auto restore = qScopeGuard([this, pBox, pHomeParent, pStyledWindow]() {
+            if (pBox && pHomeParent) {
+                pBox->setParent(pHomeParent);
+                pBox->show();
+            }
+            delete pStyledWindow;
+            closePasswordBox();
+        });
+
+        pBox->setParent(pStyledWindow);
+        QVERIFY2(pBox->styleSheet().isEmpty(), "the password box set a sheet of its own over the sheet of the window it was moved into");
+        pBox->setParent(pHomeParent);
+        QVERIFY2(!pBox->styleSheet().isEmpty(), "the password box did not take the command line's colours back on returning to the foot");
+    }
+
+    // A script's text box takes the line's colours, and its hint is readable on them in both appearances, including
+    // after the appearance changes under a box already made
+    void test_aTextBoxsHintReads()
+    {
+        const QColor foregroundBefore = mpHost->mCommandLineFgColor;
+        const QColor backgroundBefore = mpHost->mCommandLineBgColor;
+        QStringList made;
+        const auto restore = qScopeGuard([this, &made, foregroundBefore, backgroundBefore]() {
+            for (const QString& name : made) {
+                runLua(qsl("deleteTextEdit([[%1]])").arg(name));
+            }
+            mudlet::self()->setAppearance(enums::Appearance::systemSetting);
+            applyColors(foregroundBefore, backgroundBefore);
+        });
+        const auto makeTextBox = [this, &made]() -> TTextBox* {
+            const QString name = qsl("hintProbeTextEdit%1").arg(made.size());
+            made.append(name);
+            runLua(qsl("createTextEdit([[%1]], 10, 10, 300, 80)\nsetTextEditPlaceholder([[%1]], [[type a note here]])").arg(name));
+            QTest::qWait(50ms);
+            return mpHost->mainConsoleView()->textBoxWidget(name);
+        };
+
+        mudlet::self()->setAppearance(enums::Appearance::light);
+        applyColors(Qt::darkGray, Qt::black);
+        TTextBox* pKept = makeTextBox();
+        QVERIFY(pKept);
+
+        for (const auto appearance : {enums::Appearance::light, enums::Appearance::dark}) {
+            mudlet::self()->setAppearance(appearance);
+            QTest::qWait(50ms);
+            QString failure = unreadableHint(pKept, pKept->viewport(), Qt::black, pKept->viewport()->width());
+            QVERIFY2(failure.isEmpty(), qPrintable(qsl("a box made before the change, %1 appearance: %2").arg(appearanceName(appearance), failure)));
+
+            for (const auto& [foreground, background] : hintPairs()) {
+                applyColors(foreground, background);
+                TTextBox* pBox = makeTextBox();
+                QVERIFY(pBox);
+                failure = unreadableHint(pBox, pBox->viewport(), background, pBox->viewport()->width());
+                QVERIFY2(failure.isEmpty(), qPrintable(qsl("%1 appearance: %2").arg(appearanceName(appearance), failure)));
+            }
+        }
     }
 
     void test_aliasTintFollowsNewColors()

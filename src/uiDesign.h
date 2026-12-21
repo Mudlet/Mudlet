@@ -114,7 +114,8 @@ ThemeTokens themeTokens();
 // with, read off a fresh one, since a stylesheet freezes the palette of the widget it is set on
 ThemeTokens themeTokens(const QPalette& themePalette);
 
-// The deepest accent wash anything is drawn on: accentText is walked to read on it, so it holds on every lighter one.
+// The deepest accent wash anything is drawn on: accentText is walked to read on it over every surface, and on the
+// soft wash over the field, which a pale accent can leave the darker of the two.
 // A pressed primary button lays the hover wash over it and inks itself with primaryPressedInk()
 inline constexpr qreal scmAccentWashStrength = 0.24;
 
@@ -340,8 +341,11 @@ void keepClickFocusOffControls(QWidget* pRoot);
 
 // The platform reads WA_TranslucentBackground only when it first creates a popup's surface, so call this before a
 // combo box or menu is first shown, including ones built later. Only where menuStyleSheet() reaches: a menu with
-// nothing painting its surface turns see-through all over.
+// nothing painting its surface turns see-through all over. It also keeps a combo box's popup margins in step with the
+// focus frame, so a short list is not cut off at its last row.
 void letPopupsTakeTheFieldsCorner(QWidget* pRoot);
+// False on X11 with no compositing manager running, where a translucent window's see-through pixels are drawn black
+bool seeThroughWindowsShow();
 
 inline constexpr int scmInputContentHeight = 22;
 // A colour well beside a form's controls shows a value rather than taking one in, so it is smaller than a field
@@ -407,6 +411,9 @@ inline constexpr qreal scmDisabledBarMinimumRatio = 2.0;
 
 // fallback when the lightness walk runs out before minimumRatio
 QColor readableOn(const QColor& background, const QColor& wanted, const QColor& fallback, const qreal minimumRatio);
+// For a field in a profile's input colours, set after its Base and Text: Qt leaves a placeholder at the application's, or
+// the text at half its alpha, which is unreadable on the dim pairs a profile can pick, the default grey on black among them
+void setReadablePlaceholder(QPalette& palette);
 
 // QLayout::setAlignment() does not look in child layouts, and cards nest controls in them
 bool alignInLayoutTree(QLayout* pLayout, const QWidget* pWidget, const Qt::Alignment alignment);

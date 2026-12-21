@@ -38,6 +38,7 @@
 #if defined(Q_OS_LINUX) && !defined(INCLUDE_UPDATER)
 #include "ReplacedBinaryWatcher.h"
 #endif
+#include "SecureStringUtils.h"
 #include "TBuffer.h"
 #include "TCommandLine.h"
 #include "TConsole.h"
@@ -7372,7 +7373,7 @@ void mudlet::handleTelnetUri(const QString& uri)
 }
 
 // A game's link to a telnet:// or telnets:// address always asks first, as a saved profile for it logs in with its
-// saved details. telnets:// uses TLS until the profile closes or a script dials elsewhere, and never changes a saved
+// saved details. telnets:// uses TLS until the profile closes or dials elsewhere, and never changes a saved
 // profile's own setting.
 void mudlet::connectFromGameLink(const QString& uri)
 {
@@ -7932,7 +7933,7 @@ void mudlet::slot_showTabContextMenu(const QPoint& position)
         QAction* detachTabAction = new QAction(tr("Detach Tab \"%1\"").arg(addonLabel(profileName)), &contextMenu);
         detachTabAction->setIcon(QIcon(":/icons/window-new.png"));
         connect(detachTabAction, &QAction::triggered, this, [this, tabIndex]() {
-            detachTab(tabIndex, QPoint()); // Position doesn't matter for manual detach
+            detachTab(tabIndex, std::nullopt);
         });
 
         contextMenu.addAction(detachTabAction);
@@ -8492,6 +8493,11 @@ Host* mudlet::loadProfile(const QString& profile_name, const bool playOnline, co
     Host* pHost = mHostManager.getHost(profile_name);
     if (pHost) {
         if (playOnline) {
+            // Session-only TLS belongs to the game a link or a secure port offer last dialled, which may not be the saved one
+            const auto dialled = pHost->mTelnet.getConnectionInfo();
+            if (std::get<0>(dialled).compare(pHost->getUrl(), Qt::CaseInsensitive) != 0 || std::get<1>(dialled) != pHost->getPort()) {
+                pHost->mUseTlsThisSession = false;
+            }
             pHost->mTelnet.connectIt(pHost->getUrl(), pHost->getPort());
             updateDetachedWindowToolbars();
             updateMainWindowTabIndicators();
@@ -8636,95 +8642,112 @@ bool mudlet::migratePasswordsToProfileStorage()
     MudletApp::setStorePasswordsSecurely(false);
     mPasswordsNotMigratedToProfiles.clear();
 
-    const QStringList profiles = QDir(MudletApp::getMudletPath(enums::profilesPath)).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
-
-    for (const auto& profile : profiles) {
-        // Try to retrieve password from CredentialManager
-        CredentialManager::ReadOutcome outcome = CredentialManager::ReadOutcome::NothingStored;
-        QString password = CredentialManager::retrieveCredential(profile, "character", &outcome);
-
-        if (password.isEmpty() && outcome == CredentialManager::ReadOutcome::Unreadable) {
-            qWarning().nospace().noquote() << "mudlet::migratePasswordsToProfileStorage() WARNING - could not read the saved password for profile \"" << profile
-                                           << "\", so it stays in secure storage.";
-            mPasswordsNotMigratedToProfiles.append(profile);
-        } else if (!password.isEmpty()) {
-            // Only remove from secure storage once it is saved here, and only if this version is >= 4.20.0
-            // This prevents breaking compatibility with older Mudlet versions
-            if (!MudletApp::writeProfileData(profile, qsl("password"), password).first) {
-                qWarning().nospace().noquote() << "mudlet::migratePasswordsToProfileStorage() WARNING - could not migrate the password for profile \"" << profile
-                                               << "\", so it stays in secure storage.";
-                mPasswordsNotMigratedToProfiles.append(profile);
-            } else if (isVersionAtLeast(qsl("4.20.0"))) {
-                CredentialManager::removeCredential(profile, "character");
-                qDebug().nospace().noquote() << "mudlet::migratePasswordsToProfileStorage() INFO - migrated password for profile \"" << profile
-                                             << "\" to profile storage and cleaned up secure storage.";
-            } else {
-                qDebug().nospace().noquote() << "mudlet::migratePasswordsToProfileStorage() INFO - migrated password for profile \"" << profile
-                                             << "\" to profile storage (secure storage preserved for compatibility).";
-            }
-        }
-
-        // Also check for old-format keychain entries (service: "Mudlet profile", key: profile name)
-        // and migrate them to profile storage
-        auto* job = new QKeychain::ReadPasswordJob(qsl("Mudlet profile"));
-        job->setAutoDelete(false);
-        job->setInsecureFallback(false);
-        job->setKey(profile);
-        job->setProperty("profile", profile);
-        mProfilePasswordsToMigrate.append(profile);
-
-        connect(job, &QKeychain::ReadPasswordJob::finished, this, &mudlet::slot_passwordMigratedToPortableStorage);
-        job->start();
-    }
-
-    // If no old-format entries need to be checked, emit signal immediately
-    if (mProfilePasswordsToMigrate.isEmpty()) {
-        QTimer::singleShot(0ms, this, [this]() {
-            emit signal_passwordsMigratedToProfiles();
-        });
-    }
+    mProfilePasswordsToMigrate = QDir(MudletApp::getMudletPath(enums::profilesPath)).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    migrateNextPasswordToProfile();
 
     return true;
 }
 
-void mudlet::slot_passwordMigratedToPortableStorage(QKeychain::Job* job)
+// One profile at a time: QtKeychain runs one job at a time for the whole process, so lookups started together
+// would each spend their deadline waiting on the reads of the profiles ahead of them
+void mudlet::migrateNextPasswordToProfile()
 {
-    const auto profileName = job->property("profile").toString();
-
-    if (job->error()) {
-        const auto error = job->errorString();
-        if (error != qsl("Entry not found") && error != qsl("No match")) {
-            qWarning().nospace().noquote() << "mudlet::slot_passwordMigratedToPortableStorage(...) ERROR - could not migrate for \"" << profileName << "\"; error was: " << error << ".";
-        }
-
-    } else {
-        auto readJob = static_cast<QKeychain::ReadPasswordJob*>(job);
-        // Only delete from secure storage once it is saved here, and only if this version is >= 4.20.0
-        // This prevents breaking compatibility with older Mudlet versions
-        if (!MudletApp::writeProfileData(profileName, qsl("password"), readJob->textData()).first) {
-            qWarning().nospace().noquote() << "mudlet::slot_passwordMigratedToPortableStorage(...) WARNING - could not migrate the password for profile \"" << profileName
-                                           << "\", so it stays in the legacy keychain storage.";
-            if (!mPasswordsNotMigratedToProfiles.contains(profileName)) {
-                mPasswordsNotMigratedToProfiles.append(profileName);
-            }
-        } else if (isVersionAtLeast(qsl("4.20.0"))) {
-            auto* deleteJob = new QKeychain::DeletePasswordJob(qsl("Mudlet profile"));
-            deleteJob->setAutoDelete(true);
-            deleteJob->setKey(profileName);
-            deleteJob->setProperty("profile", profileName);
-            deleteJob->start();
-            qDebug().nospace().noquote() << "mudlet::slot_passwordMigratedToPortableStorage() INFO - migrated password for profile \"" << profileName << "\" and cleaned up legacy keychain storage.";
-        } else {
-            qDebug().nospace().noquote() << "mudlet::slot_passwordMigratedToPortableStorage() INFO - migrated password for profile \"" << profileName
-                                         << "\" (legacy keychain storage preserved for compatibility).";
+    while (!mProfilePasswordsToMigrate.isEmpty()) {
+        const QString profile = mProfilePasswordsToMigrate.constFirst();
+        // Without a keychain to wait on a profile is done before this returns, and the loop starts the next
+        // rather than every profile's finish nesting inside the one before
+        mMigratingPasswordToProfile = true;
+        migratePasswordToProfile(profile);
+        mMigratingPasswordToProfile = false;
+        if (mProfilePasswordsToMigrate.contains(profile)) {
+            return;
         }
     }
-    mProfilePasswordsToMigrate.removeAll(profileName);
-    job->deleteLater();
-
-    if (mProfilePasswordsToMigrate.isEmpty()) {
+    // Queued: with test or portable storage every lookup answers before the preferences have said one started
+    QTimer::singleShot(0ms, this, [this]() {
         emit signal_passwordsMigratedToProfiles();
-        emit signal_passwordsMigratedToSecure(); // Also emit this for the connection profiles dialog
+    });
+}
+
+void mudlet::migratePasswordToProfile(const QString& profile)
+{
+    auto* credManager = new CredentialManager(this);
+    // The password is removed from every store once it is saved, the keychain entry it could not read included
+    credManager->setStopAtUnreadableKeychainEntries(true);
+    // EveryStore: the preference now names the profile, but the password is still wherever secure storage
+    // put it, the keychain included, and this is the lookup that reads it there in the order secure storage does
+    credManager->retrievePassword(
+            profile,
+            qsl("character"),
+            [this, credManager, profile](bool success, QString password, const QString& errorMessage, CredentialManager::ReadOutcome outcome) {
+                if (!success) {
+                    // A missing keychain service is NothingStored here, so any other failure may leave a password behind
+                    if (outcome != CredentialManager::ReadOutcome::NothingStored) {
+                        qWarning().nospace().noquote() << "mudlet::migratePasswordsToProfileStorage() WARNING - could not read the saved password for profile \"" << profile
+                                                       << "\", so it stays in secure storage: " << errorMessage;
+                        mPasswordsNotMigratedToProfiles.append(profile);
+                    }
+                    // The stalled read stays first in QtKeychain's queue, so every later profile would wait out a deadline behind it
+                    if (outcome == CredentialManager::ReadOutcome::TimedOut) {
+                        for (const QString& waiting : std::as_const(mProfilePasswordsToMigrate)) {
+                            if (waiting != profile) {
+                                qWarning().nospace().noquote() << "mudlet::migratePasswordsToProfileStorage() WARNING - the keychain stopped answering, so the password for profile \"" << waiting
+                                                               << "\" stays in secure storage.";
+                                mPasswordsNotMigratedToProfiles.append(waiting);
+                            }
+                        }
+                        mProfilePasswordsToMigrate = {profile};
+                    }
+                    credManager->deleteLater();
+                    finishProfilePasswordMigration(profile);
+                    return;
+                }
+
+                const bool saved = MudletApp::writeProfileData(profile, qsl("password"), password).first;
+                SecureStringUtils::secureStringClear(password);
+                // Only remove from secure storage once it is saved here, and only if this version is >= 4.20.0
+                // This prevents breaking compatibility with older Mudlet versions
+                if (!saved) {
+                    qWarning().nospace().noquote() << "mudlet::migratePasswordsToProfileStorage() WARNING - could not migrate the password for profile \"" << profile
+                                                   << "\", so it stays in secure storage.";
+                    mPasswordsNotMigratedToProfiles.append(profile);
+                } else if (!isVersionAtLeast(qsl("4.20.0"))) {
+                    qDebug().nospace().noquote() << "mudlet::migratePasswordsToProfileStorage() INFO - migrated password for profile \"" << profile
+                                                 << "\" to profile storage (secure storage preserved for compatibility).";
+                } else {
+                    credManager->removePassword(
+                            profile,
+                            qsl("character"),
+                            [this, credManager, profile](bool removed, const QString& removalError) {
+                                if (removed) {
+                                    qDebug().nospace().noquote() << "mudlet::migratePasswordsToProfileStorage() INFO - migrated password for profile \"" << profile
+                                                                 << "\" to profile storage and cleaned up secure storage.";
+                                } else {
+                                    qWarning().nospace().noquote() << "mudlet::migratePasswordsToProfileStorage() WARNING - migrated password for profile \"" << profile
+                                                                   << "\" to profile storage, but could not remove it from secure storage: " << removalError;
+                                    mPasswordsNotMigratedToProfiles.append(profile);
+                                }
+                                credManager->deleteLater();
+                                finishProfilePasswordMigration(profile);
+                            },
+                            CredentialManager::StoreScope::EveryStore);
+                    return;
+                }
+                credManager->deleteLater();
+                finishProfilePasswordMigration(profile);
+            },
+            nullptr,
+            nullptr,
+            CredentialManager::StoreScope::EveryStore);
+}
+
+// Done with a profile only once its secure copy is gone too: a switch back meanwhile saves the password into the
+// encrypted file, which that removal would then take with it
+void mudlet::finishProfilePasswordMigration(const QString& profile)
+{
+    mProfilePasswordsToMigrate.removeAll(profile);
+    if (!mMigratingPasswordToProfile) {
+        migrateNextPasswordToProfile();
     }
 }
 
@@ -9353,16 +9376,22 @@ void mudlet::armForceClose()
             return;
         }
         for (auto pHost : mHostManager) {
+            // Once a wait, as a script's file dialog can stay open for a long time
             if (pHost->getLuaInterpreter()->pumpingEvents()) {
-                qWarning() << "mudlet::armForceClose() - a nested event loop is running, waiting for it to finish";
+                if (!std::exchange(mForceCloseWaitReported, true)) {
+                    qWarning() << "mudlet::armForceClose() - a nested event loop is running, waiting for it to finish";
+                }
             } else if (pHost->waitingForProfileSave()) {
-                qWarning() << "mudlet::armForceClose() - profile" << pHost->getName() << "is waiting for its save to finish, waiting for it";
+                if (!std::exchange(mForceCloseWaitReported, true)) {
+                    qWarning() << "mudlet::armForceClose() - profile" << pHost->getName() << "is waiting for its save to finish, waiting for it";
+                }
             } else {
                 continue;
             }
             retryLater();
             return;
         }
+        mForceCloseWaitReported = false;
         forceClose();
         // Not left set: closeEvent() can still refuse the close, and a later
         // closeMudlet() must then be able to ask again
@@ -9609,7 +9638,7 @@ void mudlet::closeHostOfClosedDetachedWindow(const QString& profileName)
     }
 }
 
-void mudlet::detachTab(int tabIndex, const QPoint& position)
+void mudlet::detachTab(int tabIndex, std::optional<QPoint> position)
 {
     // The main window keeps at least one tab. Every detach route comes through here, so this is the one
     // place the rule has to hold
@@ -9692,9 +9721,26 @@ void mudlet::detachTab(int tabIndex, const QPoint& position)
         detachedWindow->updateToolbarForProfile(pHost);
     }
 
-    // Position and show the window
-    detachedWindow->move(position - QPoint(50, 25)); // Offset from cursor
     detachedWindow->show();
+    // No position, as from the tab's context menu, keeps the geometry TDetachedWindow restored or centred.
+    // A drop is kept on its screen, so one near an edge cannot put the window or its title bar off it. After show(),
+    // where most platforms know the frame's decorations; X11 may not have them yet, which can only leave a window a
+    // title bar's height too low.
+    if (position) {
+        QPoint topLeft = *position - QPoint(50, 25);
+        // A point between screens of different scales can be on none of them
+        const QScreen* pScreen = QGuiApplication::screenAt(*position);
+        if (!pScreen) {
+            pScreen = screen();
+        }
+        if (pScreen) {
+            const QRect available = pScreen->availableGeometry();
+            const QSize frame = detachedWindow->frameGeometry().size();
+            topLeft.setX(std::max(available.left(), std::min(topLeft.x(), available.x() + available.width() - frame.width())));
+            topLeft.setY(std::max(available.top(), std::min(topLeft.y(), available.y() + available.height() - frame.height())));
+        }
+        detachedWindow->move(topLeft);
+    }
     detachedWindow->raise();
     detachedWindow->activateWindow();
 
@@ -10732,8 +10778,11 @@ QSize mudlet::profileContainerSizeFor(const QString& profileName, const QSize co
     }
     // A window too narrow for its docks squeezes them, never the profile below the least room it needs
     const QSize overhead = centralWidget()->size() - containerSize;
-    // The central widget's hint holds the least room of the profile in front, and the foot's follows each profile's own font
-    const QSize least = centralWidget()->minimumSizeHint() - mpSplitter_profileContainer->minimumSizeHint() + consoleLeastSize;
+    // The central widget's hint holds the least room of the profile in front, and the foot's follows each profile's own font.
+    // Take that share from the layout's record, not the splitter's hint: the splitter drops a console the moment it is hidden.
+    QLayout* const centralLayout = centralWidget()->layout();
+    const QSize frontLeast = centralLayout->itemAt(centralLayout->indexOf(mpWidget_profileContainer))->minimumSize();
+    const QSize least = centralWidget()->minimumSizeHint() - frontLeast + consoleLeastSize;
     return comingBackTo.expandedTo(least - overhead);
 }
 

@@ -275,6 +275,9 @@ surface, a 1px border, `scmRadiusInput`, the focus frame (below) on focus. Frami
 `QComboBox` or a `QAbstractSpinBox` from a stylesheet removes the arrows the
 platform draws inside it, so the sheet claims those two only once it has tinted
 arrow PNGs cached to point at, and otherwise leaves them the platform's frame.
+Selected text in a field is `accentText` on `accentSoft`, as a chosen table row
+is: `accentText` is walked to read on an accent wash, and on the solid accent
+it reads at under 2:1.
 
 Every single-line control the sheet draws - a line edit, a combo box, a spin
 box, a colour row and its opacity box - is one height, `scmInputHeight` (28px:
@@ -310,9 +313,13 @@ window builds a spin box after that pass.
 
 The list a combo box drops down is the field opened up: the same surface, the
 same hairline and the same `scmRadiusInput` corner as the box it came out of,
-with the accent under the chosen row. It was the card once, and on a card -
-which is where every settings combo box sits - that opened a list in the card's
-own grey, lifted off nothing. The frame the platform draws round that list is a
+with `accentSoft` behind `accentText` on the highlighted row. Where the style
+drops a box that cannot be typed into as a list of menu items, Qt paints those
+rows from the box's own `::item` rule rather than the list's, so that rule
+carries the same selection colours - a rule on the box itself would reach the
+text selection of an editable box's own field. It is the field's surface rather
+than the card's, since every settings combo box sits on a card and a list in the
+card's own grey would read as lifted off nothing. The frame the platform draws round that list is a
 `QFrame` of its own, named away by the same rule, since its bevel is the one
 part of a field nothing else reaches. On macOS the light appearance drops a
 menu-style list instead, which the platform draws; the rule is there for the
@@ -330,6 +337,16 @@ the window's surface then and never again - so it runs from the shell's style
 pass and again wherever a window builds a combo box after that pass, the way
 `keepClickFocusOffControls()` does. The list's own 2px padding is what keeps its
 square viewport inside the arc, so nothing else needs clipping.
+
+The same call keeps the room above and below a list dropped as menu items in
+step with the focus frame. Qt sizes that popup with the box's top padding as
+its margin, and the focus frame takes its extra width out of that padding - but
+Qt sets the room above and below the list from it only when the popup is built
+or restyled, never when the focus moves. A box opened while it holds the focus, which a click or
+Tab leaves it holding, would come up short by twice that width, enough for a
+scroller to take a row's room. So the popup is sent a StyleChange when the call is made, as it
+closes - Qt hands the box its focus back while the popup still counts as open -
+and whenever the box takes or loses the focus while its popup is closed.
 
 A menu is a popup too, and takes the same corner from the same call - said on
 the menu itself, which *is* its own window rather than a list living inside
@@ -1157,8 +1174,8 @@ rather than of either - either would clip the half of it that overlaps the
 other. It is where Finder and VS Code put the same control; a toolbar is no
 place for it, since the user can drag one to another edge of the window. What it
 is called is what will become of the *names*, never of the sidebar, which stays:
-"Minimise the sidebar to icons" and "Show the sidebar's labels", and on a window
-too narrow to draw the names it is disabled and says so.
+"Minimise the sidebar to icons" and "Show the sidebar's labels". On a window
+too narrow to draw the names it is hidden.
 
 Its choice is kept per window: `editorSidebarLabelsShown` and
 `settingsSidebarLabelsShown`, both defaulting to true, so either window opens
@@ -1606,7 +1623,13 @@ the splitter handle's grip.
   the fit hides the button too where its action is hidden.
 - The placeholder is written with `placeholder-text-color`: `blend()` halfway from
   the field to the text, walked to `scmQuietMinimumRatio`. Qt's own placeholder,
-  the text at half its alpha, measured 1.9:1 on the default pair.
+  the text at half its alpha, measured 1.9:1 on the default pair. The command
+  line and a script's text boxes (`createTextEdit()`) take the same colour into
+  their palettes from `uiDesign::setReadablePlaceholder()`. The password box over
+  the command line takes the command line's palette and writes its background,
+  text and hint into a sheet of its own as well, since under this sheet Qt paints
+  a line edit's panel in the application's Base whatever its palette says
+  (`CommandLineColorTest`).
 - The four switches are flat at rest, `hoverSoft` under the pointer, and
   `accentSoft` behind an `accentText` glyph while on, from the `:checked` rule
   `iconButtonStyleSheet()` writes after `:hover`. The emergency stop is grey at

@@ -665,8 +665,7 @@ private slots:
 
         mpHost = TestProfile::create(mProfileName, mLocalhost, QString::number(mpTelnetServer->serverPort()));
         QVERIFY2(mpHost, "the test profile could not be created");
-        QSignalSpy connectionSpy(&(mpHost->mTelnet), &cTelnet::signal_connected);
-        QVERIFY2(connectionSpy.count() == 1 || connectionSpy.wait(5s), "the test profile never connected to the stub game");
+        QVERIFY2(TestProfile::waitForConnection(mpHost), "the test profile never connected to the stub game");
         QVERIFY(mpHost->mainConsoleView());
         // No mapper widget yet, so every download below takes the standalone
         // progress path the signals under test belong to, until the tests at the

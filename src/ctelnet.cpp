@@ -328,6 +328,10 @@ void cTelnet::reset()
     command = "";
     mMudData = "";
     mMxpDetectionTail.clear();
+    if (auto* pModel = mpHost ? mpHost->mainConsoleModelOrNull() : nullptr) {
+        pModel->buffer.resetCustomEscapeState();
+    }
+
     mDeferredInput.clear();
 
     mServerRequestedSGA = false;
@@ -870,6 +874,7 @@ void cTelnet::connectIt(const QString& address, int port)
         // Held so the profile outlives this: each abort reports the connection it ends, and a handler of that
         // may close the profile
         ++mReconnectsOnStack;
+        mAbortedAttempt = mConnectAttempts;
         if (mSocket_ipV4.state() != QAbstractSocket::UnconnectedState) {
 #if defined(DEBUG_TELNET) && (DEBUG_TELNET & 4)
             qDebug().noquote().nospace() << "cTelnet::cTelnet::connectIt(" << address << ", " << port << ") INFO - IPv4 socket not disconnected, aborting exisiting connection.";
@@ -1007,6 +1012,21 @@ void cTelnet::abortConnection()
     closeTransport();
 }
 
+// The OS socket carrying the connection, or null. Through a proxy that is Qt's inner socket to the proxy, as the outer
+// socket's descriptor is then none of ours: for SOCKS5 a counter naming whatever file this process has open under it.
+static const QAbstractSocket* transportSocket(const QAbstractSocket& socket, const bool viaProxy)
+{
+    if (!viaProxy && tcpSocketConnectedTo(socket.socketDescriptor(), socket.peerAddress(), socket.peerPort())) {
+        return &socket;
+    }
+    for (const auto* pInner : socket.findChildren<QTcpSocket*>()) {
+        if (pInner->proxy().type() == QNetworkProxy::NoProxy && tcpSocketConnectedTo(pInner->socketDescriptor(), pInner->peerAddress(), pInner->peerPort())) {
+            return pInner;
+        }
+    }
+    return nullptr;
+}
+
 // Natively, as Qt cannot half-close a socket
 static void stopSending(const qintptr socketDescriptor)
 {
@@ -1046,9 +1066,14 @@ void cTelnet::terminateConnection(std::function<void()> ended)
         // Unread incoming data makes our close a reset, as does data the game sends after it, and a Windows
         // peer then discards what it has received but not read, the line just sent included
         if (ended && mpSocket->bytesToWrite() == 0) {
-            stopSending(mpSocket->socketDescriptor());
-            readUntilTheGameCloses(std::move(ended));
-            return;
+            if (const auto* pTransport = transportSocket(*mpSocket, mConnectViaProxy)) {
+                // Qt's socket to a proxy may still hold what was sent, which a half-close would throw away
+                if (pTransport->bytesToWrite() == 0) {
+                    stopSending(pTransport->socketDescriptor());
+                }
+                readUntilTheGameCloses(std::move(ended));
+                return;
+            }
         }
         readWhatIsLeft();
     }
@@ -1378,6 +1403,11 @@ void cTelnet::slot_send_login()
 
 void cTelnet::slot_send_pass()
 {
+    // A masked prompt can still be given the keychain's own answer (see sendOutstandingAutoLoginPassword()),
+    // and the file's copy may be older than that
+    if (!mpHost->isRemoteEchoingActive() || mCharacterModeDetected) {
+        mpHost->useEncryptedFilePasswordWhileKeychainIsSilent();
+    }
     if (!mpHost->getPass().isEmpty()) {
         qDebug() << "Auto-login: Sending password (timer-based, independent of ECHO mode)";
         // Not a game command, so sendData() does not arm the timeout for this
@@ -1520,7 +1550,12 @@ void cTelnet::slot_socketConnected()
     // Leaves what the queued reads have not caught up with in the socket rather than in memory
     mpSocket->setReadBufferSize(1024 * 1024);
     reset();
-    setKeepAlive(mpSocket->socketDescriptor());
+    if (const auto* pTransport = transportSocket(*mpSocket, mConnectViaProxy)) {
+        setKeepAlive(pTransport->socketDescriptor());
+    } else {
+        // Qt hands this on to its own connection to a proxy, but with the system's timings
+        mpSocket->setSocketOption(QAbstractSocket::KeepAliveOption, 1);
+    }
     // A proxied connection's descriptor is not the game's, whether the proxy is the profile's or one set in the
     // system's settings
     mNetworkLatencyFromKernel =
@@ -1691,9 +1726,13 @@ void cTelnet::finishDisconnection()
     bool sslerr = false;
 #endif
     // Taken before any trigger or handler below runs: one that reconnects starts a dial, which the transport's state
-    // then shows instead of the connection that ended
+    // then shows instead of the connection that ended, and which invalidates the connection timer
     const bool adopted = connectionAdopted();
     const QString transportCloseReason = mTransportCloseReason;
+    const auto timeOffset = mConnectionTimer.isValid() ? mConnectionTimer.elapsed() : 0;
+    const quint64 attemptsBefore = mConnectAttempts;
+    // The connection a reconnect is aborting, not one a handler dialled since
+    const bool abortedByReconnect = reconnectOnStack() && mConnectAttempts == mAbortedAttempt;
 
     // A drain's deferred input was read before the connection closed, and no
     // later read will come to take it in
@@ -1726,7 +1765,6 @@ void cTelnet::finishDisconnection()
     }
     emit signal_disconnected(mpHost);
 
-    const quint64 attemptsBeforeEvent = mConnectAttempts;
     // Double-check Host is still valid before raising event
     if (mpHost && !mpHost->isClosingDown()) {
         // A handler that reconnects clears this for its own attempt, but the end being reported was still the user's
@@ -1739,15 +1777,14 @@ void cTelnet::finishDisconnection()
         }
     }
 
-    // If mConnectionTimer has never been started then its ::elapsed() is NOT usable:
-    const auto timeOffset = mConnectionTimer.isValid() ? mConnectionTimer.elapsed() : 0;
     const QString msg = tr("[ INFO ]  - Connection time: %1.").arg(connectionTimeText(timeOffset));
     inflateEnd(&mZstream);
     mNeedDecompression = false;
     reset();
 
-    // Taken before a refused certificate sets it as well
-    const bool requested = mDontReconnect;
+    // Taken before a refused certificate sets it as well. A reconnect ending a connection was asked for too, and the
+    // socket's error is still the one an earlier connection ended with
+    const bool requested = mDontReconnect || abortedByReconnect;
     bool announced = false;
     if (!mpHost->isClosingDown()) {
 #if !defined(QT_NO_SSL)
@@ -1772,7 +1809,7 @@ void cTelnet::finishDisconnection()
 
             sslerr = !sslErrors.isEmpty() && !mpHost->mSslIgnoreAll;
             QStringList reasons;
-            if (mDontReconnect) {
+            if (requested) {
                 //: A reason why a secure connection to a game server ended, listed with the certificate errors that also ended it
                 reasons.append(tr("User Disconnected"));
             } else if (handshakeFailedBeforeCertificate) {
@@ -1868,7 +1905,8 @@ void cTelnet::finishDisconnection()
     // Always display the connection time:
     postMessage(msg);
 
-    const bool reconnecting = mRedialFollows || reconnectOnStack() || mConnectAttempts != attemptsBeforeEvent || (mAutoReconnect && !mDontReconnect && timeOffset >= 5000);
+    const bool redialled = mConnectAttempts != attemptsBefore;
+    const bool reconnecting = mRedialFollows || reconnectOnStack() || redialled || (mAutoReconnect && !mDontReconnect && timeOffset >= 5000);
     if (announced && !reconnecting && !mpHost->isClosingDown()) {
         if (const QString hint = TAppFrontend::instance()->reconnectHint(); !hint.isEmpty()) {
             //: Shown after the connection to the game has ended; %1 is a sentence saying how to connect again, e.g. "Use Games ▸ Reconnect (Alt+R) to connect."
@@ -1895,8 +1933,8 @@ void cTelnet::finishDisconnection()
     }
 
     // And if the conditions are right start the reconnection attempt straight
-    // away:
-    if (mAutoReconnect && !mDontReconnect && timeOffset >= 5000) {
+    // away, unless a trigger or handler already has - dialling again would abandon its attempt:
+    if (mAutoReconnect && !mDontReconnect && !redialled && timeOffset >= 5000) {
         if (mHostAddressChanged && mpHost) {
             connectIt(mpHost->getUrl(), mpHost->getPort());
         } else {
@@ -5821,13 +5859,19 @@ void cTelnet::slot_tlsUpgradeResponse(const bool accepted)
             qWarning() << "cTelnet::slot_tlsUpgradeResponse() WARNING - the connection that advertised a secure port has been replaced, so there is no port to move to; discarding the user's answer.";
             return;
         }
+        // connectToServer() or a game's link can have dialled another game than the profile's, even one on the same host
+        const bool profilesOwnGame = mHostUrl.compare(mpHost->getUrl(), Qt::CaseInsensitive) == 0 && mHostPort == mpHost->getPort();
         disconnectIt();
         mHostPort = securePort;
-        mpHost->setPort(mHostPort);
-        mpHost->mSslTsl = true;
-        mpHost->writeProfileData(QLatin1String("port"), QString::number(mHostPort));
-        mpHost->writeProfileData(QLatin1String("ssl_tsl"), QString::number(Qt::Checked));
-        connectIt(mpHost->getUrl(), mHostPort);
+        if (profilesOwnGame) {
+            mpHost->setPort(mHostPort);
+            mpHost->mSslTsl = true;
+            mpHost->writeProfileData(QLatin1String("port"), QString::number(mHostPort));
+            mpHost->writeProfileData(QLatin1String("ssl_tsl"), QString::number(Qt::Checked));
+        } else {
+            mpHost->mUseTlsThisSession = true;
+        }
+        connectIt(mHostUrl, mHostPort);
     } else {
         disconnectIt();
         mpHost->mAskTlsAvailable = false; // Don't ask next time
@@ -6266,6 +6310,9 @@ void cTelnet::postData(const bool endsWithPromptMarker)
     // What a trigger feedTelnet()s from in here is not this stream's text, so it must not part this
     // stream's EOR from the GA that follows it
     const char promptEndedBy = std::exchange(mPromptEndedBy, 0);
+    if (auto* pModel = mpHost->mainConsoleModelOrNull()) {
+        pModel->buffer.setNextChunkEndsWithPromptMarker(endsWithPromptMarker);
+    }
     mpHost->printOnDisplay(data, true);
     mPromptEndedBy = promptEndedBy;
     if (mpHost->mMMCPServer && !mpHost->mIsRemoteEchoingActive) {

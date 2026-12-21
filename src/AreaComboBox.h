@@ -93,6 +93,10 @@ private:
 
     bool mNested = false;
     QAbstractItemDelegate* mpTreeDelegate = nullptr;
+    // Only compared, and as QObject: the filter also sees their events while they are destroyed, when a member
+    // call or a downcast to the view's own type is undefined
+    QPointer<QObject> mpFilteredView;
+    QPointer<QObject> mpFilteredViewport;
     // The one QComboBox chose for the style, put back when the map no longer nests anything
     QPointer<QAbstractItemDelegate> mpStyleDelegate;
     // Only while the list is open: opening it starts again from the area on show

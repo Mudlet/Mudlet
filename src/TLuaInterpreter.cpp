@@ -1073,8 +1073,8 @@ void TLuaInterpreter::slot_httpRequestFinished(QNetworkReply* reply)
             event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
             break;
 
+        // customHTTP() is the only way a script sends HEAD, and Qt reports that verb as its own operation
         case QNetworkAccessManager::HeadOperation:
-            break;
         case QNetworkAccessManager::CustomOperation:
             event.mArgumentList << qsl("sysCustomHttpError");
             event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
@@ -1134,8 +1134,6 @@ void TLuaInterpreter::handleHttpOK(QNetworkReply* reply)
     }
 
     switch (reply->operation()) {
-    case QNetworkAccessManager::HeadOperation:
-        break;
     case QNetworkAccessManager::DeleteOperation:
         event.mArgumentList << qsl("sysDeleteHttpDone");
         event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
@@ -1145,6 +1143,8 @@ void TLuaInterpreter::handleHttpOK(QNetworkReply* reply)
         event.mArgumentTypeList << ARGUMENT_TYPE_BYTES;
         break;
 
+    // customHTTP() is the only way a script sends HEAD, and Qt reports that verb as its own operation
+    case QNetworkAccessManager::HeadOperation:
     case QNetworkAccessManager::CustomOperation:
         event.mArgumentList << QString("sysCustomHttpDone");
         event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
@@ -8129,6 +8129,11 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "getDoors", TLuaInterpreter::getDoors);
     lua_register(pGlobalLua, "getExitWeights", TLuaInterpreter::getExitWeights);
     lua_register(pGlobalLua, "addSupportedTelnetOption", TLuaInterpreter::addSupportedTelnetOption);
+    //*****ai snippet
+    lua_register(pGlobalLua, "setCustomEscapeDelimiters", TLuaInterpreter::setCustomEscapeDelimiters);
+    lua_register(pGlobalLua, "clearCustomEscapeDelimiters", TLuaInterpreter::clearCustomEscapeDelimiters);
+
+    //*****end of ai snippet
     lua_register(pGlobalLua, "setMergeTables", TLuaInterpreter::setMergeTables);
     lua_register(pGlobalLua, "getModulePath", TLuaInterpreter::getModulePath);
     lua_register(pGlobalLua, "getAreaExits", TLuaInterpreter::getAreaExits);
@@ -10285,7 +10290,7 @@ int TLuaInterpreter::removeFileWatch(lua_State* L)
 }
 
 // The profile's console colours, the sixteen by the names color_table gives them
-static QColor Host::*consoleColorMember(QStringView key)
+static QColor Host::* consoleColorMember(QStringView key)
 {
     static const std::array<std::pair<QStringView, QColor Host::*>, 20> members{{
             {u"ansiBlack", &Host::mBlack},
@@ -10318,7 +10323,7 @@ static QColor Host::*consoleColorMember(QStringView key)
 }
 
 // The 2D map's colours, as the preferences' Mapper colors tab keeps them; the sixteen colour the default environments
-static QColor Host::*mapColorMember(QStringView key)
+static QColor Host::* mapColorMember(QStringView key)
 {
     static const std::array<std::pair<QStringView, QColor Host::*>, 23> members{{
             {u"mapBackgroundColor", &Host::mBgColor_2},
@@ -10539,7 +10544,7 @@ int TLuaInterpreter::setConfig(lua_State* L)
             host.mpMap->requestMapRepaint();
             return success();
         }
-        if (QColor Host::*member = mapColorMember(QString::fromUtf8(lua_tostring(L, 1)))) {
+        if (QColor Host::* member = mapColorMember(QString::fromUtf8(lua_tostring(L, 1)))) {
             const QString name = getVerifiedString(L, __func__, 2, "value");
             const QColor color = hexColorKeepingAlpha(name, host.*member);
             if (!color.isValid()) {
@@ -10829,13 +10834,13 @@ int TLuaInterpreter::setConfig(lua_State* L)
         host.getKeyUnit()->mRunAllKeyMatches = getVerifiedBool(L, __func__, 2, "value");
         return success();
     }
-    if (QColor Host::*member = consoleColorMember(QString::fromUtf8(lua_tostring(L, 1)))) {
+    if (QColor Host::* member = consoleColorMember(QString::fromUtf8(lua_tostring(L, 1)))) {
         const QString name = getVerifiedString(L, __func__, 2, "value");
         const QColor color = hexColorKeepingAlpha(name, host.*member);
         if (!color.isValid()) {
             return warnArgumentValue(L, __func__, qsl("%1 takes a colour as #rrggbb, got '%2'").arg(QString::fromUtf8(lua_tostring(L, 1)), name));
         }
-        // The refresh puts the game's current text colours back to the defaults, which a setConfig(getConfig()) restore must not
+        // A setConfig(getConfig()) restore changes nothing, so it need not recolour the console or its colour triggers
         if (color.rgba() == (host.*member).rgba()) {
             return success();
         }
@@ -11801,11 +11806,11 @@ int TLuaInterpreter::getConfig(lua_State* L)
         it->second();
         return 1;
     }
-    if (QColor Host::*member = consoleColorMember(key)) {
+    if (QColor Host::* member = consoleColorMember(key)) {
         lua_pushstring(L, (host.*member).name().toUtf8().constData());
         return 1;
     }
-    if (QColor Host::*member = mapColorMember(key)) {
+    if (QColor Host::* member = mapColorMember(key)) {
         lua_pushstring(L, (host.*member).name().toUtf8().constData());
         return 1;
     }
@@ -11847,4 +11852,94 @@ int TLuaInterpreter::getConfig(lua_State* L)
 void TLuaInterpreter::updateEditor()
 {
     emit mpHost->signal_itemsChangedByScript();
+}
+
+// Lua signature: setCustomEscapeDelimiters(openSeq, closeSeq [, argSep [, visualCodes]])
+// Enables per-profile interception of custom in-band escape sequences (e.g. ESC<...ESC>)
+// and routes parsed payloads to Lua via sysCustomEscapeReceived.
+// Optional 4th argument visualCodes is a table mapping formatting roles
+// (reset, fg, bg, bold, italic, underline, blink, reset2) to tag codes handled on the C++ hot path.
+int TLuaInterpreter::setCustomEscapeDelimiters(lua_State* L)
+{
+    if (!lua_isstring(L, 1) && !lua_isnumber(L, 1)) {
+        return warnArgumentValue(L, __func__, "openSeq must be a string");
+    }
+    if (!lua_isstring(L, 2) && !lua_isnumber(L, 2)) {
+        return warnArgumentValue(L, __func__, "closeSeq must be a string");
+    }
+    const bool hasArgSep = (lua_gettop(L) >= 3 && !lua_isnil(L, 3));
+    if (hasArgSep && !lua_isstring(L, 3) && !lua_isnumber(L, 3)) {
+        return warnArgumentValue(L, __func__, "argSep must be a string or nil");
+    }
+    const bool hasVisualTable = (lua_gettop(L) >= 4 && !lua_isnil(L, 4));
+    if (hasVisualTable && !lua_istable(L, 4)) {
+        return warnArgumentValue(L, __func__, "visualCodes must be a table or nil");
+    }
+
+    auto readVisualKey = [&](const char* key, std::string& dest) -> bool {
+        lua_getfield(L, 4, key);
+        if (lua_isnil(L, -1)) {
+            lua_pop(L, 1);
+            return true;
+        }
+        if (!lua_isstring(L, -1) && !lua_isnumber(L, -1)) {
+            lua_pop(L, 1);
+            return false;
+        }
+        size_t len = 0;
+        const char* val = lua_tolstring(L, -1, &len);
+        dest.assign(val, len);
+        lua_pop(L, 1);
+        return true;
+    };
+
+    TBuffer::CustomVisualCodes visualCodes;
+    if (hasVisualTable) {
+        if (!readVisualKey("reset", visualCodes.reset) || !readVisualKey("fg", visualCodes.fg) || !readVisualKey("bg", visualCodes.bg) || !readVisualKey("bold", visualCodes.bold)
+            || !readVisualKey("italic", visualCodes.italic) || !readVisualKey("underline", visualCodes.underline) || !readVisualKey("blink", visualCodes.blink)
+            || !readVisualKey("reset2", visualCodes.reset2)) {
+            return warnArgumentValue(L, __func__, "visualCodes entries must be strings or nil");
+        }
+        lua_getfield(L, 4, "inlineCodes");
+        if (!lua_isnil(L, -1)) {
+            if (!lua_istable(L, -1)) {
+                lua_pop(L, 1);
+                return warnArgumentValue(L, __func__, "visualCodes.inlineCodes must be a table or nil");
+            }
+            const int len = static_cast<int>(lua_objlen(L, -1));
+            for (int idx = 1; idx <= len; ++idx) {
+                lua_rawgeti(L, -1, idx);
+                if (!lua_isstring(L, -1) && !lua_isnumber(L, -1)) {
+                    lua_pop(L, 2);
+                    return warnArgumentValue(L, __func__, "visualCodes.inlineCodes entries must be strings");
+                }
+                size_t codeLen = 0;
+                const char* codePtr = lua_tolstring(L, -1, &codeLen);
+                visualCodes.inlineCodes.emplace_back(codePtr, codeLen);
+                lua_pop(L, 1);
+            }
+        }
+        lua_pop(L, 1);
+    }
+
+    const QString openSeq = QString::fromUtf8(lua_tostring(L, 1));
+    const QString closeSeq = QString::fromUtf8(lua_tostring(L, 2));
+    const QString argSep = hasArgSep ? QString::fromUtf8(lua_tostring(L, 3)) : QString();
+
+    if (openSeq.isEmpty() || closeSeq.isEmpty()) {
+        return warnArgumentValue(L, __func__, "openSeq and closeSeq must not be empty");
+    }
+
+    Host& host = getHostFromLua(L);
+    host.setCustomEscapeDelimiters(openSeq, closeSeq, argSep, visualCodes);
+    return 0;
+}
+
+// Documentation: https://mudlet.org
+// Disables custom in-band escape sequence interception for the current profile.
+int TLuaInterpreter::clearCustomEscapeDelimiters(lua_State* L)
+{
+    Host& host = getHostFromLua(L);
+    host.clearCustomEscapeDelimiters();
+    return 0;
 }

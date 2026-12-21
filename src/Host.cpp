@@ -1808,6 +1808,50 @@ bool Host::resetProfile_phase1()
     return true;
 }
 
+// The same choice as XMLexport::writeVariable(), so a reset keeps what a save and reload would
+static void copySavedVariable(TVar* pVar, VarUnit* pUnit, TVar* pCopyParent, const bool insideSavedTable, const bool rideAlongAllowed)
+{
+    if (!pUnit->saveWrites(pVar, insideSavedTable, rideAlongAllowed)) {
+        return;
+    }
+    auto pCopy = new TVar(pCopyParent, pVar->getName(), pVar->getKeyType(), pVar->getValue(), pVar->getValueType());
+    pCopyParent->addChild(pCopy);
+    if (pVar->getValueType() == LUA_TTABLE) {
+        for (TVar* pChild : pVar->getChildren(false)) {
+            copySavedVariable(pChild, pUnit, pCopy, true, rideAlongAllowed);
+        }
+    }
+}
+
+// The values a profile save would write, held apart from the lua_State they were read from
+static std::unique_ptr<TVar> copySavedVariables(LuaInterface& liveInterface)
+{
+    auto pCopies = std::make_unique<TVar>();
+    pCopies->setName(qsl("_G"), LUA_TSTRING);
+    LuaInterface readInterface(liveInterface.getState());
+    readInterface.getSavedVarsOf(*liveInterface.getVarUnit());
+    VarUnit* pReadUnit = readInterface.getVarUnit();
+    if (TVar* pBase = pReadUnit->getBase()) {
+        const QSet<QString> unsaveableRoots = readInterface.savedRootsHoldingUnsaveableValues();
+        for (TVar* pVariable : pBase->getChildren(false)) {
+            copySavedVariable(pVariable, pReadUnit, pCopies.get(), false, !unsaveableRoots.contains(pVariable->getName()));
+        }
+    }
+    readInterface.releaseVariableReferences();
+    return pCopies;
+}
+
+// Parents before children, and each one marked saved, as XMLimport::readVariable() does at
+// profile load: hideMudletsVariables() hides any member without its own savedVars entry
+static void restoreSavedVariable(TVar* pVar, LuaInterface& liveInterface)
+{
+    liveInterface.getVarUnit()->addSavedVar(pVar);
+    liveInterface.setValue(pVar);
+    for (TVar* pChild : pVar->getChildren(false)) {
+        restoreSavedVariable(pChild, liveInterface);
+    }
+}
+
 void Host::resetProfile_phase2()
 {
     // A close that has come in meanwhile makes the reset moot. With no main window
@@ -1867,14 +1911,17 @@ void Host::resetProfile_phase2()
     mMapperButtonMode = MapperButtonMode::Default;
     TAppFrontend::instance()->updateMapActionAvailability();
     mLuaInterpreter.abortAllDownloads();
+    // Read before initLuaGlobals() closes the state they live in: as at a profile
+    // load, the saved variables are back before any of the profile's Lua runs
+    const std::unique_ptr<TVar> savedValues = copySavedVariables(*mLuaInterface);
     mLuaInterpreter.initLuaGlobals();
     mainConsoleModel().buffer.setSilenceIncomingLines(false);
     // initLuaGlobals() closed the old lua_State, so the LuaInterface (and its
     // VarUnit tree of registry references) must be rebuilt against the new one.
     // The VarUnit's name-keyed saved/hidden bookkeeping does not depend on the
-    // lua_State though and is only repopulated by XMLimport at profile open, so
-    // carry it over - otherwise the first save after a reset silently drops all
-    // of the user's saved variables from the profile:
+    // lua_State though, so carry it over: the values restored below put back
+    // their own savedVars entries, but the user's left-out and hidden choices,
+    // and saved names that hold no value right now, exist only in these sets:
     const QSet<QString> savedVars = mLuaInterface->getVarUnit()->savedVars;
     const QSet<QString> leftOutVars = mLuaInterface->getVarUnit()->leftOutVars;
     const QSet<QString> hiddenByUserVars = mLuaInterface->getVarUnit()->hiddenByUser;
@@ -1882,6 +1929,9 @@ void Host::resetProfile_phase2()
     mLuaInterface->getVarUnit()->savedVars = savedVars;
     mLuaInterface->getVarUnit()->leftOutVars = leftOutVars;
     mLuaInterface->getVarUnit()->hiddenByUser = hiddenByUserVars;
+    for (TVar* pVariable : savedValues->getChildren(false)) {
+        restoreSavedVariable(pVariable, *mLuaInterface);
+    }
     mLuaInterpreter.loadGlobal();
     // Profile load hides Mudlet's own Lua API right after loadGlobal() (see
     // mudlet::slot_connectionDialogueFinished()); do the same here so the
@@ -6899,6 +6949,7 @@ void Host::lookUpSecuredPassword(CredentialManager* credManager)
     // From here until the lookup answers there is a password on its way, which is what keeps the
     // auto-login arming its password step for it
     mSecuredPasswordPending = true;
+    mPassTakenFromFileAheadOfKeychain = false;
 
     credManager->retrievePassword(
             getName(),
@@ -6944,6 +6995,20 @@ void Host::reportUnreadableSavedPassword()
 #endif
 }
 
+void Host::useEncryptedFilePasswordWhileKeychainIsSilent()
+{
+    if (!mSecuredPasswordPending || mPassGiven || !mPass.isEmpty()) {
+        return;
+    }
+    QString password = CredentialManager::retrieveCredential(getName(), qsl("character"));
+    if (password.isEmpty()) {
+        return;
+    }
+    qWarning() << "Host::useEncryptedFilePasswordWhileKeychainIsSilent() - the keychain has not answered by the auto-login's password step, so the encrypted file's copy is sent";
+    mPass = std::move(password);
+    mPassTakenFromFileAheadOfKeychain = true;
+}
+
 void Host::securedPasswordAnswered(bool success, const QString& password, const QString& errorMessage, bool timedOut)
 {
     // A lookup that gave up waiting on the keychain is the one failure that is not final: the
@@ -6955,7 +7020,14 @@ void Host::securedPasswordAnswered(bool success, const QString& password, const 
         // A later answer replaces an earlier one, as the keychain's does the encrypted file's at a deadline,
         // but not one given for the run or typed in the connection dialog
         if (!mPassGiven) {
+            const bool sentAnOlderCopy = mPassTakenFromFileAheadOfKeychain && password != mPass;
             setPass(password);
+            if (sentAnOlderCopy) {
+                mPassTakenFromFileAheadOfKeychain = false;
+                //: Shown in the game window when the computer's password manager (keychain) was slow to answer, so the automatic login sent the copy of the password saved in Mudlet's own encrypted file, and the password manager later answered with a different password
+                postMessage(tr("[ WARN ]  - Your computer's password manager answered after the automatic login had sent the copy of this password saved by Mudlet, and its password is different. "
+                               "If the game refused the password, reconnect to use the newer one."));
+            }
         }
         // The auto-login is timer based, so a password this slow (the user answering the
         // keychain prompt after the game had reached its password prompt) has already missed
@@ -9275,4 +9347,35 @@ QList<eventNames::Entry> Host::eventNameEntries(const QStringList& names)
         return QString::compare(left.name, right.name, Qt::CaseInsensitive) < 0;
     });
     return entries;
+}
+
+void Host::setCustomEscapeDelimiters(const QString& openSeq, const QString& closeSeq, const QString& argSep, const TBuffer::CustomVisualCodes& visualCodes)
+{
+    if (openSeq.isEmpty() || closeSeq.isEmpty()) {
+        clearCustomEscapeDelimiters();
+        return;
+    }
+
+    if (auto* pModel = mainConsoleModelOrNull()) {
+        pModel->buffer.resetCustomEscapeState();
+    }
+
+    mCustomEscapeOpen = openSeq;
+    mCustomEscapeClose = closeSeq;
+    mCustomEscapeArgSep = argSep;
+    mCustomVisualCodes = visualCodes;
+    mCustomEscapeEnabled = true;
+}
+
+void Host::clearCustomEscapeDelimiters()
+{
+    if (auto* pModel = mainConsoleModelOrNull()) {
+        pModel->buffer.resetCustomEscapeState();
+    }
+
+    mCustomEscapeEnabled = false;
+    mCustomEscapeOpen.clear();
+    mCustomEscapeClose.clear();
+    mCustomEscapeArgSep.clear();
+    mCustomVisualCodes = TBuffer::CustomVisualCodes{};
 }
