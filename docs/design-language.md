@@ -2693,6 +2693,18 @@ it. See "The console's foot".
 | `debugFindBar`, `debugFindBarClose` | The debug console's floating find bar and its close cross |
 | `consoleFindBar`, `consoleFindBarClose` | The main console's floating find bar and its close cross, on show only while a script has the input line placed. A `QFrame` child of the console, made by the first Find in that state; `consoleSearchField`, `consoleSearchEarlier` and `consoleSearchLater` are its children while it is open and `consoleSearchGroup`'s otherwise |
 
+...and the area properties dialog's, with an `areaProperties*` prefix. `dlgAreaProperties` is
+built in code, a form with the area's parent area, and
+`applyAreaPropertiesStyle()` sets one sheet on its shell - the page, the input and button
+recipes scoped to it, and the labels in the chrome tone - again on every appearance change.
+
+| Name | What it is |
+| --- | --- |
+| `areaPropertiesShell` | The runtime-built root widget the sheet is set on |
+| `areaPropertiesForm` | The form: the parent area |
+| `areaPropertiesParent` | The list choosing the area this one is nested in, or none for the top level; not there for the default area |
+| `areaPropertiesButtons` | OK and Cancel, or Close for the default area, which has no parent to choose. OK carries `uiDesign::scmProp_primaryButton` |
+
 Three of the `settings*` names are not the settings dialog's alone.
 `settingsRail` and `settingsFocused` are the contract `SidebarItemDelegate` and
 `sidebarStyleSheet()` are written against, and `settingsSurface` - which
