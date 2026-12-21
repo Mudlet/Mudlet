@@ -40,18 +40,15 @@ public:
 
     QString getName() const { return mName; }
 
-    // Map image lifecycle (RAM-first)
     std::pair<bool, QString> setSource(const QString& imagePath, int fallbackWidth = 0, int fallbackHeight = 0);
     std::pair<bool, QString> paintTile(int destX, int destY, const QString& tilesetPath, int srcX, int srcY, int width, int height);
     std::pair<bool, QString> saveImage(const QString& filePath);
     void clearTilesetCache() { mTilesetCache.clear(); }
 
-    // Overlay markers (scene-pinned above base terrain)
     std::pair<bool, QString> addMarker(const QString& markerId, int x, int y, const QString& iconOrText, bool ignoreZoom = false);
     bool removeMarker(const QString& markerId);
     void clearMarkers();
 
-    // Camera & interaction
     void centerOnMap(int x, int y, double zoom = 0.0);
     void setZoom(double zoom);
     double getZoom() const { return mZoom; }
