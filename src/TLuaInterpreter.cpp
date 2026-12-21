@@ -1073,8 +1073,8 @@ void TLuaInterpreter::slot_httpRequestFinished(QNetworkReply* reply)
             event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
             break;
 
+        // customHTTP() is the only way a script sends HEAD, and Qt reports that verb as its own operation
         case QNetworkAccessManager::HeadOperation:
-            break;
         case QNetworkAccessManager::CustomOperation:
             event.mArgumentList << qsl("sysCustomHttpError");
             event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
@@ -1134,8 +1134,6 @@ void TLuaInterpreter::handleHttpOK(QNetworkReply* reply)
     }
 
     switch (reply->operation()) {
-    case QNetworkAccessManager::HeadOperation:
-        break;
     case QNetworkAccessManager::DeleteOperation:
         event.mArgumentList << qsl("sysDeleteHttpDone");
         event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
@@ -1145,6 +1143,8 @@ void TLuaInterpreter::handleHttpOK(QNetworkReply* reply)
         event.mArgumentTypeList << ARGUMENT_TYPE_BYTES;
         break;
 
+    // customHTTP() is the only way a script sends HEAD, and Qt reports that verb as its own operation
+    case QNetworkAccessManager::HeadOperation:
     case QNetworkAccessManager::CustomOperation:
         event.mArgumentList << QString("sysCustomHttpDone");
         event.mArgumentTypeList << ARGUMENT_TYPE_STRING;

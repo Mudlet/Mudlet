@@ -986,6 +986,40 @@ describe("Downloads and HTTP verbs against the local fixture server", function()
       assertFixtureResponse(response)
       assert.is_true(contains(body, "only /echo answers this method"), body)
     end)
+
+    it("reports a HEAD request in sysCustomHttpDone", function()
+      if noFixtureServer() then
+        return
+      end
+      local queued, _, id = customHTTP("HEAD", "", fixtureUrl("/fixture.txt"))
+      assert.is_true(queued)
+
+      local event, url, body, method, response, eventId = waitForEvent("sysCustomHttpDone", 2000)
+      assert.equals("sysCustomHttpDone", event)
+      assert.equals(fixtureUrl("/fixture.txt"), url)
+      assert.equals("", body)
+      assert.equals("HEAD", method)
+      assertFixtureResponse(response)
+      assert.equals(tostring(#fixtureBody), headerValue(response, "Content-Length"))
+      assert.equals(id, eventId)
+    end)
+
+    it("reports a failed HEAD request in sysCustomHttpError", function()
+      if noFixtureServer() then
+        return
+      end
+      local queued, _, id = customHTTP("HEAD", "", fixtureUrl("/no-such-fixture.txt"))
+      assert.is_true(queued)
+
+      local event, message, url, method, response, body, eventId = waitForEvent("sysCustomHttpError", 2000)
+      assert.equals("sysCustomHttpError", event)
+      assert.is_string(message)
+      assert.equals(fixtureUrl("/no-such-fixture.txt"), url)
+      assert.equals("HEAD", method)
+      assertFixtureResponse(response)
+      assert.equals("", body)
+      assert.equals(id, eventId)
+    end)
   end)
 
   describe("request ids", function()
