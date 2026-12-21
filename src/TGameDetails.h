@@ -1063,7 +1063,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
              qsl("<a href='https://efferdland.de/'>Website</a><br>"
                  "<a href='https://github.com/Hutschat/EL_mudlet'>Mudlet package</a><br>"
                  "<a href='https://discord.gg/8YE3bb6Kz'>Discord</a>"),
-             qsl(":/icons/efferdland_480x120.png"),
+             qsl(":/icons/efferdland_120x30.png"),
              qsl("Efferdland (formerly AnderLand) is a German-language fantasy MUD running on "
                  "LDMud. Pick a race - from dwarves, elves and hobbits to orcs, ogres and "
                  "goblins - join a guild and explore a large hand-written world of "
