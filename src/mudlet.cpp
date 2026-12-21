@@ -1840,6 +1840,15 @@ void mudlet::init()
                       {mpActionMultiView, qsl(":/icons/toolbar-multiview.svg"), QString()},
                       {mpActionAbout, qsl(":/icons/toolbar-about.svg"), QString()},
                       {mpActionFullScreenView, qsl(":/icons/toolbar-fullscreen.svg"), qsl(":/icons/toolbar-fullscreen-exit.svg")}};
+#ifdef INCLUDE_REMOTE_ACCESS
+    menuOptions->addSeparator();
+    //: Entry of the Options menu opening the dialog that pairs a phone with this computer, to play from the phone
+    QAction* pRemoteAccessAction = menuOptions->addAction(tr("Play from your phone..."));
+    pRemoteAccessAction->setObjectName(qsl("dactionRemoteAccess"));
+    //: Tooltip of the Options menu entry that pairs a phone with this computer
+    pRemoteAccessAction->setToolTip(utils::richText(tr("Pair a phone with this computer and play from it while Mudlet keeps the game running here.")));
+    connect(pRemoteAccessAction, &QAction::triggered, this, &mudlet::slot_showRemoteAccessDialog);
+#endif
     // An entry that does what a toolbar button does carries that button's picture. The profiles updateWindowMenu() lists
     // are left out: a glyph would take the place of the tick that says which one is in front.
     mMenuGlyphs = {{dactionConnect, qsl(":/icons/toolbar-connect.svg"), QString(), uiDesign::scmIdentity_connect},
@@ -1882,6 +1891,9 @@ void mudlet::init()
                    {dactionUpdate, qsl(":/icons/packages-update.svg"), QString()},
                    {dactionChangelog, qsl(":/icons/menu-changelog.svg"), QString()},
                    {dactionReportIssue, qsl(":/icons/about-bug.svg"), QString()}};
+#ifdef INCLUDE_REMOTE_ACCESS
+    mMenuGlyphs.append({pRemoteAccessAction, qsl(":/icons/menu-play-from-phone.svg"), QString()});
+#endif
     restyleToolBarIcons();
 
     const QFont mainFont = QFont(qsl("Bitstream Vera Sans Mono"), 8, QFont::Normal);
@@ -2000,15 +2012,6 @@ void mudlet::init()
     connect(dactionToggleLogging, &QAction::triggered, this, &mudlet::slot_toggleLogging);
     connect(dactionToggleEmergencyStop, &QAction::triggered, this, &mudlet::slot_toggleEmergencyStop);
     connect(dactionSilenceSpeech, &QAction::triggered, this, &mudlet::slot_toggleSpeechSilenced);
-#ifdef INCLUDE_REMOTE_ACCESS
-    menuOptions->addSeparator();
-    //: Entry of the Options menu opening the dialog that pairs a phone with this computer, to play from the phone
-    QAction* pRemoteAccessAction = menuOptions->addAction(tr("Play from your phone..."));
-    pRemoteAccessAction->setObjectName(qsl("dactionRemoteAccess"));
-    //: Tooltip of the Options menu entry that pairs a phone with this computer
-    pRemoteAccessAction->setToolTip(utils::richText(tr("Pair a phone with this computer and play from it while Mudlet keeps the game running here.")));
-    connect(pRemoteAccessAction, &QAction::triggered, this, &mudlet::slot_showRemoteAccessDialog);
-#endif
 
     // we historically use Alt on Windows and Linux, but that is uncomfortable on macOS
 #if defined(Q_OS_MACOS)
