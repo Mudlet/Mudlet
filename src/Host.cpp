@@ -6949,6 +6949,7 @@ void Host::lookUpSecuredPassword(CredentialManager* credManager)
     // From here until the lookup answers there is a password on its way, which is what keeps the
     // auto-login arming its password step for it
     mSecuredPasswordPending = true;
+    mPassTakenFromFileAheadOfKeychain = false;
 
     credManager->retrievePassword(
             getName(),
@@ -6994,6 +6995,20 @@ void Host::reportUnreadableSavedPassword()
 #endif
 }
 
+void Host::useEncryptedFilePasswordWhileKeychainIsSilent()
+{
+    if (!mSecuredPasswordPending || mPassGiven || !mPass.isEmpty()) {
+        return;
+    }
+    QString password = CredentialManager::retrieveCredential(getName(), qsl("character"));
+    if (password.isEmpty()) {
+        return;
+    }
+    qWarning() << "Host::useEncryptedFilePasswordWhileKeychainIsSilent() - the keychain has not answered by the auto-login's password step, so the encrypted file's copy is sent";
+    mPass = std::move(password);
+    mPassTakenFromFileAheadOfKeychain = true;
+}
+
 void Host::securedPasswordAnswered(bool success, const QString& password, const QString& errorMessage, bool timedOut)
 {
     // A lookup that gave up waiting on the keychain is the one failure that is not final: the
@@ -7005,7 +7020,14 @@ void Host::securedPasswordAnswered(bool success, const QString& password, const 
         // A later answer replaces an earlier one, as the keychain's does the encrypted file's at a deadline,
         // but not one given for the run or typed in the connection dialog
         if (!mPassGiven) {
+            const bool sentAnOlderCopy = mPassTakenFromFileAheadOfKeychain && password != mPass;
             setPass(password);
+            if (sentAnOlderCopy) {
+                mPassTakenFromFileAheadOfKeychain = false;
+                //: Shown in the game window when the computer's password manager (keychain) was slow to answer, so the automatic login sent the copy of the password saved in Mudlet's own encrypted file, and the password manager later answered with a different password
+                postMessage(tr("[ WARN ]  - Your computer's password manager answered after the automatic login had sent the copy of this password saved by Mudlet, and its password is different. "
+                               "If the game refused the password, reconnect to use the newer one."));
+            }
         }
         // The auto-login is timer based, so a password this slow (the user answering the
         // keychain prompt after the game had reached its password prompt) has already missed
