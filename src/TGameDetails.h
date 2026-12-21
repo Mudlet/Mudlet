@@ -1056,6 +1056,34 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "\n\n"
                  "New players welcome."),
              GameDetail::OwnUi::ClientGui},
+            {qsl("Efferdland"),
+             qsl("efferdland.de"),
+             31416,
+             true,
+             qsl("<a href='https://www.efferdland.de/'>Website</a><br>"
+                 "<a href='https://github.com/Hutschat/EL_mudlet'>Mudlet package</a><br>"
+                 "<a href='https://discord.gg/8YE3bb6Kz'>Discord</a>"),
+             qsl(":/icons/efferdland_480x120.png"),
+             qsl("Efferdland (formerly AnderLand) is a German-language fantasy MUD running on "
+                 "LDMud. Pick a race - from dwarves, elves and hobbits to orcs, ogres and "
+                 "goblins - join a guild and explore a large hand-written world of "
+                 "towns, forests, plains, mountains and islands."
+                 "\n\n"
+                 "New characters start next to Mupfelinchen, who takes them to Mittwelt, a "
+                 "newbie area with its own park, woods and village. Your character charts the "
+                 "world with an in-game map, and the map grows with the mapping skill."
+                 "\n\n"
+                 "In Mudlet the game's interface installs itself on login through GMCP "
+                 "Client.GUI and keeps itself up to date: health, mana and poison bars, a "
+                 "mapper fed by GMCP Room.Info with Mittwelt and the rooms around your race's "
+                 "starting point already drawn, a legend for taverns, shops, guilds and other "
+                 "special rooms, channel tabs with timestamps, and speedwalk by double-click. "
+                 "GA is sent after every prompt; 'gui aus' removes the interface, 'gui an' "
+                 "brings it back."
+                 "\n\n"
+                 "Plain telnet on port 31415 works too. A channel is mirrored to Discord, and "
+                 "the MUD is connected to Intermud 2 and 3. Players should understand German."),
+             GameDetail::OwnUi::ClientGui},
             };
     // clang-format on
 };
