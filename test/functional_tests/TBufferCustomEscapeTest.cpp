@@ -242,6 +242,12 @@ private slots:
         const QColor expectedRed = mpHost->mRed;
         const std::string expectedRedSgr = "\x1b[38;2;" + std::to_string(expectedRed.red()) + ";" + std::to_string(expectedRed.green()) + ";" + std::to_string(expectedRed.blue()) + "m";
         QVERIFY2(chunk2.find(expectedRedSgr + "tail") != std::string::npos, chunk2.c_str());
+
+        // Long (>64-byte) SGR sequence with leading zero parameters still preserves outer red
+        const std::string longRedSgr = "\x1b[" + std::string(40, '0') + ";0;0;0;0;0;0;0;0;0;0;0;0;0;0;31m";
+        std::string longStream = longRedSgr + "\x1b<2000FF00\x1b|green\x1b>20longtail\x1b[0m\n";
+        mpBuffer->translateToPlainText(longStream, true);
+        QVERIFY2(longStream.find(expectedRedSgr + "longtail") != std::string::npos, longStream.c_str());
     }
 
     void cleanupTestCase()

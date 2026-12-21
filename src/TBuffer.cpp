@@ -11926,7 +11926,7 @@ bool TBuffer::processCustomEscapeStream(std::string& incoming)
                         }
                     }
                 } else if ((ch >= '0' && ch <= '9') || ch == ';') {
-                    if (mCustomTrackedAnsiCarry.size() < 64) {
+                    if (mCustomTrackedAnsiCarry.size() < MAX_CSI_SEQUENCE_LENGTH) {
                         mCustomTrackedAnsiCarry.push_back(ch);
                     } else {
                         mCustomTrackedAnsiCarry.clear();
