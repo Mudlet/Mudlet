@@ -75,7 +75,7 @@ QString writePrivately(const QString& path, const QByteArray& contents)
 QByteArray drain(BIO* bio)
 {
     char* data = nullptr;
-    const long size = BIO_get_mem_data(bio, &data);
+    const auto size = BIO_get_mem_data(bio, &data);
     return size > 0 ? QByteArray(data, static_cast<qsizetype>(size)) : QByteArray();
 }
 
@@ -170,7 +170,7 @@ QString TRemoteIdentity::makeCertificate(Parts& parts)
         return qsl("cannot make a key");
     }
     X509_set_version(certificate.get(), 2);
-    ASN1_INTEGER_set(X509_get_serialNumber(certificate.get()), static_cast<long>(QRandomGenerator::system()->bounded(1, 1 << 30)));
+    ASN1_INTEGER_set(X509_get_serialNumber(certificate.get()), QRandomGenerator::system()->bounded(1, 1 << 30));
     // A day back, so a phone whose clock is a little behind still takes it
     X509_gmtime_adj(X509_getm_notBefore(certificate.get()), -24L * 3600);
     X509_gmtime_adj(X509_getm_notAfter(certificate.get()), 10L * 365 * 24 * 3600);
