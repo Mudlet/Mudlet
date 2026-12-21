@@ -31,6 +31,7 @@
 #include <QScreen>
 #include <QScrollBar>
 #include <QStyledItemDelegate>
+#include <QStylePainter>
 
 #include <algorithm>
 
@@ -99,6 +100,7 @@ AreaComboBox::AreaComboBox(QWidget* parent)
     // Installed after QComboBox's own filters, so these see the list's clicks and keys first
     mpFilteredView->installEventFilter(this);
     mpFilteredViewport->installEventFilter(this);
+    connect(this, &QComboBox::currentIndexChanged, this, &AreaComboBox::updatePathToolTip);
 }
 
 void AreaComboBox::setAreas(const TRoomDB& roomDB, const bool showDefaultArea)
@@ -121,6 +123,69 @@ void AreaComboBox::setAreas(const TRoomDB& roomDB, const bool showDefaultArea)
     }
     useTreeDelegate(mNested);
     updateHiddenRows();
+    updatePathToolTip();
+}
+
+QString AreaComboBox::areaPath(const int row) const
+{
+    return areaPathNames(row).join(scmPathSeparator);
+}
+
+QStringList AreaComboBox::areaPathNames(const int row) const
+{
+    QStringList names{itemText(row)};
+    int parentRow = rowOfArea(itemData(row, scmParentIdRole).toInt());
+    // Bounded by the number of rows, so that parent ids describing a loop cannot hang it
+    for (int steps = 0; parentRow >= 0 && steps < count(); ++steps) {
+        names.prepend(itemText(parentRow));
+        parentRow = rowOfArea(itemData(parentRow, scmParentIdRole).toInt());
+    }
+    return names;
+}
+
+int AreaComboBox::displayedTextWidth() const
+{
+    QStyleOptionComboBox option;
+    initStyleOption(&option);
+    // QCommonStyle's label keeps a pixel off either side of the edit field
+    return style()->subControlRect(QStyle::CC_ComboBox, &option, QStyle::SC_ComboBoxEditField, this).width() - 2;
+}
+
+QString AreaComboBox::displayedText() const
+{
+    const int row = currentIndex();
+    if (!mNested || row < 0) {
+        return currentText();
+    }
+    // From the rows, not split from areaPath(): a name may hold the separator itself
+    const QStringList names = areaPathNames(row);
+    const QFontMetrics metrics = fontMetrics();
+    const int available = displayedTextWidth();
+    const QString path = names.join(scmPathSeparator);
+    if (metrics.horizontalAdvance(path) <= available) {
+        return path;
+    }
+    // Otherwise the name alone, after an ellipsis that says it is nested; a name too long even for that is cut at its
+    // end, as its start is what tells it from the others
+    const QString prefix = names.size() > 1 ? QString(QChar(0x2026)) + scmPathSeparator : QString();
+    return prefix + metrics.elidedText(names.constLast(), Qt::ElideRight, std::max(0, available - metrics.horizontalAdvance(prefix)));
+}
+
+void AreaComboBox::updatePathToolTip()
+{
+    const int row = currentIndex();
+    const bool nestedArea = mNested && row >= 0 && rowOfArea(itemData(row, scmParentIdRole).toInt()) >= 0;
+    setToolTip(nestedArea ? areaPath(row) : QString());
+}
+
+void AreaComboBox::paintEvent(QPaintEvent*)
+{
+    QStylePainter painter(this);
+    QStyleOptionComboBox option;
+    initStyleOption(&option);
+    painter.drawComplexControl(QStyle::CC_ComboBox, option);
+    option.currentText = displayedText();
+    painter.drawControl(QStyle::CE_ComboBoxLabel, option);
 }
 
 // Set on the view, as QComboBox::setItemDelegate() may delete the delegate it replaces
