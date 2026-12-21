@@ -3917,6 +3917,7 @@ bool TMainConsole::setSubConsoleCommandForegroundColor(const QString& name, cons
 }
 
 // A name can be several of these; this is the order the core has always resolved it in.
+// A name can be several of these; this is the order the core has always resolved it in.
 QWidget* TMainConsole::plainWindowWidget(const QString& name) const
 {
     if (auto pS = mScrollBoxMap.value(name)) {
@@ -3925,12 +3926,10 @@ QWidget* TMainConsole::plainWindowWidget(const QString& name) const
     if (auto pN = mSubCommandLineMap.value(name)) {
         return pN;
     }
-    if (auto pV = mImageViewportMap.value(name)) {
-        return pV;
+    if (auto pT = mTextBoxMap.value(name)) {
+        return pT;
     }
-    // Keep mTextBoxMap as the final fallback (returns nullptr if not found)
-    // so Label geometry and visibility functions continue working unchanged.
-    return mTextBoxMap.value(name);
+    return mImageViewportMap.value(name);
 }
 
 bool TMainConsole::showPlainWindow(const QString& name)
