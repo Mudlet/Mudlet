@@ -72,6 +72,7 @@ public:
         buffered += mHolds ? json.size() : 0;
     }
     qint64 bufferedBytes() const override { return buffered; }
+    qsizetype maxFrameBytes() const override { return frameLimit; }
     void close() override { closed = true; }
 
     QList<QJsonObject> ofType(const QString& type) const
@@ -116,6 +117,7 @@ public:
 
     QList<QJsonObject> frames;
     qint64 buffered = 0;
+    qsizetype frameLimit = csmDefaultFrameBytes;
     bool closed = false;
 
 private:
@@ -653,6 +655,41 @@ private slots:
                 5s));
     }
 
+    void test_aPasteStaysWithTheProfileItWasTypedFor()
+    {
+        TelnetServerStub otherServer;
+        otherServer.start(qsl("localhost"), 0);
+        const QString second = qsl("Remote-Access-Paste-Host");
+        Host* pSecond = TestProfile::create(second, qsl("localhost"), QString::number(otherServer.serverPort()));
+        QVERIFY(pSecond);
+        const auto closeSecond = qScopeGuard([pSecond, second]() {
+            pSecond->forceClose();
+            mudlet::self()->slot_closeProfileByName(second);
+            QTRY_VERIFY(!HostManager::self()->getHost(second));
+            QDir(MudletApp::getMudletPath(enums::profileHomePath, second)).removeRecursively();
+        });
+        QVERIFY(runLua(qsl("setActiveProfile('%1')").arg(mHostname)));
+        // As TRemoteAccess has the engine follow the profile in front
+        const QMetaObject::Connection following = connect(mudlet::self(), &mudlet::signal_profileActivated, mpEngine, [this](Host* pHost) {
+            mpEngine->setFront(pHost);
+        });
+        const auto stopFollowing = qScopeGuard([following]() {
+            disconnect(following);
+        });
+        QVERIFY(runLua(qsl("tempAlias('^switch games$', [[setActiveProfile('%1')]])").arg(second)));
+        hello();
+        const qsizetype before = mpServer->receivedSoFar().size();
+
+        mpEngine->receive(json({{qsl("t"), qsl("send")}, {qsl("text"), qsl("switch games\nstill this game")}}));
+        QCOMPARE(mpEngine->front(), pSecond);
+        QVERIFY(QTest::qWaitFor(
+                [this, before]() {
+                    return mpServer->receivedSoFar().mid(before).contains("still this game");
+                },
+                5s));
+        QVERIFY(!otherServer.receivedSoFar().contains("still this game"));
+    }
+
     void test_pingIsAnsweredAndAnUnknownRequestIsAnError()
     {
         hello();
@@ -797,13 +834,21 @@ private slots:
         feedLine("a short one after it");
         const QList<QJsonObject> lines = mpChannel->ofType(qsl("line"));
         QCOMPARE(lines.size(), 2);
-        QVERIFY(json(lines.constFirst()).size() <= TRemoteEngine::csmMaxFrameBytes);
+        QVERIFY(json(lines.constFirst()).size() <= TRemoteChannel::csmDefaultFrameBytes);
         QVERIFY(lines.constFirst().value(qsl("text")).toString().startsWith(qsl("abab")));
         QCOMPARE(lines.constLast().value(qsl("seq")).toInteger(), lines.constFirst().value(qsl("seq")).toInteger() + 1);
 
         mpChannel->frames.clear();
         feedLine(QByteArray(100000, 'x'));
-        QVERIFY(json(mpChannel->ofType(qsl("line")).constFirst()).size() <= TRemoteEngine::csmMaxFrameBytes);
+        QVERIFY(json(mpChannel->ofType(qsl("line")).constFirst()).size() <= TRemoteChannel::csmDefaultFrameBytes);
+
+        // A phone may take less in one message than a data channel does by default
+        mpChannel->frameLimit = 1000;
+        mpChannel->frames.clear();
+        feedLine(QByteArray(5000, 'y'));
+        const QJsonObject small = mpChannel->ofType(qsl("line")).constFirst();
+        QVERIFY(json(small).size() <= 1000);
+        QVERIFY(small.value(qsl("text")).toString().startsWith(qsl("yyy")));
     }
 
     void test_aPhoneThatComesBackGetsOnlyWhatItMissed()
@@ -999,6 +1044,36 @@ private slots:
         mpHost->mTelnet.loopbackTest(data);
         QTRY_VERIFY(channel.lineTexts().contains(qsl("back in front")));
         access.engine()->detach(&channel);
+    }
+
+    void test_aPairingForgottenElsewhereIsHeededOnTheNextStart()
+    {
+        Introducer introducer;
+        QTemporaryDir dir;
+        TRemoteAccess first(dir.path());
+        TRemoteAccess::Settings settings = enabledSettings(introducer.url());
+        first.apply(settings);
+        QVERIFY(waitForState(first, TRemoteAccess::State::Waiting));
+        settings.enabled = false;
+        first.apply(settings);
+
+        TRemoteAccess other(dir.path());
+        QVERIFY(other.forgetPairedPhones());
+        settings.enabled = true;
+        first.apply(settings);
+        QVERIFY(waitForState(first, TRemoteAccess::State::Waiting));
+        QCOMPARE(first.identity().fingerprint(), other.identity().fingerprint());
+    }
+
+    void test_theIntroducerIsReachedOverHttpsUnlessItIsOnThisComputer()
+    {
+        QCOMPARE(TRemoteAccess::webSocketUrl(qsl(" https://example.org/ ")), qsl("wss://example.org/ws"));
+        QCOMPARE(TRemoteAccess::webSocketUrl(qsl("http://127.0.0.1:8080")), qsl("ws://127.0.0.1:8080/ws"));
+        QCOMPARE(TRemoteAccess::webSocketUrl(qsl("http://localhost:8080")), qsl("ws://localhost:8080/ws"));
+        QCOMPARE(TRemoteAccess::webSocketUrl(qsl("http://[::1]:8080")), qsl("ws://[::1]:8080/ws"));
+        QCOMPARE(TRemoteAccess::webSocketUrl(qsl("http://example.org")), QString());
+        QCOMPARE(TRemoteAccess::webSocketUrl(qsl("http://192.168.1.5:8080")), QString());
+        QCOMPARE(TRemoteAccess::webSocketUrl(qsl("ftp://example.org")), QString());
     }
 
     void test_onlyOneMudletAtATimeUsesThePairing()

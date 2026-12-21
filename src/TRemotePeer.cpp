@@ -30,6 +30,9 @@
 
 #include <rtc/rtc.hpp>
 
+#include <algorithm>
+#include <limits>
+
 TRemotePeer::TRemotePeer(const TRemoteIdentity& identity, const QStringList& iceServers, const quint16 udpPort, QObject* parent)
 : QObject(parent)
 , mCertificatePem(identity.certificatePem())
@@ -259,6 +262,14 @@ void TRemotePeer::sendFrame(const QByteArray& json)
             finish(why);
         });
     }
+}
+
+qsizetype TRemotePeer::maxFrameBytes() const
+{
+    if (!mChannel) {
+        return csmDefaultFrameBytes;
+    }
+    return static_cast<qsizetype>(std::min<size_t>(mChannel->maxMessageSize(), std::numeric_limits<int>::max()));
 }
 
 qint64 TRemotePeer::bufferedBytes() const

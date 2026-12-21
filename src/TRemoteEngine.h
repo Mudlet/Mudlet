@@ -43,6 +43,9 @@ public:
     virtual void sendFrame(const QByteArray& json) = 0;
     // What is written and not yet sent on
     virtual qint64 bufferedBytes() const = 0;
+    // What a data channel carries in one message when the phone's offer names no size (RFC 8841)
+    static constexpr qsizetype csmDefaultFrameBytes = 65536;
+    virtual qsizetype maxFrameBytes() const { return csmDefaultFrameBytes; }
     // Ends the connection, as after a hello the engine refuses
     virtual void close() = 0;
 };
@@ -63,8 +66,6 @@ public:
     static constexpr int csmMinimumRingLines = 2000;
     // What a phone is asked to keep at most, as the Android app's own engine does
     static constexpr int csmMaximumRingLines = 100000;
-    // What a data channel carries in one message when the phone's offer names no size (RFC 8841)
-    static constexpr qsizetype csmMaxFrameBytes = 65536;
 
     // One stretch of a line's text with one look, as the protocol's runs carry it
     struct Run
@@ -154,7 +155,7 @@ private:
     void handleDisconnect();
 
     static QByteArray frame(const QJsonObject& object);
-    static QByteArray fittedFrame(QJsonObject object);
+    QByteArray fittedFrame(QJsonObject object) const;
     static QJsonArray runsJson(const QList<Run>& runs);
     QByteArray lineFrame(const StoredLine& line, bool replay) const;
     QByteArray lineUpdatedFrame(const StoredLine& line) const;

@@ -58,6 +58,7 @@ public:
 
     void sendFrame(const QByteArray& json) override;
     qint64 bufferedBytes() const override;
+    qsizetype maxFrameBytes() const override;
     void close() override;
     // Ends the connection now: finished() is emitted with why
     void finish(const QString& why);

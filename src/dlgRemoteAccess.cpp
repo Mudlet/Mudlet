@@ -113,6 +113,8 @@ dlgRemoteAccess::dlgRemoteAccess(TRemoteAccess* pRemoteAccess, QWidget* parent)
     pLayout->addWidget(pForm);
 
     mpStatus = new QLabel(mpShell);
+    // It carries the introducing server's own words, which are not to be read as markup
+    mpStatus->setTextFormat(Qt::PlainText);
     mpStatus->setObjectName(qsl("remoteAccessStatus"));
     mpStatus->setWordWrap(true);
     mpStatus->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -244,7 +246,7 @@ void dlgRemoteAccess::showState()
     mpStatus->setText(status);
     mpCode->setVisible(showCode);
     mpCodeHint->setVisible(showCode);
-    mpCopyLink->setEnabled(showCode);
+    mpCopyLink->setEnabled(wantCode);
 }
 
 void dlgRemoteAccess::forgetPairedPhones()

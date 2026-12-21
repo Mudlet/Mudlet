@@ -810,12 +810,12 @@ void TRemoteEngine::handleSend(const QJsonObject& message)
         sendError(qsl("send: no profile is open"));
         return;
     }
-    const QPointer<TRemoteEngine> self(this);
-    // As the command line sends a paste: each line of it a command of its own
+    // As the command line sends a paste: each line of it a command of its own, all to the profile it was typed for,
+    // though an alias on one of them may bring another to the front or close this one
+    const QPointer<Host> pHost = mpFront;
     const QStringList commands = message.value(qsl("text")).toString().split(QChar::LineFeed);
     for (QString command : commands) {
-        const QPointer<Host> pHost = mpFront;
-        if (!pHost || !self) {
+        if (!pHost) {
             return;
         }
         if (command.endsWith(QChar::CarriageReturn)) {
@@ -902,18 +902,19 @@ QByteArray TRemoteEngine::lineFrame(const StoredLine& line, const bool replay) c
     return fittedFrame(object);
 }
 
-QByteArray TRemoteEngine::fittedFrame(QJsonObject object)
+QByteArray TRemoteEngine::fittedFrame(QJsonObject object) const
 {
+    const qsizetype limit = mpChannel ? mpChannel->maxFrameBytes() : TRemoteChannel::csmDefaultFrameBytes;
     QByteArray json = frame(object);
-    if (json.size() <= csmMaxFrameBytes) {
+    if (json.size() <= limit) {
         return json;
     }
     // A frame the channel will not carry would leave the phone a seq short: the colours go first, then the end of the text
     object.insert(qsl("runs"), QJsonArray());
     json = frame(object);
     QString text = object.value(qsl("text")).toString();
-    while (json.size() > csmMaxFrameBytes && !text.isEmpty()) {
-        const qsizetype over = json.size() - csmMaxFrameBytes;
+    while (json.size() > limit && !text.isEmpty()) {
+        const qsizetype over = json.size() - limit;
         text.chop(std::min(over, text.size()));
         object.insert(qsl("text"), text);
         json = frame(object);

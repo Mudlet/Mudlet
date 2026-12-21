@@ -29,7 +29,7 @@ else()
     endif()
     FetchContent_Declare(libdatachannel
                          GIT_REPOSITORY https://github.com/paullouisageneau/libdatachannel.git
-                         GIT_TAG 9e6a13abbb6846c003d817d0387b6706466e2b03 # v0.23.2
+                         GIT_TAG af4d275e6a61ba3da7ed83dec8d2edb63f51a2bc # v0.25.0
                          GIT_SUBMODULES deps/plog deps/usrsctp deps/libjuice
                          ${excluded})
     if(CMAKE_VERSION VERSION_LESS 3.28)

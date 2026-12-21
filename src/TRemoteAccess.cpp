@@ -27,6 +27,7 @@
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
+#include <QHostAddress>
 #include <QJsonDocument>
 #include <QLockFile>
 #include <QSaveFile>
@@ -34,6 +35,7 @@
 #include <QSslCertificate>
 #include <QSslConfiguration>
 #include <QTimer>
+#include <QUrl>
 
 #include <rtc/rtc.hpp>
 
@@ -121,8 +123,12 @@ QString TRemoteAccess::webSocketUrl(const QString& server)
     if (url.startsWith(qsl("https://"), Qt::CaseInsensitive)) {
         return qsl("wss://%1/ws").arg(url.mid(8));
     }
+    // Over plain HTTP whoever can change the page the pairing link opens could read the secret in it
     if (url.startsWith(qsl("http://"), Qt::CaseInsensitive)) {
-        return qsl("ws://%1/ws").arg(url.mid(7));
+        const QString host = QUrl(url).host();
+        if (host.compare(qsl("localhost"), Qt::CaseInsensitive) == 0 || QHostAddress(host).isLoopback()) {
+            return qsl("ws://%1/ws").arg(url.mid(7));
+        }
     }
     return {};
 }
@@ -145,7 +151,7 @@ void TRemoteAccess::start()
     const QString webSocket = webSocketUrl(mSettings.server);
     if (webSocket.isEmpty()) {
         //: Why playing from a phone cannot start: the introducing server's address is missing or not a web address
-        setState(State::Failed, tr("The introducing server's address has to start with https:// or http://."));
+        setState(State::Failed, tr("The introducing server's address has to start with https:// (or http:// for a server on this computer)."));
         return;
     }
     if (!QDir().mkpath(mDir)) {
@@ -161,12 +167,11 @@ void TRemoteAccess::start()
         setState(State::Failed, tr("Another Mudlet on this computer is already letting phones play through it."));
         return;
     }
-    if (!mIdentity.loaded()) {
-        if (const QString error = mIdentity.load(mDir); !error.isEmpty()) {
-            //: Why playing from a phone cannot start: this PC's pairing identity could not be read or made; %1 says why, in English
-            setState(State::Failed, tr("This computer's pairing details could not be set up: %1").arg(error));
-            return;
-        }
+    // Read afresh: another Mudlet may have forgotten the paired phones since this one last ran
+    if (const QString error = mIdentity.load(mDir); !error.isEmpty()) {
+        //: Why playing from a phone cannot start: this PC's pairing identity could not be read or made; %1 says why, in English
+        setState(State::Failed, tr("This computer's pairing details could not be set up: %1").arg(error));
+        return;
     }
     if (webSocket.startsWith(qsl("wss:"))) {
         mAuthoritiesFile = certificateAuthoritiesFile();
