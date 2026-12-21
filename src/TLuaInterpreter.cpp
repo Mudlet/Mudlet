@@ -7930,6 +7930,11 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "setSvgShear", TLuaInterpreter::setSvgShear);
     lua_register(pGlobalLua, "resetSvgShear", TLuaInterpreter::resetSvgShear);
     lua_register(pGlobalLua, "resetSvgTransform", TLuaInterpreter::resetSvgTransform);
+    lua_register(pGlobalLua, "setLabelCanvas", TLuaInterpreter::setLabelCanvas);
+    lua_register(pGlobalLua, "blitLabelTile", TLuaInterpreter::blitLabelTile);
+    lua_register(pGlobalLua, "setLabelCanvasView", TLuaInterpreter::setLabelCanvasView);
+    lua_register(pGlobalLua, "getLabelCanvasCoord", TLuaInterpreter::getLabelCanvasCoord);
+    lua_register(pGlobalLua, "saveLabelCanvas", TLuaInterpreter::saveLabelCanvas);
     lua_register(pGlobalLua, "setUserWindowStyleSheet", TLuaInterpreter::setUserWindowStyleSheet);
     lua_register(pGlobalLua, "getUserWindowStyleSheet", TLuaInterpreter::getUserWindowStyleSheet);
     lua_register(pGlobalLua, "getTime", TLuaInterpreter::getTime);

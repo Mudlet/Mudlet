@@ -35,6 +35,10 @@
 #include <QSet>
 #include <QString>
 #include <QVideoWidget>
+#include <QImage>
+#include <QPointF>
+#include <optional>
+
 
 #include <chrono>
 #include <memory>
@@ -104,6 +108,16 @@ public:
     void setSvgRotation(double angle);
     void setSvgShear(double shearX, double shearY);
     void resetSvgTransform();
+    bool setCanvas(int width, int height);
+    bool setCanvasFromImage(const QString& path);
+    void clearCanvas();
+    bool hasCanvas() const { return !mCanvasImage.isNull(); }
+    QSize canvasSize() const { return mCanvasImage.size(); }
+    bool blitTile(int destX, int destY, const QImage& tileset, const QRect& srcRect);
+    bool setCanvasView(double centerX, double centerY, double zoom = 1.0);
+    void resetCanvasView();
+    std::optional<QPointF> canvasCoordFromLabelPos(double labelX, double labelY) const;
+    bool saveCanvas(const QString& filePath) const;
     TLabelModel& model() { return *mpModel; }
 
     // References aliasing the model above.
@@ -169,6 +183,11 @@ private:
 
     QColor& mBackgroundColor;
     QPixmap mSvgPixmapCache;
+    QImage mCanvasImage;
+    bool mHasCanvasView = false;
+    double mCanvasCenterX = 0.0;
+    double mCanvasCenterY = 0.0;
+    double mCanvasZoom = 1.0;
     // set when the link styling replaces the palette the stylesheet gave the label
     bool mPaletteSetSinceStyled = false;
     // set once a stylesheet has been applied over an earlier one, see restyle()

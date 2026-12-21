@@ -963,6 +963,12 @@ public:
     bool setSvgShear(const QString& name, double shearX, double shearY);
     bool resetSvgShear(const QString& name);
     bool resetSvgTransform(const QString& name);
+    bool setLabelCanvas(const QString& name, int width, int height);
+    bool setLabelCanvasFromImage(const QString& name, const QString& path);
+    bool blitLabelTile(const QString& name, int destX, int destY, const QString& tilesetPath, int srcX, int srcY, int width, int height);
+    bool setLabelCanvasView(const QString& name, double centerX, double centerY, double zoom);
+    std::optional<QPointF> getLabelCanvasCoord(const QString& name, double labelX, double labelY) const;
+    bool saveLabelCanvas(const QString& name, const QString& filePath) const;
     void showHideOrCreateMapper(const bool loadDefaultMap);
     bool mapperShown() const;
     bool interceptMapperButton();
@@ -2094,6 +2100,8 @@ private:
     // Set when the mudlet singleton demands that we close - used to force an
     // attempt to save the profile and map - without asking:
     bool mForcedClose = false;
+
+    QHash<QString, QImage> mLabelTilesetCache;
 
     // Only reach through profileIni(): setName() nulls this so the path
     // follows the name.

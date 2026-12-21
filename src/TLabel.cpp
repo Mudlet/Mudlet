@@ -42,6 +42,7 @@
 #include <QTimer>
 #include <QtEvents>
 #include <chrono>
+#include <cmath>
 #include <utility>
 
 using namespace std::chrono_literals;
@@ -379,8 +380,9 @@ void TLabel::focusOutEvent(QFocusEvent* event)
 
 bool TLabel::showsImage() const
 {
-    // A raster replaces the text, but text drawn over the SVG layer is what the label then shows
-    return !pixmap().isNull() || (mpSvgRenderer && QTextDocumentFragment::fromHtml(text()).toPlainText().trimmed().isEmpty());
+    // A raster replaces the text, but text drawn over the SVG or canvas layer is what the label then shows
+    const bool hasCustomLayer = mpSvgRenderer != nullptr || !mCanvasImage.isNull();
+    return !pixmap().isNull() || (hasCustomLayer && QTextDocumentFragment::fromHtml(text()).toPlainText().trimmed().isEmpty());
 }
 
 void TLabel::imageMayHaveChanged()
@@ -619,16 +621,29 @@ void TLabel::paintEvent(QPaintEvent* event)
 {
     // QLabel draws its content inside contentsRect(), so the layer belongs there
     // too rather than over a stylesheet border or in its padding
-    if (const QRect area = contentsRect(); mpSvgRenderer && !area.isEmpty()) {
-        // the cache has to be compared in device pixels with the rounding the
-        // render uses, or a fractional ratio leaves the test never matching and
-        // the document re-rendered on every paint
-        const qreal dpr = devicePixelRatioF();
-        if (mSvgPixmapCache.size() != area.size() * dpr || !qFuzzyCompare(mSvgPixmapCache.devicePixelRatio(), dpr)) {
-            mSvgPixmapCache = renderSvgPixmap(area.size());
+    if (const QRect area = contentsRect(); !area.isEmpty()) {
+        if (!mCanvasImage.isNull()) {
+            QPainter painter(this);
+            painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
+            if (mHasCanvasView) {
+                const double srcW = area.width() / mCanvasZoom;
+                const double srcH = area.height() / mCanvasZoom;
+                const QRectF srcRect(mCanvasCenterX - (srcW / 2.0), mCanvasCenterY - (srcH / 2.0), srcW, srcH);
+                painter.drawImage(QRectF(area), mCanvasImage, srcRect);
+            } else {
+                painter.drawImage(QRectF(area), mCanvasImage, QRectF(mCanvasImage.rect()));
+            }
+        } else if (mpSvgRenderer) {
+            // the cache has to be compared in device pixels with the rounding the
+            // render uses, or a fractional ratio leaves the test never matching and
+            // the document re-rendered on every paint
+            const qreal dpr = devicePixelRatioF();
+            if (mSvgPixmapCache.size() != area.size() * dpr || !qFuzzyCompare(mSvgPixmapCache.devicePixelRatio(), dpr)) {
+                mSvgPixmapCache = renderSvgPixmap(area.size());
+            }
+            QPainter painter(this);
+            painter.drawPixmap(area.topLeft(), mSvgPixmapCache);
         }
-        QPainter painter(this);
-        painter.drawPixmap(area.topLeft(), mSvgPixmapCache);
     }
 
     QLabel::paintEvent(event);
@@ -652,17 +667,17 @@ void TLabel::paintEvent(QPaintEvent* event)
 // renders rather than whether the string is empty.
 QSize TLabel::sizeHint() const
 {
-    if (!mpSvgRenderer) {
+    if (!mpSvgRenderer && mCanvasImage.isNull()) {
         return QLabel::sizeHint();
     }
 
     const bool showsContent = !pixmap().isNull() || movie() || !QTextDocumentFragment::fromHtml(text()).toPlainText().trimmed().isEmpty();
-    const QSize documentSize = mpSvgRenderer->defaultSize();
+    const QSize layerSize = !mCanvasImage.isNull() ? mCanvasImage.size() : mpSvgRenderer->defaultSize();
     // a document without width, height or viewBox has no size to offer
-    if (showsContent || documentSize.isEmpty()) {
+    if (showsContent || layerSize.isEmpty()) {
         return QLabel::sizeHint();
     }
-    return documentSize.grownBy(contentsMargins()) + QSize(2 * margin(), 2 * margin());
+    return layerSize.grownBy(contentsMargins()) + QSize(2 * margin(), 2 * margin());
 }
 
 bool TLabel::setBackgroundImage(const QString& path)
@@ -826,6 +841,163 @@ void TLabel::resetSvgTransform()
     mSvgShearX = 0.0;
     mSvgShearY = 0.0;
     refreshSvg();
+}
+
+bool TLabel::setCanvas(int width, int height)
+{
+    if (width <= 0 || height <= 0) {
+        return false;
+    }
+
+    QImage canvas(width, height, QImage::Format_ARGB32_Premultiplied);
+    if (canvas.isNull()) {
+        return false;
+    }
+    canvas.fill(Qt::transparent);
+
+    clearSvgImage();
+    stopMovie();
+    if (!pixmap().isNull()) {
+        const QString preservedText = text();
+        QLabel::clear();
+        if (!preservedText.isEmpty()) {
+            QLabel::setText(preservedText);
+            mpModel->setText(preservedText);
+        }
+    }
+
+    mCanvasImage = std::move(canvas);
+    mHasCanvasView = false;
+    mCanvasCenterX = 0.0;
+    mCanvasCenterY = 0.0;
+    mCanvasZoom = 1.0;
+
+    updateGeometry();
+    imageMayHaveChanged();
+    update();
+    return true;
+}
+
+bool TLabel::setCanvasFromImage(const QString& path)
+{
+    QImage loaded(path);
+    if (loaded.isNull()) {
+        return false;
+    }
+    if (loaded.format() != QImage::Format_ARGB32_Premultiplied) {
+        loaded = std::move(loaded).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    }
+
+    clearSvgImage();
+    stopMovie();
+    if (!pixmap().isNull()) {
+        const QString preservedText = text();
+        QLabel::clear();
+        if (!preservedText.isEmpty()) {
+            QLabel::setText(preservedText);
+            mpModel->setText(preservedText);
+        }
+    }
+
+    mCanvasImage = std::move(loaded);
+    mHasCanvasView = false;
+    mCanvasCenterX = 0.0;
+    mCanvasCenterY = 0.0;
+    mCanvasZoom = 1.0;
+
+    updateGeometry();
+    imageMayHaveChanged();
+    update();
+    return true;
+}
+
+void TLabel::clearCanvas()
+{
+    if (mCanvasImage.isNull()) {
+        return;
+    }
+    mCanvasImage = QImage();
+    mHasCanvasView = false;
+    mCanvasCenterX = 0.0;
+    mCanvasCenterY = 0.0;
+    mCanvasZoom = 1.0;
+    updateGeometry();
+    update();
+}
+
+bool TLabel::blitTile(int destX, int destY, const QImage& tileset, const QRect& srcRect)
+{
+    if (mCanvasImage.isNull() || tileset.isNull() || !srcRect.isValid()) {
+        return false;
+    }
+
+    QPainter painter(&mCanvasImage);
+    painter.setCompositionMode(QPainter::CompositionMode_Source);
+    painter.drawImage(QPoint(destX, destY), tileset, srcRect);
+    painter.end();
+
+    update();
+    return true;
+}
+
+bool TLabel::setCanvasView(double centerX, double centerY, double zoom)
+{
+    if (mCanvasImage.isNull() || zoom <= 0.0 || !std::isfinite(centerX) || !std::isfinite(centerY) || !std::isfinite(zoom)) {
+        return false;
+    }
+
+    mHasCanvasView = true;
+    mCanvasCenterX = centerX;
+    mCanvasCenterY = centerY;
+    mCanvasZoom = zoom;
+    update();
+    return true;
+}
+
+void TLabel::resetCanvasView()
+{
+    if (!mHasCanvasView) {
+        return;
+    }
+    mHasCanvasView = false;
+    mCanvasCenterX = 0.0;
+    mCanvasCenterY = 0.0;
+    mCanvasZoom = 1.0;
+    update();
+}
+
+std::optional<QPointF> TLabel::canvasCoordFromLabelPos(double labelX, double labelY) const
+{
+    if (mCanvasImage.isNull()) {
+        return std::nullopt;
+    }
+    const QRect area = contentsRect();
+    if (area.isEmpty()) {
+        return std::nullopt;
+    }
+
+    const double localX = labelX - area.left();
+    const double localY = labelY - area.top();
+
+    if (mHasCanvasView) {
+        const double srcW = area.width() / mCanvasZoom;
+        const double srcH = area.height() / mCanvasZoom;
+        const double canvasX = (mCanvasCenterX - (srcW / 2.0)) + (localX / mCanvasZoom);
+        const double canvasY = (mCanvasCenterY - (srcH / 2.0)) + (localY / mCanvasZoom);
+        return QPointF(canvasX, canvasY);
+    }
+
+    const double canvasX = (localX / area.width()) * mCanvasImage.width();
+    const double canvasY = (localY / area.height()) * mCanvasImage.height();
+    return QPointF(canvasX, canvasY);
+}
+
+bool TLabel::saveCanvas(const QString& filePath) const
+{
+    if (mCanvasImage.isNull() || filePath.isEmpty()) {
+        return false;
+    }
+    return mCanvasImage.save(filePath, "PNG");
 }
 
 // Labels have their own right-click handling, so skip QLabel's "Copy Link Location" menu:

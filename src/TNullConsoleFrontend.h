@@ -278,6 +278,12 @@ public:
     bool setLabelSvgShear(const QString& name, double shearX, double shearY) override;
     bool resetLabelSvgShear(const QString& name) override { return setLabelSvgShear(name, 0.0, 0.0); }
     bool resetLabelSvgTransform(const QString& name) override { return setLabelSvgRotation(name, 0.0) && setLabelSvgShear(name, 0.0, 0.0); }
+    bool setLabelCanvas(const QString& name, int width, int height) override;
+    bool setLabelCanvasFromImage(const QString& name, const QString& path) override;
+    bool blitLabelTile(const QString& name, int destX, int destY, const QImage& tileset, const QRect& srcRect) override;
+    bool setLabelCanvasView(const QString& name, double centerX, double centerY, double zoom) override;
+    std::optional<QPointF> getLabelCanvasCoord(const QString& name, double labelX, double labelY) const override;
+    bool saveLabelCanvas(const QString& name, const QString& filePath) const override;
     bool setLabelFont(const QString& name, const QFont& font) override;
     std::optional<bool> labelShowsMovie(const QString& name) const override;
     bool startLabelMovie(const QString& name) override;
