@@ -136,6 +136,8 @@ public:
         bool isMoveLabelActive = false;
         bool isCustomLineDrawing = false;
         bool isDialogLocked = false;
+        // interactionInProgress(): what starts on a press under the pointer, as an overlay click, waits until it ends
+        bool isInteractionInProgress = false;
         int customLinesRoomFrom = 0;
         QString customLinesRoomExit;
         int customLineSelectedRoom = 0;
@@ -180,6 +182,8 @@ public:
     void moveSelectedRoomsBy(int dx, int dy);
     void updateSelectionWidget();
     std::optional<int> roomIdAtWidgetPosition(const QPoint& widgetPosition, const TArea* area) const;
+    // A map tool in use or a dialog holding the map; a new tool's state belongs here
+    bool interactionInProgress() const;
     QSet<int> roomIdsAtWidgetPosition(const QPoint& widgetPosition, const TArea* area) const;
     // The addMapMenu() menu an overlay opens, whose events then name the overlay and its area
     struct OverlayMenu

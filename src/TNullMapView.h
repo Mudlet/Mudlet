@@ -164,6 +164,10 @@ private:
     void collectDrawnRooms();
     // A point of the last render(), in its size's pixels, where its layout has it
     QPointF laidOut(const QPointF& point) const { return point * mLayoutScale; }
+    // What a press or double click at that point of the last render() was on, as T2DMap's events name it
+    TMapPainter::MousePlace placeAt(const QPoint& position, Qt::MouseButton button) const;
+    // The last left press was on an overlay, whose double click then walks nowhere
+    bool mPressOnOverlay = false;
     int centredRoomId() const { return mRecentre ? mFollowedRoomId : mView.mRoomID; }
 
     Host* mpHost = nullptr;

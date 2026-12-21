@@ -21,11 +21,21 @@
 
 #include <algorithm>
 
-bool TMapOverlays::Overlay::contains(const QPointF& mapPoint, const bool under) const
+static bool takesClicks(const TMapOverlays::Shape& shape)
 {
-    return std::any_of(shapes.cbegin(), shapes.cend(), [&mapPoint, under](const Shape& shape) {
-        return shape.under == under && shape.closed && shape.points.size() > 2 && shape.points.containsPoint(mapPoint, Qt::OddEvenFill);
+    return !shape.under && shape.closed && shape.points.size() > 2;
+}
+
+bool TMapOverlays::Overlay::contains(const QPointF& mapPoint) const
+{
+    return std::any_of(shapes.cbegin(), shapes.cend(), [&mapPoint](const Shape& shape) {
+        return takesClicks(shape) && shape.points.containsPoint(mapPoint, Qt::OddEvenFill);
     });
+}
+
+bool TMapOverlays::Overlay::canBeClicked() const
+{
+    return clickable && std::any_of(shapes.cbegin(), shapes.cend(), takesClicks);
 }
 
 void TMapOverlays::set(const int areaId, const Overlay& overlay)
@@ -70,12 +80,9 @@ const QList<TMapOverlays::Overlay>& TMapOverlays::overlays(const int areaId) con
 const TMapOverlays::Overlay* TMapOverlays::clickableAt(const int areaId, const int z, const QPointF& mapPoint) const
 {
     const QList<Overlay>& list = overlays(areaId);
-    // Shapes drawn over the rooms are on top of those under them, and each kind in the order added
-    for (const bool under : {false, true}) {
-        for (auto it = list.crbegin(); it != list.crend(); ++it) {
-            if (it->clickable && it->z == z && it->contains(mapPoint, under)) {
-                return &*it;
-            }
+    for (auto it = list.crbegin(); it != list.crend(); ++it) {
+        if (it->clickable && it->z == z && it->contains(mapPoint)) {
+            return &*it;
         }
     }
     return nullptr;
@@ -88,7 +95,7 @@ bool TMapOverlays::opensMenu(const QString& menu) const
     }
     for (const QList<Overlay>& list : mOverlays) {
         for (const Overlay& overlay : list) {
-            if (overlay.menu == menu) {
+            if (overlay.menu == menu && overlay.canBeClicked()) {
                 return true;
             }
         }

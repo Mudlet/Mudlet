@@ -34,6 +34,8 @@ public:
 
     // The labels drawn below the rooms at this point on the level shown, the one drawn on top first
     static QList<int> belowRoomsLabelsAt(const T2DMap& mapWidget, const TArea& area, const QPoint& widgetPosition);
+    // Whether a label drawn over the rooms, and so over script overlays, is at this point on the level shown
+    static bool aboveRoomsLabelAt(const T2DMap& mapWidget, const TArea& area, const QPoint& widgetPosition);
 
 private:
     bool handleMousePress(T2DMap::MapInteractionContext& context) const;

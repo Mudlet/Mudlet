@@ -5303,6 +5303,9 @@ int TLuaInterpreter::addMapOverlay(lua_State* L)
         lua_pushfstring(L, "addMapOverlay: bad argument #3 type (overlay table expected, got %s!)", luaL_typename(L, 3));
         return lua_error(L);
     }
+    if (id.isEmpty()) {
+        return warnArgumentValue(L, __func__, "the overlay id must not be empty");
+    }
     const Host& host = getHostFromLua(L);
     if (!host.mpMap || !host.mpMap->mpRoomDB || !host.mpMap->mpRoomDB->getArea(areaId)) {
         return warnArgumentValue(L, __func__, qsl("areaID %1 not found").arg(areaId));

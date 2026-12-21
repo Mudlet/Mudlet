@@ -66,8 +66,10 @@ public:
         QString menu;
         QList<Shape> shapes;
 
-        // Inside one of its closed shapes drawn over the rooms, or under them
-        bool contains(const QPointF& mapPoint, bool under) const;
+        // Inside one of its closed shapes drawn over the rooms
+        bool contains(const QPointF& mapPoint) const;
+        // Clickable, with a closed shape drawn over the rooms to click
+        bool canBeClicked() const;
     };
 
     // Replaces the overlay with that id, which keeps its place in the drawing order
@@ -76,9 +78,10 @@ public:
     // All areas' overlays when areaId is nullopt: also when the map is cleared or another is loaded
     void clear(std::optional<int> areaId = std::nullopt);
     const QList<Overlay>& overlays(int areaId) const;
-    // The topmost clickable overlay on that level at the point, drawn last, or nullptr
+    // The topmost clickable overlay on that level at the point, drawn last, or nullptr; shapes under the rooms are
+    // only drawn, so the rooms, lines and labels over them keep their clicks
     const Overlay* clickableAt(int areaId, int z, const QPointF& mapPoint) const;
-    // Whether any overlay opens that menu, which then stays out of the map's own right-click menu
+    // Whether an overlay that can be clicked opens that menu, which then stays out of the map's own right-click menu
     bool opensMenu(const QString& menu) const;
 
     // A closed shape's outline, its corners rounded, through the point transform given

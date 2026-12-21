@@ -1361,11 +1361,13 @@ void T2DMap::mouseDoubleClickEvent(QMouseEvent* event)
         return;
     }
     const TMapPainter::MousePlace place = mousePlaceAt(event->pos(), event->button());
-    if (!mDialogLock) {
-        TMapPainter::raiseMouseDoubleClickEvent(mpHost, place);
-    }
-    // A double click on a clickable overlay is the script's, not a walk to the room under it
-    if (mDialogLock || (event->buttons() != Qt::LeftButton) || !place.overlayId.isEmpty()) {
+    // A double click on a clickable overlay is the script's, not a walk to the room under it, also when its first
+    // press moved the view away from the overlay
+    const bool onOverlay = !place.overlayId.isEmpty() || (mMapOverlayHandler && mMapOverlayHandler->pressWasOnOverlay());
+    if (mDialogLock || (event->buttons() != Qt::LeftButton) || onOverlay) {
+        if (!mDialogLock) {
+            TMapPainter::raiseMouseDoubleClickEvent(mpHost, place);
+        }
         event->ignore();
         return;
     }
@@ -1373,7 +1375,9 @@ void T2DMap::mouseDoubleClickEvent(QMouseEvent* event)
     mPHighlight = event->pos();
     mPick = true;
     mStartSpeedWalk = true;
+    // The walk is resolved in this paint, before a script handling the event can move the view
     repaint();
+    TMapPainter::raiseMouseDoubleClickEvent(mpHost, place);
     event->accept();
 }
 
@@ -1555,13 +1559,16 @@ TMapPainter::MousePlace T2DMap::mousePlaceAt(const QPoint& widgetPosition, const
     TMapPainter::MousePlace place;
     place.button = button;
     place.areaId = mAreaID;
-    place.z = mMapCenterZ;
+    place.z = lastFrameZLevel();
     place.point = mapPointAt(widgetPosition);
     if (mpMap && mpMap->mpRoomDB) {
         place.roomId = roomIdAtWidgetPosition(widgetPosition, mpMap->mpRoomDB->getArea(mAreaID));
     }
-    if (const TMapOverlays::Overlay* overlay = mMapOverlayHandler ? mMapOverlayHandler->overlayAt(widgetPosition) : nullptr) {
-        place.overlayId = overlay->id;
+    // Only an overlay that takes the click is named: not one under a custom line being drawn or a room being moved
+    if (mMapOverlayHandler && !interactionInProgress()) {
+        if (const TMapOverlays::Overlay* overlay = mMapOverlayHandler->overlayAt(widgetPosition)) {
+            place.overlayId = overlay->id;
+        }
     }
     return place;
 }
@@ -1575,6 +1582,9 @@ void T2DMap::mousePressEvent(QMouseEvent* event)
     // Before the press acts, which may show another area
     const TMapPainter::MousePlace place = mousePlaceAt(event->pos(), event->button());
     auto context = buildInteractionContext(event);
+    if (mMapOverlayHandler) {
+        mMapOverlayHandler->forgetPress();
+    }
 
     mInteractionDispatcher.dispatch(context);
 
@@ -1588,10 +1598,17 @@ void T2DMap::mousePressEvent(QMouseEvent* event)
     event->accept();
 }
 
+bool T2DMap::interactionInProgress() const
+{
+    // The editing tools' state left behind on switching to viewing has no tool to clear it there
+    return mDialogLock || (!mMapViewOnly && (mCustomLinesRoomFrom > 0 || mCustomLineSelectedRoom > 0 || mRoomBeingMoved || mSizeLabel || mMoveLabel || mLabelHighlighted));
+}
+
 T2DMap::MapInteractionContext T2DMap::buildInteractionContext(QMouseEvent* event)
 {
     MapInteractionContext context;
     context.event = event;
+    context.isInteractionInProgress = interactionInProgress();
     context.isMapViewOnly = mMapViewOnly;
     context.multiSelectionSet = &mMultiSelectionSet;
     context.hasMultiSelection = !mMultiSelectionSet.isEmpty();

@@ -694,6 +694,68 @@ centerview(1)
 
     // Rooms 7 and 8 a room apart, 30 pixels to a room at a zoom of 10 in 300 pixels, so room 8 is 60 pixels right of
     // room 7 in the middle
+    void test_anAppsClickOnAnOverlayIsTheScripts()
+    {
+        const QString name = qsl("Headless Map Overlay");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        const THeadlessSession::MapPointerEvent onRoom8{.position = QPointF(scmWidth / 2 + 60, scmHeight / 2)};
+        QVERIFY(session.runLua(qsl("openMapWidget()") + twoRoomsLua(qsl("Headless Overlay")) + qsl(R"lua(
+local x, y, z = getRoomCoordinates(8)
+addMapOverlay(getRoomArea(8), 'over8', {clickable = true, z = z, shapes = {{closed = true, points = {x - 0.4, y - 0.4, x + 0.4, y - 0.4, x + 0.4, y + 0.4, x - 0.4, y + 0.4}}}})
+headlessOverlayEvents = {}
+for _, name in ipairs({'sysMapWindowMousePressed', 'sysMapWindowMouseDoubleClicked'}) do
+  registerAnonymousEventHandler(name, function(event, button, area, x, y, z, room, overlay)
+    headlessOverlayEvents[#headlessOverlayEvents + 1] = event .. ':' .. tostring(room) .. ':' .. tostring(overlay)
+  end)
+end
+)lua")));
+        QTest::qWait(50);
+        QVERIFY(rendered(session));
+
+        QVERIFY(session.mapPointer(onRoom8));
+        QVERIFY(session.runLua(qsl("headlessSelected = headlessSelection()")));
+        QCOMPARE(luaGlobalString(session.host(), "headlessSelected"), qsl(" centre nil"));
+        QVERIFY(session.mapPointer({.type = THeadlessSession::MapPointerEvent::Type::doubleClick, .position = onRoom8.position}));
+        QCOMPARE(luaGlobalString(session.host(), "headlessWalk"), QString());
+        QVERIFY(session.runLua(qsl("headlessOverlayLog = table.concat(headlessOverlayEvents, ',')")));
+        QCOMPARE(luaGlobalString(session.host(), "headlessOverlayLog"), qsl("sysMapWindowMousePressed:8:over8,sysMapWindowMouseDoubleClicked:8:over8"));
+
+        // That double click is spent, so one on the room with the overlay gone walks there
+        QVERIFY(session.runLua(qsl("removeMapOverlay(getRoomArea(8), 'over8')")));
+        QVERIFY(session.mapPointer({.type = THeadlessSession::MapPointerEvent::Type::doubleClick, .position = onRoom8.position}));
+        QCOMPARE(luaGlobalString(session.host(), "headlessWalk"), qsl("e to 8"));
+
+        QVERIFY(session.shutdown(false));
+    }
+
+    // No script hears the app's own map, so an overlay there leaves the room under it to the click
+    void test_theAppsOwnMapWalksUnderAnOverlay()
+    {
+        const QString name = qsl("Headless App Map Overlay");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(twoRoomsLua(qsl("Headless App Overlay")) + qsl(R"lua(
+local x, y, z = getRoomCoordinates(8)
+addMapOverlay(getRoomArea(8), 'over8', {clickable = true, z = z, shapes = {{closed = true, points = {x - 0.4, y - 0.4, x + 0.4, y - 0.4, x + 0.4, y + 0.4, x - 0.4, y + 0.4}}}})
+)lua")));
+        QImage image = blankImage();
+        QPainter painter(&image);
+        QVERIFY2(session.renderAppMap(painter, image.size()), qPrintable(session.errorString()));
+        QVERIFY2(session.showRoomOnAppMap(8), qPrintable(session.errorString()));
+        QVERIFY2(session.renderAppMap(painter, image.size()), qPrintable(session.errorString()));
+        painter.end();
+
+        const QPointF onRoom8(image.width() / 2.0, image.height() / 2.0);
+        QVERIFY2(session.appMapPointer({.position = onRoom8}), qPrintable(session.errorString()));
+        QVERIFY2(session.appMapPointer({.type = THeadlessSession::MapPointerEvent::Type::doubleClick, .position = onRoom8}), qPrintable(session.errorString()));
+        QCOMPARE(luaGlobalString(session.host(), "headlessWalk"), qsl("e to 8"));
+
+        QVERIFY(session.shutdown(false));
+    }
+
     void test_anAppClicksDoubleClicksAndZoomsTheMap()
     {
         using Pointer = THeadlessSession::MapPointerEvent;

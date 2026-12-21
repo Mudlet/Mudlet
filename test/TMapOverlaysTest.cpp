@@ -57,7 +57,7 @@ private slots:
         QCOMPARE(list.size(), 2);
         QCOMPARE(list.at(0).id, QStringLiteral("a"));
         QCOMPARE(list.at(0).tooltip, QStringLiteral("moved"));
-        QVERIFY(list.at(0).contains(QPointF(5.5, 5.5), false));
+        QVERIFY(list.at(0).contains(QPointF(5.5, 5.5)));
     }
 
     void areasAreKeptApart()
@@ -79,12 +79,11 @@ private slots:
         TMapOverlays::Shape line;
         line.points = QPolygonF({QPointF(0, 0), QPointF(2, 0), QPointF(2, 2)});
         overlay.shapes.append(line);
-        QVERIFY(!overlay.contains(QPointF(1.5, 0.5), false));
+        QVERIFY(!overlay.contains(QPointF(1.5, 0.5)));
         line.closed = true;
         overlay.shapes[0] = line;
-        QVERIFY(overlay.contains(QPointF(1.5, 0.5), false));
-        QVERIFY(!overlay.contains(QPointF(1.5, 0.5), true));
-        QVERIFY(!overlay.contains(QPointF(0.5, 1.5), false));
+        QVERIFY(overlay.contains(QPointF(1.5, 0.5)));
+        QVERIFY(!overlay.contains(QPointF(0.5, 1.5)));
     }
 
     void clickableAtFindsTheTopmostOnTheLevel()
@@ -102,15 +101,16 @@ private slots:
         QVERIFY(!overlays.clickableAt(2, 0, QPointF(1.5, 1.5)));
     }
 
-    // A shape drawn over the rooms is on top of one under them, whatever order they came in
-    void overIsAboveUnder()
+    // A shape under the rooms is only drawn, even when added after one over them
+    void shapesUnderTheRoomsTakeNoClicks()
     {
         TMapOverlays overlays;
-        overlays.set(1, box(QStringLiteral("over"), QRectF(0, 0, 2, 2)));
-        TMapOverlays::Overlay under = box(QStringLiteral("under"), QRectF(0, 0, 2, 2));
+        TMapOverlays::Overlay under = box(QStringLiteral("under"), QRectF(0, 0, 4, 4));
         under.shapes[0].under = true;
+        overlays.set(1, box(QStringLiteral("over"), QRectF(0, 0, 2, 2)));
         overlays.set(1, under);
         QCOMPARE(overlays.clickableAt(1, 0, QPointF(1, 1))->id, QStringLiteral("over"));
+        QVERIFY(!overlays.clickableAt(1, 0, QPointF(3, 3)));
     }
 
     void opensMenuLooksAtEveryArea()
@@ -122,6 +122,17 @@ private slots:
         QVERIFY(overlays.opensMenu(QStringLiteral("exits")));
         QVERIFY(!overlays.opensMenu(QStringLiteral("other")));
         QVERIFY(!overlays.opensMenu(QString()));
+
+        // One that cannot be clicked leaves its menu to the map's own
+        TMapOverlays::Overlay inert = box(QStringLiteral("b"), QRectF(0, 0, 1, 1), 0, false);
+        inert.menu = QStringLiteral("inert");
+        overlays.set(2, inert);
+        TMapOverlays::Overlay underOnly = box(QStringLiteral("c"), QRectF(0, 0, 1, 1));
+        underOnly.menu = QStringLiteral("under");
+        underOnly.shapes[0].under = true;
+        overlays.set(2, underOnly);
+        QVERIFY(!overlays.opensMenu(QStringLiteral("inert")));
+        QVERIFY(!overlays.opensMenu(QStringLiteral("under")));
         overlays.clear(2);
         QVERIFY(!overlays.opensMenu(QStringLiteral("exits")));
     }

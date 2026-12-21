@@ -26,6 +26,7 @@
 #include "TArea.h"
 #include "TEvent.h"
 #include "TMap.h"
+#include "TMapOverlays.h"
 #include "TNullConsoleFrontend.h"
 #include "TRoom.h"
 #include "TRoomDB.h"
@@ -546,13 +547,41 @@ void TNullMapView::clearRoomSelection()
     }
 }
 
+TMapPainter::MousePlace TNullMapView::placeAt(const QPoint& position, const Qt::MouseButton button) const
+{
+    TMapPainter::MousePlace place;
+    place.button = button;
+    place.areaId = mDrawnView.mAreaID;
+    place.z = mDrawnView.mMapCenterZ;
+    TRoomDB* pRoomDB = mpHost->mpMap->mpRoomDB.get();
+    const TArea* pArea = mLaidOut && pRoomDB ? pRoomDB->getArea(mDrawnView.mAreaID) : nullptr;
+    if (!pArea) {
+        return place;
+    }
+    const QPointF pixel = laidOut(position);
+    place.point = mDrawnView.mapPointAt(pixel);
+    if (const QList<int> rooms = TMapPainter::roomsAtPoint(mDrawnView, *pArea, pixel.toPoint()); !rooms.isEmpty()) {
+        place.roomId = rooms.constFirst();
+    }
+    // Only scripts act on an overlay, so a view that raises no events leaves the click to the room under it
+    if (mRaisesEvents && place.point && mpHost->mpMap->mapOverlays()) {
+        if (const TMapOverlays::Overlay* overlay = mpHost->mpMap->mapOverlays()->clickableAt(place.areaId, place.z, *place.point)) {
+            place.overlayId = overlay->id;
+        }
+    }
+    return place;
+}
+
 // SelectionRectangleHandler's press, with no rectangle as there is no drag to size it, then T2DMap's
 void TNullMapView::press(const QPoint& position, const Qt::MouseButton button, const Qt::KeyboardModifiers modifiers)
 {
     // Before the press event, whose handlers may ask getMapMousePosition()
     mLastPointer = position;
+    // Before the press acts, as T2DMap's; a press on a clickable overlay selects no room
+    const TMapPainter::MousePlace place = placeAt(position, button);
+    mPressOnOverlay = button == Qt::LeftButton && !place.overlayId.isEmpty();
     TRoomDB* pRoomDB = mpHost->mpMap->mpRoomDB.get();
-    if (button == Qt::LeftButton && !modifiers.testFlag(Qt::AltModifier) && mLaidOut && pRoomDB->getRoom(mView.mRoomID)) {
+    if (button == Qt::LeftButton && !modifiers.testFlag(Qt::AltModifier) && place.overlayId.isEmpty() && mLaidOut && pRoomDB->getRoom(mView.mRoomID)) {
         if (const TArea* pArea = pRoomDB->getArea(mDrawnView.mAreaID)) {
             if (!modifiers.testFlag(Qt::ControlModifier) && !modifiers.testFlag(Qt::ShiftModifier)) {
                 mView.mMultiSelectionSet.clear();
@@ -567,7 +596,7 @@ void TNullMapView::press(const QPoint& position, const Qt::MouseButton button, c
         }
     }
     if (mRaisesEvents) {
-        TMapPainter::raiseMousePressEvent(mpHost);
+        TMapPainter::raiseMousePressEvent(mpHost, place);
     }
     requestRepaint();
 }
@@ -577,6 +606,17 @@ void TNullMapView::press(const QPoint& position, const Qt::MouseButton button, c
 void TNullMapView::doubleClick(const QPoint& position)
 {
     mLastPointer = position;
+    const TMapPainter::MousePlace place = placeAt(position, Qt::LeftButton);
+    // A double click on a clickable overlay is the script's, not a walk to the room under it, also when its first
+    // press moved the view away from the overlay
+    const bool pressedOnOverlay = std::exchange(mPressOnOverlay, false);
+    if (!place.overlayId.isEmpty() || pressedOnOverlay) {
+        if (mRaisesEvents) {
+            TMapPainter::raiseMouseDoubleClickEvent(mpHost, place);
+        }
+        requestRepaint();
+        return;
+    }
     TMapPainter::View view = mDrawnView;
     // The painter takes a selected room as picked too, so it must be the selection the presses since have left
     view.mMultiSelectionSet = mView.mMultiSelectionSet;
@@ -595,6 +635,10 @@ void TNullMapView::doubleClick(const QPoint& position)
     mView.mPrevRoomHeight = mDrawnView.mPrevRoomHeight = result.view.mPrevRoomHeight;
     if (result.pendingSpeedWalk) {
         TMapPainter::startSpeedWalk(mpHost, mpHost->mpMap.data(), result.pendingSpeedWalk->first, result.pendingSpeedWalk->second);
+    }
+    // After the walk is settled, as T2DMap's
+    if (mRaisesEvents) {
+        TMapPainter::raiseMouseDoubleClickEvent(mpHost, place);
     }
     requestRepaint();
 }

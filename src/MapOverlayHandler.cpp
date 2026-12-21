@@ -17,7 +17,10 @@
 
 #include "MapOverlayHandler.h"
 
+#include "LabelInteractionHandler.h"
+#include "TArea.h"
 #include "TMap.h"
+#include "TRoomDB.h"
 
 #include <QApplication>
 #include <QMenu>
@@ -36,16 +39,41 @@ const TMapOverlays::Overlay* MapOverlayHandler::overlayAt(const QPoint& widgetPo
         return nullptr;
     }
     const auto mapPoint = mMapWidget.mapPointAt(widgetPosition);
-    return mapPoint ? pMap->mapOverlays()->clickableAt(mMapWidget.mAreaID, mMapWidget.mMapCenterZ, *mapPoint) : nullptr;
+    if (!mapPoint) {
+        return nullptr;
+    }
+    // A label drawn on top of the overlays is the map's to edit
+    const TArea* pArea = pMap->mpRoomDB ? pMap->mpRoomDB->getArea(mMapWidget.mAreaID) : nullptr;
+    if (!mMapWidget.mMapViewOnly && pArea && LabelInteractionHandler::aboveRoomsLabelAt(mMapWidget, *pArea, widgetPosition)) {
+        return nullptr;
+    }
+    // The level last drawn, which a level change moves mMapCenterZ away from until it repaints
+    return pMap->mapOverlays()->clickableAt(mMapWidget.mAreaID, mMapWidget.lastFrameZLevel(), *mapPoint);
+}
+
+bool MapOverlayHandler::pressWasOnOverlay() const
+{
+    return mPressOnOverlay;
+}
+
+void MapOverlayHandler::forgetPress()
+{
+    mPressedButton = Qt::NoButton;
+    mPressedId.clear();
+    mPressOnOverlay = false;
 }
 
 bool MapOverlayHandler::matches(const T2DMap::MapInteractionContext& context) const
 {
-    if (!context.event || context.isDialogLocked || context.isCustomLineDrawing || context.isRoomBeingMoved || context.isSizingLabel || context.isMoveLabelActive) {
+    if (!context.event) {
         return false;
     }
     const QEvent::Type type = context.event->type();
-    if (type != QEvent::MouseButtonPress && type != QEvent::MouseButtonRelease) {
+    // A release that ends a drag another handler began stays that handler's
+    if (type == QEvent::MouseButtonRelease) {
+        return mPressedButton != Qt::NoButton && context.button == mPressedButton;
+    }
+    if (type != QEvent::MouseButtonPress || context.isInteractionInProgress) {
         return false;
     }
     if (context.button != Qt::LeftButton && context.button != Qt::RightButton) {
@@ -62,10 +90,22 @@ bool MapOverlayHandler::matches(const T2DMap::MapInteractionContext& context) co
 bool MapOverlayHandler::handle(T2DMap::MapInteractionContext& context)
 {
     const TMapOverlays::Overlay* overlay = overlayAt(context.widgetPosition);
-    if (!overlay) {
-        return false;
+    if (context.event->type() == QEvent::MouseButtonPress) {
+        mPressOnOverlay = context.button == Qt::LeftButton;
+        // A drag from an overlay pans where a drag pans the map, as PanInteractionHandler's press starts it
+        if (context.button == Qt::LeftButton && (context.modifiers.testFlag(Qt::AltModifier) || context.isMapViewOnly)) {
+            mMapWidget.setCursor(Qt::ClosedHandCursor);
+            mMapWidget.mpMap->mLeftDown = true;
+            return true;
+        }
+        mPressedButton = context.button;
+        mPressedId = overlay ? overlay->id : QString();
+        return true;
     }
-    if (context.button == Qt::RightButton && context.event->type() == QEvent::MouseButtonRelease) {
+    const QString pressedId = std::exchange(mPressedId, QString());
+    mPressedButton = Qt::NoButton;
+    // Only the menu of the overlay both pressed and let go on
+    if (overlay && overlay->id == pressedId && context.button == Qt::RightButton && !overlay->menu.isEmpty()) {
         showMenu(*overlay, context.widgetPosition);
     }
     return true;
@@ -73,8 +113,8 @@ bool MapOverlayHandler::handle(T2DMap::MapInteractionContext& context)
 
 void MapOverlayHandler::hover(const QPoint& widgetPosition)
 {
-    // Not during a drag or while a room or label is being moved: those own the cursor
-    const bool busy = QApplication::mouseButtons() != Qt::NoButton || mMapWidget.mRoomBeingMoved || mMapWidget.mMoveLabel;
+    // Not during a drag or while an editing tool is in use: those own the cursor
+    const bool busy = QApplication::mouseButtons() != Qt::NoButton || mMapWidget.interactionInProgress();
     const TMapOverlays::Overlay* overlay = busy ? nullptr : overlayAt(widgetPosition);
     if (!overlay) {
         leave();
@@ -97,10 +137,11 @@ void MapOverlayHandler::hover(const QPoint& widgetPosition)
 
 void MapOverlayHandler::leave()
 {
-    if (mCursorSet) {
+    // A pan or another tool may have put its own cursor up since
+    if (mCursorSet && mMapWidget.cursor().shape() == Qt::PointingHandCursor) {
         mMapWidget.unsetCursor();
-        mCursorSet = false;
     }
+    mCursorSet = false;
     if (mHoveredId.isEmpty()) {
         return;
     }

@@ -353,6 +353,7 @@ void TMap::mapClear()
 void TMap::deleteMap()
 {
     mapClear();
+    mpMapOverlays->clear();
     updateArea(-1);
 
     Host* pHost = mpHost;
@@ -2392,6 +2393,7 @@ bool TMap::restore(QString location)
         std::unique_ptr<TRoomDB> previousRoomDB = std::exchange(mpRoomDB, std::move(pNewRoomDB));
         mpRoomDB->continueGenerationOf(*previousRoomDB);
         previousRoomDB.reset();
+        mpMapOverlays->clear();
         clearRoutes();
         emit signal_mapCleared();
 
@@ -3226,6 +3228,9 @@ bool TMap::readXmlMapFile(QFile& file, QString* errMsg)
         // The route and the routing graph hold ids and pointers into the rooms the import made
         clearRoutes();
         emit signal_mapCleared();
+    } else {
+        // Laid over the old map's areas, whose ids the new one reuses
+        mpMapOverlays->clear();
     }
     previousRoomDB.reset();
 
@@ -4217,6 +4222,7 @@ std::pair<bool, QString> TMap::readJsonMapFile(const QString& source, const bool
     std::unique_ptr<TRoomDB> previousRoomDB = std::exchange(mpRoomDB, std::move(pNewRoomDB));
     mpRoomDB->continueGenerationOf(*previousRoomDB);
     previousRoomDB.reset();
+    mpMapOverlays->clear();
     ++mMapRevision;
     ++mRevision;
     for (const auto& warning : std::as_const(droppedRoomWarnings)) {
@@ -4392,8 +4398,6 @@ void TMap::areasAboutToBeDeleted()
 
 void TMap::announceMapLoaded(const bool showPlayerArea)
 {
-    // Laid over the old map's areas, whose ids the new one reuses
-    mpMapOverlays->clear();
     ++mRevision;
     emit signal_mapLoaded(showPlayerArea);
 }

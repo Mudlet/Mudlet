@@ -1587,9 +1587,6 @@ void TRoomDB::clearMapDB()
 
     ++mMapGeneration;
     mpMap->areasAboutToBeDeleted();
-    if (mpMap->mapOverlays()) {
-        mpMap->mapOverlays()->clear();
-    }
 
     // Set bulk deletion mode to prevent expensive individual cleanup
     mBulkDeletionMode = true;

@@ -32,6 +32,7 @@
 #include <QRectF>
 #include <QtGlobal>
 
+#include <algorithm>
 #include <optional>
 
 static QRectF labelClickRect(const T2DMap& mapWidget, const TMapLabel& label)
@@ -266,6 +267,13 @@ QList<int> LabelInteractionHandler::belowRoomsLabelsAt(const T2DMap& mapWidget, 
         }
     }
     return labelIds;
+}
+
+bool LabelInteractionHandler::aboveRoomsLabelAt(const T2DMap& mapWidget, const TArea& area, const QPoint& widgetPosition)
+{
+    return std::any_of(area.mMapLabels.cbegin(), area.mMapLabels.cend(), [&](const TMapLabel& label) {
+        return label.showOnTop && qRound(label.pos.z()) == mapWidget.mMapCenterZ && labelClickRect(mapWidget, label).contains(widgetPosition);
+    });
 }
 
 bool LabelInteractionHandler::handleMouseMove(T2DMap::MapInteractionContext& context) const
