@@ -1174,8 +1174,8 @@ rather than of either - either would clip the half of it that overlaps the
 other. It is where Finder and VS Code put the same control; a toolbar is no
 place for it, since the user can drag one to another edge of the window. What it
 is called is what will become of the *names*, never of the sidebar, which stays:
-"Minimise the sidebar to icons" and "Show the sidebar's labels", and on a window
-too narrow to draw the names it is disabled and says so.
+"Minimise the sidebar to icons" and "Show the sidebar's labels". On a window
+too narrow to draw the names it is hidden.
 
 Its choice is kept per window: `editorSidebarLabelsShown` and
 `settingsSidebarLabelsShown`, both defaulting to true, so either window opens
