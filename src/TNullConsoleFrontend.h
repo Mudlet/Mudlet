@@ -31,8 +31,11 @@
 
 #include <QColor>
 #include <QElapsedTimer>
+#include <QHash>
+#include <QImage>
 #include <QObject>
 #include <QPoint>
+#include <QPointF>
 #include <QPointer>
 #include <QRect>
 #include <QSet>
@@ -893,6 +896,15 @@ private:
     std::optional<qint64> mNewLinesHeldAt;
     // Incoming texts under way, one inside another for what a trigger feeds
     int mIncomingTexts = 0;
+    struct HeadlessLabelCanvas
+    {
+        QImage image;
+        bool hasView = false;
+        double centerX = 0.0;
+        double centerY = 0.0;
+        double zoom = 1.0;
+    };
+    QHash<QString, HeadlessLabelCanvas> mLabelCanvases;
     void holdNewLinesAtEnd();
 };
 

@@ -1870,6 +1870,7 @@ void Host::resetProfile_phase2()
     }
 
     mLabelTilesetCache.clear();
+    mLabelTilesetOrder.clear();
 
     // The Lua state goes with the reset, taking every id a package was holding
     // with it, so the commands those ids named have to go too - otherwise a
@@ -8076,8 +8077,9 @@ bool Host::blitLabelTile(const QString& name, int destX, int destY, const QStrin
         return false;
     }
 
+    const QDateTime modified = QFileInfo(tilesetPath).lastModified();
     auto it = mLabelTilesetCache.find(tilesetPath);
-    if (it == mLabelTilesetCache.end()) {
+    if (it == mLabelTilesetCache.end() || it->lastModified != modified) {
         QImage loaded(tilesetPath);
         if (loaded.isNull()) {
             return false;
@@ -8085,10 +8087,17 @@ bool Host::blitLabelTile(const QString& name, int destX, int destY, const QStrin
         if (loaded.format() != QImage::Format_ARGB32_Premultiplied) {
             loaded = std::move(loaded).convertToFormat(QImage::Format_ARGB32_Premultiplied);
         }
-        it = mLabelTilesetCache.insert(tilesetPath, std::move(loaded));
+        if (it == mLabelTilesetCache.end()) {
+            constexpr int maxCachedTilesets = 16;
+            while (mLabelTilesetOrder.size() >= maxCachedTilesets) {
+                mLabelTilesetCache.remove(mLabelTilesetOrder.takeFirst());
+            }
+            mLabelTilesetOrder.append(tilesetPath);
+        }
+        it = mLabelTilesetCache.insert(tilesetPath, CachedTileset{std::move(loaded), modified});
     }
 
-    return consoleFrontend()->blitLabelTile(name, destX, destY, it.value(), QRect(srcX, srcY, width, height));
+    return consoleFrontend()->blitLabelTile(name, destX, destY, it->image, QRect(srcX, srcY, width, height));
 }
 
 bool Host::setLabelCanvasView(const QString& name, double centerX, double centerY, double zoom)

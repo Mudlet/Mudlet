@@ -36,6 +36,7 @@
 #include <QMap>
 #include <QMovie>
 #include <QObject>
+#include <QPainter>
 #include <QScopedValueRollback>
 #include <QStringList>
 #include <QSvgRenderer>
@@ -49,7 +50,9 @@
 
 #include <algorithm>
 #include <climits>
+#include <cmath>
 #include <tuple>
+
 
 namespace {
 
@@ -1463,6 +1466,7 @@ void TNullConsoleFrontend::deleteLabel(const QString& name)
 void TNullConsoleFrontend::removeLabel(const QString& name)
 {
     mWindowNotifier.note();
+    mLabelCanvases.remove(name);
     const auto it = mLabels.find(name);
     if (it == mLabels.end()) {
         return;
@@ -3980,6 +3984,7 @@ bool TNullConsoleFrontend::resetLabelBackgroundImage(const QString& name)
     }
     Label& label = it->second;
     label.svgSize.reset();
+    mLabelCanvases.remove(name);
     // Text is not an image, so it stays
     if (label.pixmapSize || label.showsMovie) {
         if (label.showsMovie) {

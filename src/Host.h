@@ -44,6 +44,7 @@
 #include "enums.h"
 
 #include <QColor>
+#include <QDateTime>
 #include <QFile>
 #include <QFont>
 #include <QList>
@@ -2101,7 +2102,13 @@ private:
     // attempt to save the profile and map - without asking:
     bool mForcedClose = false;
 
-    QHash<QString, QImage> mLabelTilesetCache;
+    struct CachedTileset
+    {
+        QImage image;
+        QDateTime lastModified;
+    };
+    QHash<QString, CachedTileset> mLabelTilesetCache;
+    QStringList mLabelTilesetOrder;
 
     // Only reach through profileIni(): setName() nulls this so the path
     // follows the name.

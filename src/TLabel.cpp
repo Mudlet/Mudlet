@@ -860,7 +860,7 @@ bool TLabel::setCanvas(int width, int height)
 
     clearSvgImage();
     stopMovie();
-    if (!pixmap().isNull()) {
+    if (!pixmap().isNull() || movie()) {
         const QString preservedText = text();
         QLabel::clear();
         if (!preservedText.isEmpty()) {
