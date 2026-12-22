@@ -8077,9 +8077,22 @@ bool Host::blitLabelTile(const QString& name, int destX, int destY, const QStrin
         return false;
     }
 
-    const QDateTime modified = QFileInfo(tilesetPath).lastModified();
     auto it = mLabelTilesetCache.find(tilesetPath);
-    if (it == mLabelTilesetCache.end() || it->lastModified != modified) {
+    bool needsReload = (it == mLabelTilesetCache.end());
+    QDateTime modified;
+
+    if (!needsReload && it->lastChecked.elapsed() >= 2000) {
+        it->lastChecked.restart();
+        modified = QFileInfo(tilesetPath).lastModified();
+        if (it->lastModified != modified) {
+            needsReload = true;
+        }
+    }
+
+    if (needsReload) {
+        if (!modified.isValid()) {
+            modified = QFileInfo(tilesetPath).lastModified();
+        }
         QImage loaded(tilesetPath);
         if (loaded.isNull()) {
             return false;
@@ -8094,7 +8107,9 @@ bool Host::blitLabelTile(const QString& name, int destX, int destY, const QStrin
             }
             mLabelTilesetOrder.append(tilesetPath);
         }
-        it = mLabelTilesetCache.insert(tilesetPath, CachedTileset{std::move(loaded), modified});
+        QElapsedTimer timer;
+        timer.start();
+        it = mLabelTilesetCache.insert(tilesetPath, CachedTileset{std::move(loaded), modified, timer});
     }
 
     return consoleFrontend()->blitLabelTile(name, destX, destY, it->image, QRect(srcX, srcY, width, height));

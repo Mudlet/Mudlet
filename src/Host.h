@@ -2106,6 +2106,7 @@ private:
     {
         QImage image;
         QDateTime lastModified;
+        QElapsedTimer lastChecked;
     };
     QHash<QString, CachedTileset> mLabelTilesetCache;
     QStringList mLabelTilesetOrder;
