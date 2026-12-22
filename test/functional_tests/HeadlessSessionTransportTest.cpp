@@ -510,7 +510,7 @@ registerAnonymousEventHandler("sysConnectionEvent", function() send("hello") end
         QTRY_COMPARE_WITH_TIMEOUT(connected.size(), 2, 10000);
         local.clear();
         QVERIFY(session.runLua(qsl("reconnect()")));
-        QTRY_VERIFY2_WITH_TIMEOUT(printed(local).contains(qsl("[ ALERT ] - Disconnected")), qPrintable(printed(local)), 10000);
+        QTRY_VERIFY2_WITH_TIMEOUT(printed(local).contains(qsl("- Disconnected, as requested.")), qPrintable(printed(local)), 10000);
         QVERIFY2(!printed(local).contains(qsl(" gone\n")), qPrintable(printed(local)));
         QVERIFY(session.shutdown(false));
     }

@@ -7,7 +7,7 @@
  *   Copyright (C) 2014-2017 by Ahmed Charles - acharles@outlook.com       *
  *   Copyright (C) 2014-2015 by Florian Scheel - keneanung@googlemail.com  *
  *   Copyright (C) 2015, 2017-2019, 2021-2022, 2025-2026 by Stephen Lyons  *
- *                                               - slysven@virginmedia.com *
+ *                                                        - slysven1@pm.me *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -565,6 +565,7 @@ private:
     QString parseGUIVersionFromJSON(const QJsonObject& json);
     QString parseGUIUrlFromJSON(const QJsonObject& json);
     bool parseGUIBaseUiDeclinedFromJSON(const QJsonObject& json);
+    bool parseGUIUpgradeDeclinedFromJSON(const QJsonObject& json);
     void downloadAndInstallGUIPackage(const QString& packageName, const QString& fileName, const QString& url);
     void installDownloadedGUIPackage(const QString& packagePath, const QString& packageVersion);
     void handleGUIPackageInstallationAndUpgrade(QJsonDocument document);
@@ -633,6 +634,8 @@ private:
     // getConnectionState() reports HostLookupState during DNS lookup.
     bool mLookingUpHost = false;
     int mReconnectsOnStack = 0;
+    // The attempt whose connection the innermost reconnect is aborting
+    quint64 mAbortedAttempt = 0;
     // How many of the connection attempts started for the current connect - one per address
     // family the lookup turned up - have yet to succeed or fail.
     int mPendingConnectionAttempts = 0;
@@ -647,7 +650,7 @@ private:
     // on with every connectIt(), so a callback from a lookup a later call
     // superseded would pair its own host name with the newer port.
     int mHostLookupId = -1;
-    // Counted so that a failure can tell when a sysDisconnectionEvent handler has already dialled again
+    // Counted so that the end of a connection or attempt can tell when a trigger or handler has already dialled again
     quint64 mConnectAttempts = 0;
     int mLoopbackProcessingDepth = 0;
     std::queue<int> mCommandQueue;
@@ -681,6 +684,28 @@ private:
     bool iac = false;
     bool iac2 = false;
     bool insb = false;
+    // Whether the text for TBuffer is inside an ANSI string sequence (OSC, DCS, SOS, PM or APC), by
+    // TBuffer::translateToPlainText()'s rules: the BEL that ends one is its terminator and not a bell.
+    // Fed every byte cTelnet puts into cleandata, a replay's too, as both reach the same TBuffer state; the
+    // carriage return slot_timerPosting() adds is left out, as it ends nothing (endsStringSequence()).
+    class StringSequenceTracker
+    {
+    public:
+        void feed(const char* bytes, size_t length);
+        void feed(const char byte) { feed(&byte, 1); }
+        bool open() const { return mOpen; }
+        void reset()
+        {
+            mOpen = false;
+            mEscapePending = false;
+        }
+
+    private:
+        bool mOpen = false;
+        // The last byte fed was an ESC, which the next one can make an introducer or, inside a sequence, a String Terminator
+        bool mEscapePending = false;
+    };
+    StringSequenceTracker mStringSequence;
     // Set once a subnegotiation passes the size cap: drop the rest of it until
     // IAC SE instead of buffering or leaking the unterminated payload.
     bool mDiscardingOversizedSubnegotiation = false;

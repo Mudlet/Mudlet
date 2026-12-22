@@ -1,7 +1,7 @@
 #ifndef TGAMEDETAILS_H
 #define TGAMEDETAILS_H
 /***************************************************************************
- *   Copyright (C) 2022 by Stephen Lyons - slysven@virginmedia.com         *
+ *   Copyright (C) 2022 by Stephen Lyons - slysven1@pm.me                  *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -1053,6 +1053,66 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "character, buffs, quests and combat, tabbed chat, and a mapper fed by GMCP "
                  "Room.Info with click-to-walk. GA is sent after every prompt, and tocgui off "
                  "turns the interface off again."
+                 "\n\n"
+                 "New players welcome."),
+             GameDetail::OwnUi::ClientGui},
+            {qsl("Efferdland"),
+             qsl("efferdland.de"),
+             31416,
+             true,
+             qsl("<a href='https://efferdland.de/'>Website</a><br>"
+                 "<a href='https://github.com/Hutschat/EL_mudlet'>Mudlet package</a><br>"
+                 "<a href='https://discord.gg/8YE3bb6Kz'>Discord</a>"),
+             qsl(":/icons/efferdland_120x30.png"),
+             qsl("Efferdland (formerly AnderLand) is a German-language fantasy MUD running on "
+                 "LDMud. Pick a race - from dwarves, elves and hobbits to orcs, ogres and "
+                 "goblins - join a guild and explore a large hand-written world of "
+                 "towns, forests, plains, mountains and islands."
+                 "\n\n"
+                 "New characters start next to Mupfelinchen, who takes them to Mittwelt, a "
+                 "newbie area with its own park, woods and village. Your character charts the "
+                 "world with an in-game map, and the map grows with the mapping skill."
+                 "\n\n"
+                 "In Mudlet the game's interface installs itself on login through GMCP "
+                 "Client.GUI and keeps itself up to date: health, mana and poison bars, a "
+                 "mapper fed by GMCP Room.Info with Mittwelt and the rooms around your race's "
+                 "starting point already drawn, a legend for taverns, shops, guilds and other "
+                 "special rooms, channel tabs with timestamps, and speedwalk by double-click. "
+                 "GA is sent after every prompt; 'gui aus' removes the interface, 'gui an' "
+                 "brings it back."
+                 "\n\n"
+                 "Plain telnet on port 31415 works too. Blind players can connect to "
+                 "blindmud.de instead, which starts in a screen-reader friendly mode. A "
+                 "channel is mirrored to Discord, and the MUD is connected to Intermud 2 "
+                 "and 3. Players should understand German."),
+             GameDetail::OwnUi::ClientGui},
+            {qsl("Vampire Wars - The Final Sunset"),
+             qsl("godwars.net"),
+             4888,
+             false,
+             qsl("<a href='https://www.godwars.net/~caine/vw/'>Website</a><br>"
+                 "<a href='https://www.godwars.net/~caine/vw/play/'>Play in the browser</a><br>"
+                 "<a href='https://discord.gg/u8AKcMs46J'>Discord</a>"),
+             qsl(":/icons/vampirewars_480x120.png"),
+             qsl("Vampire Wars: The Final Sunset is a free player-killing MUD of vampires and "
+                 "the Knights who hunt them, set in the 1920s and running since 2001."
+                 "\n\n"
+                 "Start in Chicago and ride the trains and steamships to New York, New Orleans, "
+                 "London, Paris, Rome, Berlin, Shanghai, Yokohama and beyond. Join one of eight "
+                 "vampire clans or take the Knight's vows, and fight for heads, generation and "
+                 "territory."
+                 "\n\n"
+                 "Between wars there are world bosses, Mythical quests tied to the crafting "
+                 "professions, rum runs past Prohibition agents, a new story every month, a "
+                 "nightly newspaper, card tables in the speakeasies, achievements and a monthly "
+                 "ladder. New players start with a guided walk through Union Station and can "
+                 "find a mentor."
+                 "\n\n"
+                 "In Mudlet the game's own interface installs and updates itself through GMCP "
+                 "Client.GUI: a character card, health, mana, move and blood gauges, daily "
+                 "tasks, tabbed chat, and a mapper fed by GMCP Room.Info with the starting rooms "
+                 "already drawn and double-click to walk. GA is sent after every prompt, and gui "
+                 "off turns the interface off again."
                  "\n\n"
                  "New players welcome."),
              GameDetail::OwnUi::ClientGui},

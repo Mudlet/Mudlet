@@ -208,14 +208,23 @@ private slots:
                  "the Triggers heading and its sidebar row took different pictures");
         QCOMPARE(hueOf(sidebarRowFor(EditorViewType::cmKeysView)->icon()), -1.0);
         const qreal add = hueOf(mpEditor->mAddItem->icon());
-        QVERIFY2(closeTo(add, uiDesign::scmIdentity_add), qPrintable(qsl("Add is not the green of its old plus: hue %1").arg(add)));
+        QVERIFY2(closeTo(add, uiDesign::scmIdentity_add), qPrintable(qsl("Add is not the blue it shares with Add Group: hue %1").arg(add)));
         const qreal deleted = hueOf(mpEditor->mDeleteItem->icon());
         QVERIFY2(closeTo(deleted, uiDesign::scmIdentity_delete), qPrintable(qsl("Delete is not the red of its old cross: hue %1").arg(deleted)));
-        QCOMPARE(hueOf(mpEditor->mSaveItem->icon()), -1.0);
+        const qreal save = hueOf(mpEditor->mSaveItem->icon());
+        QVERIFY2(closeTo(save, uiDesign::scmIdentity_save), qPrintable(qsl("Save is not green: hue %1").arg(save)));
+        // The middle of the disk, between its shutter and its label, where only a wash would paint
+        const auto middleAlpha = [](const QIcon& icon) {
+            const QImage image = icon.pixmap(96).toImage();
+            return image.pixelColor(image.width() / 2, image.height() * 21 / 48).alpha();
+        };
+        QCOMPARE(middleAlpha(mpEditor->mSaveItem->icon()), 0);
+        QVERIFY2(middleAlpha(mpEditor->mDeleteItem->icon()) > 0, "Delete lost the wash only Save goes without");
 
         mudlet::self()->setColouredIcons(false);
         QCOMPARE(hueOf(sidebarRowFor(EditorViewType::cmTriggerView)->icon()), -1.0);
         QCOMPARE(hueOf(mpEditor->mAddItem->icon()), -1.0);
+        QCOMPARE(hueOf(mpEditor->mSaveItem->icon()), -1.0);
     }
 };
 

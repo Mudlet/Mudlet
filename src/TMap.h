@@ -4,8 +4,7 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
- *   Copyright (C) 2014-2016, 2018-2023 by Stephen Lyons                   *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2014-2016, 2018-2023 by Stephen Lyons - slysven1@pm.me  *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -79,6 +78,8 @@ class TMap : public QObject
     // Allows the functional test to put recording map views in place of the GUI's:
     friend class FrontendRoutingContractTest;
     friend class MapMouseInteractionTest;
+    // Allows it to press OK while a map operation is under way:
+    friend class AreaPropertiesDialogTest;
 
 public:
     // Host settings the 2D map keeps a copy of to draw with, and those a 3D view sets itself up from

@@ -2,7 +2,7 @@
  *   Copyright (C) 2002-2005 by Tomas Mecir - kmuddy@kmuddy.com            *
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2013-2014, 2017-2019, 2021-2022, 2025-2026              *
- *                              by Stephen Lyons - slysven@virginmedia.com *
+ *                                       by Stephen Lyons - slysven1@pm.me *
  *   Copyright (C) 2014-2017 by Ahmed Charles - acharles@outlook.com       *
  *   Copyright (C) 2015 by Florian Scheel - keneanung@googlemail.com       *
  *   Copyright (C) 2016 by Ian Adkins - ieadkins@gmail.com                 *
@@ -45,6 +45,7 @@
 #include "GMCPAuthenticator.h"
 #include "TTextCodec.h"
 #include "TEncodingHelper.h"
+#include "TStringUtils.h"
 #include "utils.h"
 #include "discord.h"
 #include "TAppFrontend.h"
@@ -154,6 +155,52 @@ static int textRunEnd(const char* buffer, const int from, const int to)
         ++i;
     }
     return i;
+}
+
+// The bytes that, straight after an ESC, open an OSC, DCS, SOS, PM or APC string sequence in TBuffer::translateToPlainText()
+static bool stringSequenceIntroducer(const char ch)
+{
+    return ch == ']' || ch == 'P' || ch == 'X' || ch == '^' || ch == '_';
+}
+
+// A sequence ends at whichever comes first of a BEL, the String Terminator (ESC \) and the end of its line
+// (endsStringSequence()), as in TBuffer::translateToPlainText(). A sequence longer than TBuffer buffers is still
+// consumed up to one of those, so there is no length limit here.
+void cTelnet::StringSequenceTracker::feed(const char* bytes, const size_t length)
+{
+    const char* const end = bytes + length;
+    const char* next = bytes;
+    while (next < end) {
+        if (mOpen) {
+            // Every byte inside a sequence can be one of its endings or the ESC of its String Terminator, so each
+            // is looked at. An ESC inside one opens nothing: it either starts the String Terminator or is payload.
+            const char ch = *next++;
+            if (ch == TN_BELL || endsStringSequence(ch) || (mEscapePending && ch == '\\')) {
+                mOpen = false;
+                mEscapePending = false;
+            } else {
+                mEscapePending = ch == CHAR_ESC;
+            }
+            continue;
+        }
+        if (mEscapePending) {
+            mEscapePending = false;
+            if (stringSequenceIntroducer(*next)) {
+                mOpen = true;
+                ++next;
+                continue;
+            }
+            // Any other byte leaves the ESC as a CSI, a character set designation, a short escape or a stray
+            // one, none of which can open a sequence with a later byte; another ESC is looked at afresh below.
+        }
+        // Outside a sequence only the byte after each ESC counts, and the ESCs are found a run at a time
+        const auto* escape = static_cast<const char*>(std::memchr(next, CHAR_ESC, static_cast<size_t>(end - next)));
+        if (!escape) {
+            return;
+        }
+        mEscapePending = true;
+        next = escape + 1;
+    }
 }
 
 // Upper bound on a single telnet subnegotiation (IAC SB ... IAC SE). Real ones
@@ -281,6 +328,10 @@ void cTelnet::reset()
     command = "";
     mMudData = "";
     mMxpDetectionTail.clear();
+    if (auto* pModel = mpHost ? mpHost->mainConsoleModelOrNull() : nullptr) {
+        pModel->buffer.resetCustomEscapeState();
+    }
+
     mDeferredInput.clear();
 
     mServerRequestedSGA = false;
@@ -315,6 +366,8 @@ void cTelnet::reset()
     if (auto* pModel = mpHost->mainConsoleModelOrNull()) {
         pModel->buffer.resetSequenceParserState();
     }
+    // In step with TBuffer, so the new game's first BEL is not taken for the end of the old game's sequence
+    mStringSequence.reset();
 
     // A fresh connection: the player has not interacted yet, so an unsolicited Char.Login.URL must
     // not auto-open the browser until they do (see Host::userSentInputThisConnection()).
@@ -821,6 +874,7 @@ void cTelnet::connectIt(const QString& address, int port)
         // Held so the profile outlives this: each abort reports the connection it ends, and a handler of that
         // may close the profile
         ++mReconnectsOnStack;
+        mAbortedAttempt = mConnectAttempts;
         if (mSocket_ipV4.state() != QAbstractSocket::UnconnectedState) {
 #if defined(DEBUG_TELNET) && (DEBUG_TELNET & 4)
             qDebug().noquote().nospace() << "cTelnet::cTelnet::connectIt(" << address << ", " << port << ") INFO - IPv4 socket not disconnected, aborting exisiting connection.";
@@ -958,6 +1012,21 @@ void cTelnet::abortConnection()
     closeTransport();
 }
 
+// The OS socket carrying the connection, or null. Through a proxy that is Qt's inner socket to the proxy, as the outer
+// socket's descriptor is then none of ours: for SOCKS5 a counter naming whatever file this process has open under it.
+static const QAbstractSocket* transportSocket(const QAbstractSocket& socket, const bool viaProxy)
+{
+    if (!viaProxy && tcpSocketConnectedTo(socket.socketDescriptor(), socket.peerAddress(), socket.peerPort())) {
+        return &socket;
+    }
+    for (const auto* pInner : socket.findChildren<QTcpSocket*>()) {
+        if (pInner->proxy().type() == QNetworkProxy::NoProxy && tcpSocketConnectedTo(pInner->socketDescriptor(), pInner->peerAddress(), pInner->peerPort())) {
+            return pInner;
+        }
+    }
+    return nullptr;
+}
+
 // Natively, as Qt cannot half-close a socket
 static void stopSending(const qintptr socketDescriptor)
 {
@@ -997,9 +1066,14 @@ void cTelnet::terminateConnection(std::function<void()> ended)
         // Unread incoming data makes our close a reset, as does data the game sends after it, and a Windows
         // peer then discards what it has received but not read, the line just sent included
         if (ended && mpSocket->bytesToWrite() == 0) {
-            stopSending(mpSocket->socketDescriptor());
-            readUntilTheGameCloses(std::move(ended));
-            return;
+            if (const auto* pTransport = transportSocket(*mpSocket, mConnectViaProxy)) {
+                // Qt's socket to a proxy may still hold what was sent, which a half-close would throw away
+                if (pTransport->bytesToWrite() == 0) {
+                    stopSending(pTransport->socketDescriptor());
+                }
+                readUntilTheGameCloses(std::move(ended));
+                return;
+            }
         }
         readWhatIsLeft();
     }
@@ -1329,6 +1403,11 @@ void cTelnet::slot_send_login()
 
 void cTelnet::slot_send_pass()
 {
+    // A masked prompt can still be given the keychain's own answer (see sendOutstandingAutoLoginPassword()),
+    // and the file's copy may be older than that
+    if (!mpHost->isRemoteEchoingActive() || mCharacterModeDetected) {
+        mpHost->useEncryptedFilePasswordWhileKeychainIsSilent();
+    }
     if (!mpHost->getPass().isEmpty()) {
         qDebug() << "Auto-login: Sending password (timer-based, independent of ECHO mode)";
         // Not a game command, so sendData() does not arm the timeout for this
@@ -1471,7 +1550,12 @@ void cTelnet::slot_socketConnected()
     // Leaves what the queued reads have not caught up with in the socket rather than in memory
     mpSocket->setReadBufferSize(1024 * 1024);
     reset();
-    setKeepAlive(mpSocket->socketDescriptor());
+    if (const auto* pTransport = transportSocket(*mpSocket, mConnectViaProxy)) {
+        setKeepAlive(pTransport->socketDescriptor());
+    } else {
+        // Qt hands this on to its own connection to a proxy, but with the system's timings
+        mpSocket->setSocketOption(QAbstractSocket::KeepAliveOption, 1);
+    }
     // A proxied connection's descriptor is not the game's, whether the proxy is the profile's or one set in the
     // system's settings
     mNetworkLatencyFromKernel =
@@ -1642,9 +1726,13 @@ void cTelnet::finishDisconnection()
     bool sslerr = false;
 #endif
     // Taken before any trigger or handler below runs: one that reconnects starts a dial, which the transport's state
-    // then shows instead of the connection that ended
+    // then shows instead of the connection that ended, and which invalidates the connection timer
     const bool adopted = connectionAdopted();
     const QString transportCloseReason = mTransportCloseReason;
+    const auto timeOffset = mConnectionTimer.isValid() ? mConnectionTimer.elapsed() : 0;
+    const quint64 attemptsBefore = mConnectAttempts;
+    // The connection a reconnect is aborting, not one a handler dialled since
+    const bool abortedByReconnect = reconnectOnStack() && mConnectAttempts == mAbortedAttempt;
 
     // A drain's deferred input was read before the connection closed, and no
     // later read will come to take it in
@@ -1679,7 +1767,6 @@ void cTelnet::finishDisconnection()
     }
     emit signal_disconnected(mpHost);
 
-    const quint64 attemptsBeforeEvent = mConnectAttempts;
     // Double-check Host is still valid before raising event
     if (mpHost && !mpHost->isClosingDown()) {
         // A handler that reconnects clears this for its own attempt, but the end being reported was still the user's
@@ -1692,15 +1779,14 @@ void cTelnet::finishDisconnection()
         }
     }
 
-    // If mConnectionTimer has never been started then its ::elapsed() is NOT usable:
-    const auto timeOffset = mConnectionTimer.isValid() ? mConnectionTimer.elapsed() : 0;
     const QString msg = tr("[ INFO ]  - Connection time: %1.").arg(connectionTimeText(timeOffset));
     inflateEnd(&mZstream);
     mNeedDecompression = false;
     reset();
 
-    // Taken before a refused certificate sets it as well
-    const bool requested = mDontReconnect;
+    // Taken before a refused certificate sets it as well. A reconnect ending a connection was asked for too, and the
+    // socket's error is still the one an earlier connection ended with
+    const bool requested = mDontReconnect || abortedByReconnect;
     bool announced = false;
     if (!mpHost->isClosingDown()) {
 #if !defined(QT_NO_SSL)
@@ -1725,7 +1811,7 @@ void cTelnet::finishDisconnection()
 
             sslerr = !sslErrors.isEmpty() && !mpHost->mSslIgnoreAll;
             QStringList reasons;
-            if (mDontReconnect) {
+            if (requested) {
                 //: A reason why a secure connection to a game server ended, listed with the certificate errors that also ended it
                 reasons.append(tr("User Disconnected"));
             } else if (handshakeFailedBeforeCertificate) {
@@ -1821,7 +1907,8 @@ void cTelnet::finishDisconnection()
     // Always display the connection time:
     postMessage(msg);
 
-    const bool reconnecting = mRedialFollows || reconnectOnStack() || mConnectAttempts != attemptsBeforeEvent || (mAutoReconnect && !mDontReconnect && timeOffset >= 5000);
+    const bool redialled = mConnectAttempts != attemptsBefore;
+    const bool reconnecting = mRedialFollows || reconnectOnStack() || redialled || (mAutoReconnect && !mDontReconnect && timeOffset >= 5000);
     if (announced && !reconnecting && !mpHost->isClosingDown()) {
         if (const QString hint = TAppFrontend::instance()->reconnectHint(); !hint.isEmpty()) {
             //: Shown after the connection to the game has ended; %1 is a sentence saying how to connect again, e.g. "Use Games ▸ Reconnect (Alt+R) to connect."
@@ -1848,8 +1935,8 @@ void cTelnet::finishDisconnection()
     }
 
     // And if the conditions are right start the reconnection attempt straight
-    // away:
-    if (mAutoReconnect && !mDontReconnect && timeOffset >= 5000) {
+    // away, unless a trigger or handler already has - dialling again would abandon its attempt:
+    if (mAutoReconnect && !mDontReconnect && !redialled && timeOffset >= 5000) {
         if (mHostAddressChanged && mpHost) {
             connectIt(mpHost->getUrl(), mpHost->getPort());
         } else {
@@ -5329,6 +5416,22 @@ bool cTelnet::parseGUIBaseUiDeclinedFromJSON(const QJsonObject& json)
     return baseUiJSON.isString() && !baseUiJSON.toString().trimmed().compare(qsl("false"), Qt::CaseInsensitive);
 }
 
+// A game whose package keeps itself up to date from Lua offers it with
+// Client.GUI {"upgrade": false}, to have it installed when it is missing and left
+// alone otherwise: the package's own update resets the recorded version, so the
+// next offer would replace the updated copy. The string "false" is taken too, as
+// for "baseui" above.
+bool cTelnet::parseGUIUpgradeDeclinedFromJSON(const QJsonObject& json)
+{
+    const auto upgradeJSON = json.value(qsl("upgrade"));
+
+    if (upgradeJSON.isBool()) {
+        return !upgradeJSON.toBool();
+    }
+
+    return upgradeJSON.isString() && !upgradeJSON.toString().trimmed().compare(qsl("false"), Qt::CaseInsensitive);
+}
+
 // Helper function to download and install the GUI package
 void cTelnet::downloadAndInstallGUIPackage(const QString& packageName, const QString& fileName, const QString& url)
 {
@@ -5393,7 +5496,7 @@ void cTelnet::handleGUIPackageInstallationAndUpgrade(QJsonDocument document)
         // Package is not installed, initiate the download
         mServerPackageVersion = version;
         downloadAndInstallGUIPackage(packageName, fileName, url);
-    } else if (mpHost->mServerGUI_Package_version != version) {
+    } else if (mpHost->mServerGUI_Package_version != version && !parseGUIUpgradeDeclinedFromJSON(json)) {
         // Check if the version is different and handle the upgrade
         postMessage(tr("[ INFO ]  - Upgrading the GUI to new version '%1' from version '%2'\n"
                        "(url='%3').")
@@ -5512,7 +5615,8 @@ void cTelnet::setGMCPVariables(QByteArrayView msg)
         handleGUIPackageInstallationAndUpgrade(document);
 
         if (rawTelnet) {
-            return; // Do not add to the GMCP table
+            // The raw form is not JSON, so gmcp.Client.GUI gets the version and url as JSON would carry them
+            data = document.toJson(QJsonDocument::Compact);
         }
     } else if (packageMessage.startsWith(QLatin1String("Client.Map"), Qt::CaseInsensitive)) {
         mpHost->setMmpMapLocation(fromUtf8KeepingBom(data));
@@ -5777,13 +5881,19 @@ void cTelnet::slot_tlsUpgradeResponse(const bool accepted)
             qWarning() << "cTelnet::slot_tlsUpgradeResponse() WARNING - the connection that advertised a secure port has been replaced, so there is no port to move to; discarding the user's answer.";
             return;
         }
+        // connectToServer() or a game's link can have dialled another game than the profile's, even one on the same host
+        const bool profilesOwnGame = mHostUrl.compare(mpHost->getUrl(), Qt::CaseInsensitive) == 0 && mHostPort == mpHost->getPort();
         disconnectIt();
         mHostPort = securePort;
-        mpHost->setPort(mHostPort);
-        mpHost->mSslTsl = true;
-        mpHost->writeProfileData(QLatin1String("port"), QString::number(mHostPort));
-        mpHost->writeProfileData(QLatin1String("ssl_tsl"), QString::number(Qt::Checked));
-        connectIt(mpHost->getUrl(), mHostPort);
+        if (profilesOwnGame) {
+            mpHost->setPort(mHostPort);
+            mpHost->mSslTsl = true;
+            mpHost->writeProfileData(QLatin1String("port"), QString::number(mHostPort));
+            mpHost->writeProfileData(QLatin1String("ssl_tsl"), QString::number(Qt::Checked));
+        } else {
+            mpHost->mUseTlsThisSession = true;
+        }
+        connectIt(mHostUrl, mHostPort);
     } else {
         disconnectIt();
         mpHost->mAskTlsAvailable = false; // Don't ask next time
@@ -6222,6 +6332,9 @@ void cTelnet::postData(const bool endsWithPromptMarker)
     // What a trigger feedTelnet()s from in here is not this stream's text, so it must not part this
     // stream's EOR from the GA that follows it
     const char promptEndedBy = std::exchange(mPromptEndedBy, 0);
+    if (auto* pModel = mpHost->mainConsoleModelOrNull()) {
+        pModel->buffer.setNextChunkEndsWithPromptMarker(endsWithPromptMarker);
+    }
     mpHost->printOnDisplay(data, true);
     mPromptEndedBy = promptEndedBy;
     if (mpHost->mMMCPServer && !mpHost->mIsRemoteEchoingActive) {
@@ -6756,6 +6869,7 @@ void cTelnet::slot_processReplayChunk()
                 //2. seq. of two IACs
                 iac = false;
                 cleandata += ch;
+                mStringSequence.feed(ch);
                 forgetPromptEnd();
                 command = "";
             } else if (iac && (!insb) && ((ch == TN_WILL) || (ch == TN_WONT) || (ch == TN_DO) || (ch == TN_DONT))) {
@@ -6808,12 +6922,14 @@ void cTelnet::slot_processReplayChunk()
             // bell, so the run branch would measure an empty run and put the loop
             // back on the same byte for ever.
             cleandata += ch;
+            mStringSequence.feed(ch);
             forgetPromptEnd();
         } else if (ch != '\r' && ch != '\0') {
             // Nearly all of a chunk is text that goes straight through, so it
             // goes across a run at a time rather than a byte at a time:
             const int runEnd = textRunEnd(loadBuffer, i, datalen);
             cleandata.append(loadBuffer + i, runEnd - i);
+            mStringSequence.feed(loadBuffer + i, static_cast<size_t>(runEnd - i));
             i = runEnd - 1;
             forgetPromptEnd();
         }
@@ -6824,11 +6940,13 @@ void cTelnet::slot_processReplayChunk()
                 mGA_Driver = true;
                 // '\xff' marks the line as a prompt for isPrompt() and prompt triggers, as on the socket path
                 cleandata.push_back('\xff');
+                mStringSequence.feed('\xff');
                 gotPrompt(cleandata);
                 cleandata = "";
                 emit signal_promptReceived();
             } else {
                 cleandata.push_back('\n');
+                mStringSequence.feed('\n');
                 ++forcedOffPrompts;
             }
         }
@@ -7125,6 +7243,7 @@ void cTelnet::processSocketData(char* in_buffer, int amount, const bool loopback
                 //2. seq. of two IACs
                 iac = false;
                 cleandata += ch;
+                mStringSequence.feed(ch);
                 forgetPromptEnd();
                 command = "";
             } else if (iac && (!insb) && ((ch == TN_WILL) || (ch == TN_WONT) || (ch == TN_DO) || (ch == TN_DONT))) {
@@ -7341,8 +7460,12 @@ Some data loss is likely - please mention this problem to the game admins.)",
             }
         } else if (ch == TN_BELL) {
             // detected here rather than in TTextEdit so it fires once per
-            // received bell, not on every screen refresh
-            emit signal_bell();
+            // received bell, not on every screen refresh; the one that ends a
+            // string sequence is that sequence's terminator, not a bell
+            if (!mStringSequence.open()) {
+                emit signal_bell();
+            }
+            mStringSequence.feed(ch);
             cleandata += ch;
             forgetPromptEnd();
         } else if (ch != '\r' && ch != '\0') {
@@ -7350,6 +7473,7 @@ Some data loss is likely - please mention this problem to the game admins.)",
             // goes across a run at a time rather than a byte at a time:
             const int runEnd = textRunEnd(buffer, i, datalen);
             cleandata.append(buffer + i, runEnd - i);
+            mStringSequence.feed(buffer + i, static_cast<size_t>(runEnd - i));
             i = runEnd - 1;
             forgetPromptEnd();
         }
@@ -7359,6 +7483,7 @@ Some data loss is likely - please mention this problem to the game admins.)",
                 mGA_Driver = true;
 
                 cleandata.push_back('\xff');
+                mStringSequence.feed('\xff');
                 recvdGA = false;
                 gameSpoke = true;
                 gotPrompt(cleandata);
@@ -7368,6 +7493,7 @@ Some data loss is likely - please mention this problem to the game admins.)",
             } else {
                 // Not posted here: a script's trigger for this text has to see this read's GMCP, as it runs after that
                 cleandata.push_back('\n');
+                mStringSequence.feed('\n');
                 recvdGA = false;
                 ++forcedOffPrompts;
             }
