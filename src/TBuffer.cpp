@@ -2,7 +2,7 @@
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2014-2018, 2020, 2022-2024, 2026 by Stephen Lyons       *
- *                                               - slysven@virginmedia.com *
+ *                                                        - slysven1@pm.me *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -217,11 +217,11 @@ void appendHtmlEscaped(QString& s, const QChar* text, const qsizetype length)
     qsizetype runStart = 0;
     for (qsizetype i = 0; i < length; ++i) {
         const char16_t c = text[i].unicode();
-        if (c != u'<' && c != u'>') {
+        if (c != u'<' && c != u'>' && c != u'&') {
             continue;
         }
         s.append(text + runStart, i - runStart);
-        s.append(c == u'<' ? QLatin1StringView("&lt;") : QLatin1StringView("&gt;"));
+        s.append(c == u'<' ? QLatin1StringView("&lt;") : c == u'>' ? QLatin1StringView("&gt;") : QLatin1StringView("&amp;"));
         runStart = i + 1;
     }
     s.append(text + runStart, length - runStart);
@@ -314,18 +314,6 @@ constexpr size_t MAX_OSC_SEQUENCE_LENGTH = 4096;
 
 // How much of a discarded string sequence to quote in the warning about it
 constexpr size_t STRING_SEQUENCE_EXCERPT_LENGTH = 40;
-
-// Whether a byte ends the line a string sequence (OSC, DCS, SOS, PM or APC)
-// started on, and with it the sequence: everything CHAR_IS_COMMIT_CHAR() calls
-// the end of a line except the carriage return. cTelnet strips the game's own
-// carriage returns and injects one of its own once the game goes quiet, to
-// flush a line that is still arriving (cTelnet::slot_timerPosting()), so
-// treating that one as an ending would cut a payload short merely for being
-// bigger than one network packet timeout's worth of data
-bool endsStringSequence(const char byte)
-{
-    return byte != CHAR_CARRIAGE_RETURN && CHAR_IS_COMMIT_CHAR(byte);
-}
 
 // How much of a chunk the multi-byte decoders may see. cTelnet strips the game's carriage returns
 // (readPipe()) and appends one as a flush marker when the game pauses mid-line (slot_timerPosting()).
@@ -966,6 +954,8 @@ TBuffer::TBuffer(const TBuffer& other)
 , mForeGroundColor(other.mForeGroundColor)
 , mForeGroundColorLight(other.mForeGroundColorLight)
 , mBackGroundColor(other.mBackGroundColor)
+, mForeGroundAnsiIndex(other.mForeGroundAnsiIndex)
+, mBackGroundAnsiIndex(other.mBackGroundAnsiIndex)
 , mpHost(other.mpHost)
 , mBold(other.mBold)
 , mBoldAsked(other.mBoldAsked)
@@ -1086,6 +1076,8 @@ TBuffer& TBuffer::operator=(const TBuffer& other)
         mForeGroundColor = other.mForeGroundColor;
         mForeGroundColorLight = other.mForeGroundColorLight;
         mBackGroundColor = other.mBackGroundColor;
+        mForeGroundAnsiIndex = other.mForeGroundAnsiIndex;
+        mBackGroundAnsiIndex = other.mBackGroundAnsiIndex;
         mpHost = other.mpHost;
         mBold = other.mBold;
         mBoldAsked = other.mBoldAsked;
@@ -1256,9 +1248,18 @@ void TBuffer::updateColors()
     mMagenta = pH->mMagenta;
     mLightWhite = pH->mLightWhite;
     mWhite = pH->mWhite;
-    mForeGroundColor = pH->mFgColor;
-    mForeGroundColorLight = pH->mFgColor;
-    mBackGroundColor = pH->mBgColor;
+    // Text still to come keeps its SGR colours, taking any ANSI one from the new palette
+    if (mForeGroundAnsiIndex >= 0) {
+        setAnsiForeground(mForeGroundAnsiIndex);
+    } else if (mForeGroundAnsiIndex == csmHostColorIndex) {
+        mForeGroundColor = pH->mFgColor;
+        mForeGroundColorLight = pH->mFgColor;
+    }
+    if (mBackGroundAnsiIndex >= 0) {
+        setAnsiBackground(mBackGroundAnsiIndex);
+    } else if (mBackGroundAnsiIndex == csmHostColorIndex) {
+        mBackGroundColor = pH->mBgColor;
+    }
 }
 
 QPoint TBuffer::getEndPos()
@@ -1539,6 +1540,16 @@ void TBuffer::endLocalFeedSequences()
 
 void TBuffer::translateToPlainText(std::string& incoming, const bool isFromServer)
 {
+    //******start of ai snippet
+    // Intercept custom in-band escape sequences (e.g., BatMUD ESC<nn...ESC>nn) before ANSI parsing.
+    // Returns immediately (zero overhead) when no custom delimiters are registered on mpHost.
+    // Intercept custom in-band escape sequences (e.g., BatMUD ESC<nn...ESC>nn) before ANSI parsing.
+    // Returns immediately (zero overhead) when no custom delimiters are registered on mpHost.
+    if (isFromServer && mpHost && mpHost->hasCustomEscapeDelimiters()) {
+        processCustomEscapeStream(incoming);
+    }
+
+    //****end of ai snippet
     // The mGot... latches and mIncompleteSequenceBytes persist between calls so
     // that a sequence split across Game Server packets still parses.
     // Locally generated text (feedTriggers(), MMCP chat messages, MXP
@@ -1902,6 +1913,8 @@ void TBuffer::parseChunk(
                 // Only SGR may come between the bytes of a double-byte character:
                 flushPendingLead();
             }
+            // cTelnet::StringSequenceTracker repeats the string sequence introducers below and the endings of those
+            // sequences, so that the BEL ending one does not ring the bell: a change to either goes into both.
             if (ch == '[' || ch == ']') {
                 mGotCSI = (ch == '[');
                 mGotOSC = (ch == ']');
@@ -2589,6 +2602,8 @@ TBuffer::ParseState TBuffer::parseState() const
     state.foreground = mForeGroundColor;
     state.foregroundLight = mForeGroundColorLight;
     state.background = mBackGroundColor;
+    state.foregroundAnsiIndex = mForeGroundAnsiIndex;
+    state.backgroundAnsiIndex = mBackGroundAnsiIndex;
     state.pendingLeadFormat = mPendingLeadFormat;
     state.incompleteSequenceBytes = mIncompleteSequenceBytes;
     state.decoder = mDecoder;
@@ -2624,7 +2639,8 @@ bool TBuffer::parseStateIs(const ParseState& state) const
            && mUnderline == state.underline && mUnderlineWavy == state.underlineWavy && mUnderlineDotted == state.underlineDotted && mUnderlineDashed == state.underlineDashed && mBlink == state.blink
            && mFastBlink == state.fastBlink && mConcealed == state.concealed && mHyperlinkActive == state.hyperlinkActive && mAltFont == state.altFont && mPendingLead == state.pendingLead
            && mDecoder == state.decoder && mIncompleteSequenceBytes == state.incompleteSequenceBytes && mForeGroundColor == state.foreground && mForeGroundColorLight == state.foregroundLight
-           && mBackGroundColor == state.background && mPendingLeadFormat == state.pendingLeadFormat && mBoldAsked == state.boldAsked;
+           && mBackGroundColor == state.background && mForeGroundAnsiIndex == state.foregroundAnsiIndex && mBackGroundAnsiIndex == state.backgroundAnsiIndex
+           && mPendingLeadFormat == state.pendingLeadFormat && mBoldAsked == state.boldAsked;
 }
 
 void TBuffer::setParseState(const ParseState& state)
@@ -2632,6 +2648,8 @@ void TBuffer::setParseState(const ParseState& state)
     mForeGroundColor = state.foreground;
     mForeGroundColorLight = state.foregroundLight;
     mBackGroundColor = state.background;
+    mForeGroundAnsiIndex = state.foregroundAnsiIndex;
+    mBackGroundAnsiIndex = state.backgroundAnsiIndex;
     mPendingLeadFormat = state.pendingLeadFormat;
     mIncompleteSequenceBytes = state.incompleteSequenceBytes;
     mDecoder = state.decoder;
@@ -2863,6 +2881,8 @@ void TBuffer::resetCurrentTextFormat()
     mForeGroundColor = mpHost->mFgColor;
     mForeGroundColorLight = mpHost->mFgColor;
     mBackGroundColor = mpHost->mBgColor;
+    mForeGroundAnsiIndex = csmHostColorIndex;
+    mBackGroundAnsiIndex = csmHostColorIndex;
     mBold = false;
     mBoldAsked = false;
     mItalics = false;
@@ -3043,6 +3063,8 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch, con
     if (line.isEmpty() && ch == '\r') {
         return;
     }
+    // A GA or EOR with no text since the last line ending; decided before the blank-line setting fills the line
+    const bool emptyPrompt = line.isEmpty() && ch == '\xff';
     // Qt struggles to report blank lines on Windows to screen readers, this is a workaround
     // https://bugreports.qt.io/browse/QTBUG-105035
     if (Q_UNLIKELY(line.isEmpty())) {
@@ -3061,10 +3083,20 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch, con
         qWarning() << "TBuffer::translateToPlainText(...) WARNING: mismatch in new text "
                       "data character and attribute data items!";
     }
+    // This line ends text a script left open, which wrapLine() held back from the log for more to come.
+    // Inside a pass the enclosing commit's wrap logs it instead, so logging it here would repeat it.
+    if (!lineBuffer.isEmpty() && !lineBuffer.back().isEmpty() && mCommitLineIndices.isEmpty()) {
+        log(lineBuffer.size() - 1, lineBuffer.size() - 1);
+    }
     if (lineBuffer.isEmpty()) {
         appendEmptyLine();
     }
-    if (!lineBuffer.back().isEmpty()) {
+    // Kept so that an empty prompt nothing is written into can put the buffer back as it found it
+    const QString emptyPromptText = emptyPrompt ? line : QString();
+    const bool belowOpenText = !lineBuffer.back().isEmpty();
+    const bool fillsPassLine = emptyPrompt && !belowOpenText && triggerPassRunningOn(static_cast<int>(lineBuffer.size()) - 1);
+    const qint64 openLineTime = timeBuffer.back();
+    if (belowOpenText) {
         if (!line.isEmpty()) {
             lineBuffer << std::move(line);
         } else {
@@ -3109,8 +3141,9 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch, con
     // keeps arrival order, so script output in response follows it, but lines that triggers gag or rewrite
     // are still mirrored as sent; what triggers write into them is held and follows as lines of its own,
     // ahead of any later output. Mirroring at log() below would trade the other way and copy wrapLine()'s
-    // fragments instead of the line as sent.
-    if (Q_UNLIKELY(MudletApp::smMirrorToStdOut)) {
+    // fragments instead of the line as sent. An empty prompt carries no text of the game's to copy; what
+    // triggers write into it is held as for any line.
+    if (Q_UNLIKELY(MudletApp::smMirrorToStdOut) && !emptyPrompt) {
         if (Q_LIKELY(mpModel)) {
             // Read back out of the buffer rather than from line, which every
             // path above has moved from by now
@@ -3127,6 +3160,10 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch, con
     if (auto* pHyperlinkManager = hyperlinkVisibilityManagerOrNull()) {
         pHyperlinkManager->anchorLinksAwaitingTheirLine(lineIndex);
     }
+    const bool printedLineEnded = mpModel && mpModel->mPrintedLineEnded;
+    const bool passCommittedLines = mpModel && mpModel->mPassCommittedLines;
+    const QPoint userCursorBeforePass = mpModel ? mpModel->mUserCursor : QPoint();
+    const int engineCursorBeforePass = mpModel ? mpModel->mEngineCursor : 0;
     if (Q_LIKELY(mpModel)) {
         mpModel->endPrintedLine();
         ++mpModel->mLinesCommitted;
@@ -3150,6 +3187,7 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch, con
     int shownLast = lineIndex;
     bool passRan = false;
     bool passLineTaken = false;
+    bool printedInPass = false;
     if (!mSkipTriggerProcessing) {
         // Color triggers match the colors as received, so a line recolored earlier in the pass keeps its
         // originals; materialisePreTriggerPassLine() copies them lazily as most lines are never touched.
@@ -3183,6 +3221,8 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch, con
         if (mSilenceIncomingLines) {
             silenceCurrentTriggerLine();
         }
+        // Text printed during the pass clears the flag the commit set
+        printedInPass = mpModel && !mpModel->mPrintedLineEnded;
 #ifndef QT_NO_DEBUG
         // A write bypassing materialisePreTriggerPassLine() fails silently (color triggers match the
         // recolored text), so catch it here, wherever earlier triggers moved the line to:
@@ -3222,8 +3262,19 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch, con
             }
         }
     }
+    // An empty prompt the triggers wrote nothing into, deleted or put a line below ends no line of text, so it
+    // leaves the buffer as it found it: the open line it filled stays open, or the line it added below text a
+    // script left open goes again
+    const int lastLine = static_cast<int>(lineBuffer.size()) - 1;
+    const bool dropEmptyPrompt = emptyPrompt && !fillsPassLine && !passLineTaken && linkLooksLine >= 0 && linkLooksLine == lastLine && linkLooksLastLine == linkLooksLine
+                                 && (!belowOpenText || linkLooksLine == lineIndex) && lineBuffer.at(lastLine) == emptyPromptText;
+    // An empty prompt is not copied as it arrives, so for one that stays on screen the text left open above it
+    // is ended here, and what triggers wrote onto it goes out as its line
+    if (emptyPrompt && !dropEmptyPrompt && Q_UNLIKELY(MudletApp::smMirrorToStdOut) && Q_LIKELY(mpModel)) {
+        mpModel->mirrorKeptEmptyPrompt((linkLooksLine >= 0 && !passLineTaken && !fillsPassLine) ? linkLooksLine : -1, emptyPromptText);
+    }
     if (Q_LIKELY(mpModel) && Q_UNLIKELY(mpModel->mNotifier.lineShownConnected())) {
-        const bool shown = (passRan ? shownFirst >= 0 : mCommitLineIndices.last() >= 0) && !passLineTaken;
+        const bool shown = (passRan ? shownFirst >= 0 : mCommitLineIndices.last() >= 0) && !passLineTaken && !dropEmptyPrompt;
         emit mpModel->mNotifier.lineShown(shown ? shownFirst : -1, shown ? shownLast : -1);
     }
 
@@ -3241,9 +3292,9 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch, con
                           && fitsUnwrapped(lineBuffer.at(wrapStartLine), wrapsFromPreviousLine(wrapStartLine) ? mWrapAt : mWrapAt - clampedWrapIndent(mWrapIndent, mWrapAt), mpHost);
     // The lines below it are those nested commits saved the looks of, which the wrap below rewraps too
     const int linesBelowLinkLooks = lastValidLine - linkLooksLastLine;
-    const int addedLines = fitsAsIs ? 0 : wrapLine(wrapStartLine, mWrapAt, mWrapIndent, mWrapHangingIndent);
+    const int addedLines = (fitsAsIs || dropEmptyPrompt) ? 0 : wrapLine(wrapStartLine, mWrapAt, mWrapIndent, mWrapHangingIndent);
     // Not for a line the triggers deleted, nor one a nested commit took over and saved the looks of itself
-    if (linkLooksLine >= 0 && linkLooksLine == wrapStartLine && !passLineTaken) {
+    if (linkLooksLine >= 0 && linkLooksLine == wrapStartLine && !passLineTaken && !dropEmptyPrompt) {
         saveLinkLooks(linkLooksLine, static_cast<int>(buffer.size()) - 1 - linesBelowLinkLooks);
     }
     // The line feed ended this line, so an empty wrapped line left by the
@@ -3252,17 +3303,53 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch, con
         timeBuffer.back() = csmNoTimeStamp;
     }
 
-    // Skip logging if a trigger deleted the line that was being committed;
-    // deleteLines() has already adjusted the deferred logging state
-    if (mCommitLineIndices.takeLast() >= 0) {
+    // Skip logging if a trigger deleted the line that was being committed, or it was an empty prompt that
+    // adds none; deleteLines() has already adjusted the deferred logging state
+    if (mCommitLineIndices.takeLast() >= 0 && !dropEmptyPrompt) {
         log(lineBuffer.size() - 1, lineBuffer.size() - 1);
     } else {
         logTextAppendedBehindPendingLine();
     }
 
+    if (dropEmptyPrompt) {
+        if (belowOpenText) {
+            buffer.pop_back();
+            lineBuffer.pop_back();
+            timeBuffer.pop_back();
+            promptBuffer.pop_back();
+            wrapGapBuffer.pop_back();
+            if (mLineIdsKept) {
+                lineIdBuffer.pop_back();
+            }
+            // A cursor still on the removed line is set back to its place from before the prompt; not clamped, as
+            // isPrompt() depends on the cursors being past the end for an enclosing trigger whose own line was deleted
+            if (Q_LIKELY(mpModel)) {
+                const int lastKeptLine = static_cast<int>(lineBuffer.size()) - 1;
+                if (mpModel->mUserCursor.y() > lastKeptLine) {
+                    mpModel->mUserCursor = userCursorBeforePass;
+                }
+                if (mpModel->mEngineCursor > lastKeptLine) {
+                    mpModel->mEngineCursor = engineCursorBeforePass;
+                }
+            }
+        } else {
+            lineBuffer.back().clear();
+            buffer.back().clear();
+            timeBuffer.back() = openLineTime;
+            promptBuffer.back() = false;
+        }
+        // What is printed next carries on as it would have without the prompt
+        if (Q_LIKELY(mpModel)) {
+            mpModel->mPassCommittedLines = passCommittedLines;
+            if (!printedInPass) {
+                mpModel->mPrintedLineEnded = printedLineEnded;
+            }
+        }
+    }
+
     // Suppress new empty line IFF echoes already created a new empty line
     // i.e. add newline if no added lines or the lastline isn't empty
-    if (addedLines == 0 || !lineBuffer.back().isEmpty()) {
+    if (!dropEmptyPrompt && (addedLines == 0 || !lineBuffer.back().isEmpty())) {
         buffer.emplace_back();
         lineBuffer.push_back(QString());
         timeBuffer.push_back(csmNoTimeStamp);
@@ -3934,6 +4021,58 @@ TChar::AttributeFlags TBuffer::computeCurrentAttributeFlags() const
            | (mConcealed ? TChar::Concealed : TChar::None) | (mBoldAsked || mxpClientBold() ? TChar::BoldAsked : TChar::None);
 }
 
+const QColor& TBuffer::ansiColor(const int index) const
+{
+    switch (index) {
+    case 0:
+        return mBlack;
+    case 1:
+        return mRed;
+    case 2:
+        return mGreen;
+    case 3:
+        return mYellow;
+    case 4:
+        return mBlue;
+    case 5:
+        return mMagenta;
+    case 6:
+        return mCyan;
+    case 7:
+        return mWhite;
+    case 8:
+        return mLightBlack;
+    case 9:
+        return mLightRed;
+    case 10:
+        return mLightGreen;
+    case 11:
+        return mLightYellow;
+    case 12:
+        return mLightBlue;
+    case 13:
+        return mLightMagenta;
+    case 14:
+        return mLightCyan;
+    default:
+        return mLightWhite;
+    }
+}
+
+// An index of 0 to 7 also keeps its bright partner, which bold draws in
+void TBuffer::setAnsiForeground(const int index)
+{
+    mForeGroundAnsiIndex = static_cast<qint8>(index);
+    mForeGroundColor = ansiColor(index);
+    mForeGroundColorLight = ansiColor(index < 8 ? index + 8 : index);
+}
+
+void TBuffer::setAnsiBackground(const int index)
+{
+    mBackGroundAnsiIndex = static_cast<qint8>(index);
+    mBackGroundColor = ansiColor(index);
+}
+
 void TBuffer::decodeSGR38(const SgrParameters& parameters, bool isColonSeparated)
 {
 #if defined(DEBUG_SGR_PROCESSING)
@@ -3977,41 +4116,7 @@ void TBuffer::decodeSGR38(const SgrParameters& parameters, bool isColonSeparated
                 mBold = false;
             }
             mIsDefaultColor = false;
-
-            switch (tag) {
-            case 0:
-                mForeGroundColor = mBlack;
-                mForeGroundColorLight = mLightBlack;
-                break;
-            case 1:
-                mForeGroundColor = mRed;
-                mForeGroundColorLight = mLightRed;
-                break;
-            case 2:
-                mForeGroundColor = mGreen;
-                mForeGroundColorLight = mLightGreen;
-                break;
-            case 3:
-                mForeGroundColor = mYellow;
-                mForeGroundColorLight = mLightYellow;
-                break;
-            case 4:
-                mForeGroundColor = mBlue;
-                mForeGroundColorLight = mLightBlue;
-                break;
-            case 5:
-                mForeGroundColor = mMagenta;
-                mForeGroundColorLight = mLightMagenta;
-                break;
-            case 6:
-                mForeGroundColor = mCyan;
-                mForeGroundColorLight = mLightCyan;
-                break;
-            case 7:
-                mForeGroundColor = mWhite;
-                mForeGroundColorLight = mLightWhite;
-                break;
-            }
+            setAnsiForeground(tag);
 
         } else if (tag < 232) {
             // because color 1-15 behave like normal ANSI colors
@@ -4026,11 +4131,13 @@ void TBuffer::decodeSGR38(const SgrParameters& parameters, bool isColonSeparated
             // 0: 0, 1: 95, 2:135, 3:175, 4:215, 5:255
             mForeGroundColor = QColor(r == 0 ? 0 : (r - 1) * 40 + 95, g == 0 ? 0 : (g - 1) * 40 + 95, b == 0 ? 0 : (b - 1) * 40 + 95);
             mForeGroundColorLight = mForeGroundColor;
+            mForeGroundAnsiIndex = csmDirectColorIndex;
 
         } else {
             const int value = (tag - 232) * 10 + 8;
             mForeGroundColor = QColor(value, value, value);
             mForeGroundColorLight = mForeGroundColor;
+            mForeGroundAnsiIndex = csmDirectColorIndex;
         }
 
     } else if (parameters.at(1) == QLatin1String("2")) {
@@ -4055,6 +4162,7 @@ void TBuffer::decodeSGR38(const SgrParameters& parameters, bool isColonSeparated
             // components are zero
             mForeGroundColor = Qt::black;
         }
+        mForeGroundAnsiIndex = csmDirectColorIndex;
 
         if (parameters.count() >= 3 && !parameters.at(2).isEmpty()) {
             if (speculationStops()) {
@@ -4101,8 +4209,6 @@ void TBuffer::decodeSGR48(const SgrParameters& parameters, bool isColonSeparated
 #if defined(DEBUG_SGR_PROCESSING)
     qDebug() << "    TBuffer::decodeSGR48(" << parameters << "," << isColonSeparated << ") INFO - called";
 #endif
-    bool useLightColor = false;
-
     if (parameters.at(1) == QLatin1String("5")) {
         int tag = 0;
         if (parameters.count() > 2) {
@@ -4134,52 +4240,8 @@ void TBuffer::decodeSGR48(const SgrParameters& parameters, bool isColonSeparated
         }
 
         if (tag < 16) {
-            if (tag >= 8) {
-                tag -= 8;
-                useLightColor = true;
-            } else {
-                useLightColor = false;
-            }
             mIsDefaultColor = false;
-            QColor bgColorLight;
-
-            switch (tag) {
-            case 0:
-                mBackGroundColor = mBlack;
-                bgColorLight = mLightBlack;
-                break;
-            case 1:
-                mBackGroundColor = mRed;
-                bgColorLight = mLightRed;
-                break;
-            case 2:
-                mBackGroundColor = mGreen;
-                bgColorLight = mLightGreen;
-                break;
-            case 3:
-                mBackGroundColor = mYellow;
-                bgColorLight = mLightYellow;
-                break;
-            case 4:
-                mBackGroundColor = mBlue;
-                bgColorLight = mLightBlue;
-                break;
-            case 5:
-                mBackGroundColor = mMagenta;
-                bgColorLight = mLightMagenta;
-                break;
-            case 6:
-                mBackGroundColor = mCyan;
-                bgColorLight = mLightCyan;
-                break;
-            case 7:
-                mBackGroundColor = mWhite;
-                bgColorLight = mLightWhite;
-                break;
-            }
-            if (useLightColor) {
-                mBackGroundColor = bgColorLight;
-            }
+            setAnsiBackground(tag);
 
         } else if (tag < 232) {
             // because color 1-15 behave like normal ANSI colors
@@ -4193,10 +4255,12 @@ void TBuffer::decodeSGR48(const SgrParameters& parameters, bool isColonSeparated
             // scaled as follows:
             // 0: 0, 1: 95, 2:135, 3:175, 4:215, 5:255
             mBackGroundColor = QColor(r == 0 ? 0 : (r - 1) * 40 + 95, g == 0 ? 0 : (g - 1) * 40 + 95, b == 0 ? 0 : (b - 1) * 40 + 95);
+            mBackGroundAnsiIndex = csmDirectColorIndex;
 
         } else {
             const int value = (tag - 232) * 10 + 8;
             mBackGroundColor = QColor(value, value, value);
+            mBackGroundAnsiIndex = csmDirectColorIndex;
         }
 
     } else if (parameters.at(1) == QLatin1String("2")) {
@@ -4224,6 +4288,7 @@ void TBuffer::decodeSGR48(const SgrParameters& parameters, bool isColonSeparated
             // components are zero
             mBackGroundColor = Qt::black;
         }
+        mBackGroundAnsiIndex = csmDirectColorIndex;
 
         if (parameters.count() >= 3 && !parameters.at(2).isEmpty()) {
             if (speculationStops()) {
@@ -4613,6 +4678,8 @@ void TBuffer::decodeSGR(const QStringView sequence)
                     mForeGroundColor = hostForeground();
                     mForeGroundColorLight = mForeGroundColor;
                     mBackGroundColor = hostBackground();
+                    mForeGroundAnsiIndex = csmHostColorIndex;
+                    mBackGroundAnsiIndex = csmHostColorIndex;
                     mBold = false;
                     mBoldAsked = false;
                     mItalics = false;
@@ -4739,43 +4806,14 @@ void TBuffer::decodeSGR(const QStringView sequence)
                     mStrikeOut = false;
                     break;
                 case 30:
-                    mForeGroundColor = mBlack;
-                    mForeGroundColorLight = mLightBlack;
-                    mIsDefaultColor = false;
-                    break;
                 case 31:
-                    mForeGroundColor = mRed;
-                    mForeGroundColorLight = mLightRed;
-                    mIsDefaultColor = false;
-                    break;
                 case 32:
-                    mForeGroundColor = mGreen;
-                    mForeGroundColorLight = mLightGreen;
-                    mIsDefaultColor = false;
-                    break;
                 case 33:
-                    mForeGroundColor = mYellow;
-                    mForeGroundColorLight = mLightYellow;
-                    mIsDefaultColor = false;
-                    break;
                 case 34:
-                    mForeGroundColor = mBlue;
-                    mForeGroundColorLight = mLightBlue;
-                    mIsDefaultColor = false;
-                    break;
                 case 35:
-                    mForeGroundColor = mMagenta;
-                    mForeGroundColorLight = mLightMagenta;
-                    mIsDefaultColor = false;
-                    break;
                 case 36:
-                    mForeGroundColor = mCyan;
-                    mForeGroundColorLight = mLightCyan;
-                    mIsDefaultColor = false;
-                    break;
                 case 37:
-                    mForeGroundColor = mWhite;
-                    mForeGroundColorLight = mLightWhite;
+                    setAnsiForeground(tag - 30);
                     mIsDefaultColor = false;
                     break;
                 case 38: {
@@ -4873,30 +4911,17 @@ void TBuffer::decodeSGR(const QStringView sequence)
                     mIsDefaultColor = true;
                     mForeGroundColor = hostForeground();
                     mForeGroundColorLight = hostForeground();
+                    mForeGroundAnsiIndex = csmHostColorIndex;
                     break;
                 case 40:
-                    mBackGroundColor = mBlack;
-                    break;
                 case 41:
-                    mBackGroundColor = mRed;
-                    break;
                 case 42:
-                    mBackGroundColor = mGreen;
-                    break;
                 case 43:
-                    mBackGroundColor = mYellow;
-                    break;
                 case 44:
-                    mBackGroundColor = mBlue;
-                    break;
                 case 45:
-                    mBackGroundColor = mMagenta;
-                    break;
                 case 46:
-                    mBackGroundColor = mCyan;
-                    break;
                 case 47:
-                    mBackGroundColor = mWhite;
+                    setAnsiBackground(tag - 40);
                     break;
                 case 48: {
                     // We only have single elements so we will need to steal the
@@ -4989,6 +5014,7 @@ void TBuffer::decodeSGR(const QStringView sequence)
                 } break;
                 case 49: // default background color
                     mBackGroundColor = hostBackground();
+                    mBackGroundAnsiIndex = csmHostColorIndex;
                     break;
                 // case 51: // Framed
                 //    break;
@@ -5037,68 +5063,25 @@ void TBuffer::decodeSGR(const QStringView sequence)
                 // case 65: // cancels the effects of 60 to 64
                 //    break;
                 case 90:
-                    mForeGroundColor = mLightBlack;
-                    mForeGroundColorLight = mLightBlack;
-                    mIsDefaultColor = false;
-                    break;
                 case 91:
-                    mForeGroundColor = mLightRed;
-                    mForeGroundColorLight = mLightRed;
-                    mIsDefaultColor = false;
-                    break;
                 case 92:
-                    mForeGroundColor = mLightGreen;
-                    mForeGroundColorLight = mLightGreen;
-                    mIsDefaultColor = false;
-                    break;
                 case 93:
-                    mForeGroundColor = mLightYellow;
-                    mForeGroundColorLight = mLightYellow;
-                    mIsDefaultColor = false;
-                    break;
                 case 94:
-                    mForeGroundColor = mLightBlue;
-                    mForeGroundColorLight = mLightBlue;
-                    mIsDefaultColor = false;
-                    break;
                 case 95:
-                    mForeGroundColor = mLightMagenta;
-                    mForeGroundColorLight = mLightMagenta;
-                    mIsDefaultColor = false;
-                    break;
                 case 96:
-                    mForeGroundColor = mLightCyan;
-                    mForeGroundColorLight = mLightCyan;
-                    mIsDefaultColor = false;
-                    break;
                 case 97:
-                    mForeGroundColor = mLightWhite;
-                    mForeGroundColorLight = mLightWhite;
+                    setAnsiForeground(tag - 90 + 8);
                     mIsDefaultColor = false;
                     break;
                 case 100:
-                    mBackGroundColor = mLightBlack;
-                    break;
                 case 101:
-                    mBackGroundColor = mLightRed;
-                    break;
                 case 102:
-                    mBackGroundColor = mLightGreen;
-                    break;
                 case 103:
-                    mBackGroundColor = mLightYellow;
-                    break;
                 case 104:
-                    mBackGroundColor = mLightBlue;
-                    break;
                 case 105:
-                    mBackGroundColor = mLightMagenta;
-                    break;
                 case 106:
-                    mBackGroundColor = mLightCyan;
-                    break;
                 case 107:
-                    mBackGroundColor = mLightWhite;
+                    setAnsiBackground(tag - 100 + 8);
                     break;
                 default:
                     if (speculationStops()) {
@@ -12445,4 +12428,550 @@ QString TBuffer::spokenLine(const int lineNumber) const
         }
     }
     return cells.join(qsl(", "));
+}
+
+static void updateTrackedAnsiSgr(std::string_view params, QColor& fg, QColor& bg, bool& bold, bool& italic, bool& underline, bool& blink, const QPointer<Host>& host)
+{
+    std::vector<int> codes;
+    size_t pos = 0;
+    while (pos <= params.size()) {
+        const size_t semi = params.find(';', pos);
+        const std::string_view tok = (semi == std::string_view::npos) ? params.substr(pos) : params.substr(pos, semi - pos);
+        int val = 0;
+        for (char c : tok) {
+            if (c >= '0' && c <= '9') {
+                val = val * 10 + (c - '0');
+            }
+        }
+        codes.push_back(val);
+        if (semi == std::string_view::npos) {
+            break;
+        }
+        pos = semi + 1;
+    }
+    for (size_t k = 0; k < codes.size(); ++k) {
+        const int c = codes[k];
+        if (c == 0) {
+            fg = host ? host->mFgColor : QColor(192, 192, 192);
+            bg = host ? host->mBgColor : QColor(0, 0, 0);
+            bold = false;
+            italic = false;
+            underline = false;
+            blink = false;
+        } else if (c == 1) {
+            bold = true;
+        } else if (c == 3) {
+            italic = true;
+        } else if (c == 4) {
+            underline = true;
+        } else if (c == 5) {
+            blink = true;
+        } else if (c == 22) {
+            bold = false;
+        } else if (c == 23) {
+            italic = false;
+        } else if (c == 24) {
+            underline = false;
+        } else if (c == 25) {
+            blink = false;
+        } else if (c >= 30 && c <= 37 && host) {
+            const QColor base[8] = {host->mBlack, host->mRed, host->mGreen, host->mYellow, host->mBlue, host->mMagenta, host->mCyan, host->mWhite};
+            const QColor bright[8] = {host->mLightBlack, host->mLightRed, host->mLightGreen, host->mLightYellow, host->mLightBlue, host->mLightMagenta, host->mLightCyan, host->mLightWhite};
+            fg = bold ? bright[c - 30] : base[c - 30];
+        } else if (c == 38 && k + 2 < codes.size() && codes[k + 1] == 5) {
+            const int idx = codes[k + 2];
+            QColor col;
+            if (idx >= 0 && idx < 16 && host) {
+                const QColor b[8] = {host->mBlack, host->mRed, host->mGreen, host->mYellow, host->mBlue, host->mMagenta, host->mCyan, host->mWhite};
+                const QColor br[8] = {host->mLightBlack, host->mLightRed, host->mLightGreen, host->mLightYellow, host->mLightBlue, host->mLightMagenta, host->mLightCyan, host->mLightWhite};
+                col = (idx >= 8) ? br[idx - 8] : b[idx];
+            } else if (idx >= 16 && idx <= 231) {
+                const int v = idx - 16;
+                col = QColor((v / 36) ? ((v / 36) * 40 + 55) : 0, ((v / 6) % 6) ? (((v / 6) % 6) * 40 + 55) : 0, (v % 6) ? ((v % 6) * 40 + 55) : 0);
+            } else if (idx >= 232 && idx <= 255) {
+                const int g = (idx - 232) * 10 + 8;
+                col = QColor(g, g, g);
+            }
+            if (col.isValid()) {
+                fg = col;
+            }
+            k += 2;
+        } else if (c == 38 && k + 4 < codes.size() && codes[k + 1] == 2) {
+            fg = QColor(codes[k + 2], codes[k + 3], codes[k + 4]);
+            k += 4;
+        } else if (c == 39) {
+            fg = host ? host->mFgColor : QColor(192, 192, 192);
+        } else if (c >= 40 && c <= 47 && host) {
+            const QColor base[8] = {host->mBlack, host->mRed, host->mGreen, host->mYellow, host->mBlue, host->mMagenta, host->mCyan, host->mWhite};
+            bg = base[c - 40];
+        } else if (c == 48 && k + 2 < codes.size() && codes[k + 1] == 5) {
+            const int idx = codes[k + 2];
+            QColor col;
+            if (idx >= 0 && idx < 16 && host) {
+                const QColor b[8] = {host->mBlack, host->mRed, host->mGreen, host->mYellow, host->mBlue, host->mMagenta, host->mCyan, host->mWhite};
+                const QColor br[8] = {host->mLightBlack, host->mLightRed, host->mLightGreen, host->mLightYellow, host->mLightBlue, host->mLightMagenta, host->mLightCyan, host->mLightWhite};
+                col = (idx >= 8) ? br[idx - 8] : b[idx];
+            } else if (idx >= 16 && idx <= 231) {
+                const int v = idx - 16;
+                col = QColor((v / 36) ? ((v / 36) * 40 + 55) : 0, ((v / 6) % 6) ? (((v / 6) % 6) * 40 + 55) : 0, (v % 6) ? ((v % 6) * 40 + 55) : 0);
+            } else if (idx >= 232 && idx <= 255) {
+                const int g = (idx - 232) * 10 + 8;
+                col = QColor(g, g, g);
+            }
+            if (col.isValid()) {
+                bg = col;
+            }
+            k += 2;
+        } else if (c == 48 && k + 4 < codes.size() && codes[k + 1] == 2) {
+            bg = QColor(codes[k + 2], codes[k + 3], codes[k + 4]);
+            k += 4;
+        } else if (c == 49) {
+            bg = host ? host->mBgColor : QColor(0, 0, 0);
+        }
+    }
+}
+
+bool TBuffer::isInlineVisualTag(std::string_view code) const
+{
+    if (code.empty()) {
+        return false;
+    }
+    return (!mCustomVisualCodes.reset.empty() && code == mCustomVisualCodes.reset) || (!mCustomVisualCodes.fg.empty() && code == mCustomVisualCodes.fg)
+           || (!mCustomVisualCodes.bg.empty() && code == mCustomVisualCodes.bg) || (!mCustomVisualCodes.bold.empty() && code == mCustomVisualCodes.bold)
+           || (!mCustomVisualCodes.italic.empty() && code == mCustomVisualCodes.italic) || (!mCustomVisualCodes.underline.empty() && code == mCustomVisualCodes.underline)
+           || (!mCustomVisualCodes.blink.empty() && code == mCustomVisualCodes.blink) || (!mCustomVisualCodes.reset2.empty() && code == mCustomVisualCodes.reset2);
+}
+
+bool TBuffer::isCustomInlineCode(std::string_view code) const
+{
+    if (code.empty()) {
+        return false;
+    }
+    for (const auto& entry : mCustomVisualCodes.inlineCodes) {
+        if (entry == code) {
+            return true;
+        }
+    }
+    return false;
+}
+
+QString TBuffer::decodeCustomBytes(std::string_view raw) const
+{
+    if (raw.empty()) {
+        return QString();
+    }
+    if (!mEncoding.isEmpty() && mEncoding.compare(QLatin1String("UTF-8"), Qt::CaseInsensitive) != 0) {
+        if (mEncoding.compare(QLatin1String("ISO 8859-1"), Qt::CaseInsensitive) == 0 || mEncoding.compare(QLatin1String("ISO-8859-1"), Qt::CaseInsensitive) == 0
+            || mEncoding.compare(QLatin1String("Latin1"), Qt::CaseInsensitive) == 0) {
+            return QString::fromLatin1(raw.data(), static_cast<qsizetype>(raw.size()));
+        }
+        QStringDecoder decoder(mEncoding.constData());
+        if (decoder.isValid()) {
+            return decoder.decode(QByteArrayView(raw.data(), static_cast<qsizetype>(raw.size())));
+        }
+    }
+    return QString::fromUtf8(raw.data(), static_cast<qsizetype>(raw.size()));
+}
+
+void TBuffer::applyCustomVisualOpen(std::string_view code, std::string_view arg, std::string& visibleOut)
+{
+    const bool isReset = (!mCustomVisualCodes.reset.empty() && code == mCustomVisualCodes.reset) || (!mCustomVisualCodes.reset2.empty() && code == mCustomVisualCodes.reset2);
+    if (isReset) {
+        mCustomStyleStack.clear();
+        if (!mCustomEscapeStack.isEmpty()) {
+            if (mCustomEscapeStack.last().body.size() + 2 <= scmMaxCustomBodyBytes) {
+                mCustomEscapeStack.last().body.append("#r");
+            }
+        } else {
+            visibleOut.append("\x1b[0m");
+        }
+        return;
+    }
+
+    if (mCustomStyleStack.isEmpty()) {
+        mCustomStyleStack.append(CustomStyleState{mCustomTrackedFg, mCustomTrackedBg, true, true, mCustomTrackedBold, mCustomTrackedItalics, mCustomTrackedUnderline, mCustomTrackedBlink});
+    }
+    CustomStyleState next = mCustomStyleStack.last();
+
+    if (!mCustomVisualCodes.fg.empty() && code == mCustomVisualCodes.fg) {
+        const QString hex = QString::fromLatin1(arg.data(), static_cast<qsizetype>(arg.size())).left(6);
+        const QColor parsed = QColor::fromString(QLatin1Char('#') + hex);
+        if (parsed.isValid()) {
+            next.hasFg = true;
+            next.fgColor = parsed;
+            if (!mCustomEscapeStack.isEmpty()) {
+                if (mCustomEscapeStack.last().body.size() + 7 <= scmMaxCustomBodyBytes) {
+                    mCustomEscapeStack.last().body.push_back('#');
+                    mCustomEscapeStack.last().body.append(arg.substr(0, 6));
+                }
+            } else {
+                visibleOut.append("\x1b[38;2;" + std::to_string(parsed.red()) + ";" + std::to_string(parsed.green()) + ";" + std::to_string(parsed.blue()) + "m");
+            }
+        }
+    } else if (!mCustomVisualCodes.bg.empty() && code == mCustomVisualCodes.bg) {
+        const QString hex = QString::fromLatin1(arg.data(), static_cast<qsizetype>(arg.size())).left(6);
+        const QColor parsed = QColor::fromString(QLatin1Char('#') + hex);
+        if (parsed.isValid()) {
+            next.hasBg = true;
+            next.bgColor = parsed;
+            if (!mCustomEscapeStack.isEmpty()) {
+                if (mCustomEscapeStack.last().body.size() + 8 <= scmMaxCustomBodyBytes) {
+                    mCustomEscapeStack.last().body.append("#,");
+                    mCustomEscapeStack.last().body.append(arg.substr(0, 6));
+                }
+            } else {
+                visibleOut.append("\x1b[48;2;" + std::to_string(parsed.red()) + ";" + std::to_string(parsed.green()) + ";" + std::to_string(parsed.blue()) + "m");
+            }
+        }
+    } else if (!mCustomVisualCodes.bold.empty() && code == mCustomVisualCodes.bold) {
+        next.bold = true;
+        if (mCustomEscapeStack.isEmpty()) {
+            visibleOut.append("\x1b[1m");
+        }
+    } else if (!mCustomVisualCodes.italic.empty() && code == mCustomVisualCodes.italic) {
+        next.italics = true;
+        if (mCustomEscapeStack.isEmpty()) {
+            visibleOut.append("\x1b[3m");
+        }
+    } else if (!mCustomVisualCodes.underline.empty() && code == mCustomVisualCodes.underline) {
+        next.underline = true;
+        if (mCustomEscapeStack.isEmpty()) {
+            visibleOut.append("\x1b[4m");
+        }
+    } else if (!mCustomVisualCodes.blink.empty() && code == mCustomVisualCodes.blink) {
+        next.blink = true;
+        if (mCustomEscapeStack.isEmpty()) {
+            visibleOut.append("\x1b[5m");
+        }
+    }
+
+    if (mCustomStyleStack.size() < scmMaxCustomNestingDepth) {
+        mCustomStyleStack.append(next);
+    }
+}
+
+void TBuffer::applyCustomVisualClose(std::string_view code, std::string& visibleOut)
+{
+    const bool isReset = (!mCustomVisualCodes.reset.empty() && code == mCustomVisualCodes.reset) || (!mCustomVisualCodes.reset2.empty() && code == mCustomVisualCodes.reset2);
+    if (isReset) {
+        mCustomStyleStack.clear();
+        if (!mCustomEscapeStack.isEmpty()) {
+            if (mCustomEscapeStack.last().body.size() + 2 <= scmMaxCustomBodyBytes) {
+                mCustomEscapeStack.last().body.append("#r");
+            }
+        } else {
+            visibleOut.append("\x1b[0m");
+        }
+        return;
+    }
+
+    if (!mCustomStyleStack.isEmpty()) {
+        mCustomStyleStack.removeLast();
+    }
+
+    if (!mCustomEscapeStack.isEmpty()) {
+        if (!mCustomVisualCodes.fg.empty() && code == mCustomVisualCodes.fg) {
+            if (mCustomStyleStack.size() <= 1 || !mCustomStyleStack.last().hasFg) {
+                if (mCustomEscapeStack.last().body.size() + 2 <= scmMaxCustomBodyBytes) {
+                    mCustomEscapeStack.last().body.append("#r");
+                }
+            } else {
+                const QByteArray hex = mCustomStyleStack.last().fgColor.name(QColor::HexRgb).toLatin1();
+                if (mCustomEscapeStack.last().body.size() + static_cast<size_t>(hex.size()) <= scmMaxCustomBodyBytes) {
+                    mCustomEscapeStack.last().body.append(hex.constData(), static_cast<size_t>(hex.size()));
+                }
+            }
+        } else if (!mCustomVisualCodes.bg.empty() && code == mCustomVisualCodes.bg) {
+            if (mCustomStyleStack.size() <= 1 || !mCustomStyleStack.last().hasBg) {
+                if (mCustomEscapeStack.last().body.size() + 3 <= scmMaxCustomBodyBytes) {
+                    mCustomEscapeStack.last().body.append("#,r");
+                }
+            } else {
+                const QByteArray hex = mCustomStyleStack.last().bgColor.name(QColor::HexRgb).toLatin1();
+                const std::string tag = std::string("#,") + std::string(hex.constData() + 1, static_cast<size_t>(hex.size() - 1));
+                if (mCustomEscapeStack.last().body.size() + tag.size() <= scmMaxCustomBodyBytes) {
+                    mCustomEscapeStack.last().body.append(tag);
+                }
+            }
+        }
+        return;
+    }
+
+    if (!mCustomVisualCodes.fg.empty() && code == mCustomVisualCodes.fg) {
+        if (!mCustomStyleStack.isEmpty() && mCustomStyleStack.last().hasFg && mCustomStyleStack.last().fgColor.isValid()) {
+            const QColor& fg = mCustomStyleStack.last().fgColor;
+            visibleOut.append("\x1b[38;2;" + std::to_string(fg.red()) + ";" + std::to_string(fg.green()) + ";" + std::to_string(fg.blue()) + "m");
+        } else {
+            visibleOut.append("\x1b[39m");
+        }
+    } else if (!mCustomVisualCodes.bg.empty() && code == mCustomVisualCodes.bg) {
+        if (!mCustomStyleStack.isEmpty() && mCustomStyleStack.last().hasBg && mCustomStyleStack.last().bgColor.isValid()) {
+            const QColor& bg = mCustomStyleStack.last().bgColor;
+            visibleOut.append("\x1b[48;2;" + std::to_string(bg.red()) + ";" + std::to_string(bg.green()) + ";" + std::to_string(bg.blue()) + "m");
+        } else {
+            visibleOut.append("\x1b[49m");
+        }
+    } else if (!mCustomVisualCodes.bold.empty() && code == mCustomVisualCodes.bold) {
+        if (mCustomStyleStack.isEmpty() || !mCustomStyleStack.last().bold) {
+            visibleOut.append("\x1b[22m");
+        }
+    } else if (!mCustomVisualCodes.italic.empty() && code == mCustomVisualCodes.italic) {
+        if (mCustomStyleStack.isEmpty() || !mCustomStyleStack.last().italics) {
+            visibleOut.append("\x1b[23m");
+        }
+    } else if (!mCustomVisualCodes.underline.empty() && code == mCustomVisualCodes.underline) {
+        if (mCustomStyleStack.isEmpty() || !mCustomStyleStack.last().underline) {
+            visibleOut.append("\x1b[24m");
+        }
+    } else if (!mCustomVisualCodes.blink.empty() && code == mCustomVisualCodes.blink) {
+        if (mCustomStyleStack.isEmpty() || !mCustomStyleStack.last().blink) {
+            visibleOut.append("\x1b[25m");
+        }
+    }
+
+    if (mCustomStyleStack.size() == 1) {
+        mCustomStyleStack.clear();
+    }
+}
+
+void TBuffer::resetCustomEscapeState()
+{
+    mCustomEscapeCarry.clear();
+    mCustomHeaderBuffer.clear();
+    mReadingCustomOpenHeader = false;
+    mReadingCustomCloseHeader = false;
+    mStrippingCustomCsi = false;
+    mNextChunkEndsWithPromptMarker = false;
+    mCustomTrackedInitialized = false;
+    mCustomTrackedBold = false;
+    mCustomTrackedItalics = false;
+    mCustomTrackedUnderline = false;
+    mCustomTrackedBlink = false;
+    mCustomEscapeStack.clear();
+    mCustomStyleStack.clear();
+}
+
+bool TBuffer::processCustomEscapeStream(std::string& incoming)
+{
+    const bool hasTrailingPromptMarker = std::exchange(mNextChunkEndsWithPromptMarker, false);
+    if (!mpHost || !mpHost->hasCustomEscapeDelimiters()) {
+        return false;
+    }
+    if (!mCustomTrackedInitialized) {
+        mCustomTrackedFg = mpHost->mFgColor;
+        mCustomTrackedBg = mpHost->mBgColor;
+        mCustomTrackedInitialized = true;
+    }
+    bool strippedPromptMarker = false;
+    if (hasTrailingPromptMarker && !incoming.empty() && incoming.back() == '\xff') {
+        incoming.pop_back();
+        strippedPromptMarker = true;
+    }
+
+    mCustomVisualCodes = mpHost->getCustomVisualCodes();
+
+    const std::string openSeq = mpHost->getCustomEscapeOpen().toUtf8().toStdString();
+    const std::string closeSeq = mpHost->getCustomEscapeClose().toUtf8().toStdString();
+    const std::string argSep = mpHost->getCustomEscapeArgSep().toUtf8().toStdString();
+
+    if (openSeq.empty() || closeSeq.empty()) {
+        return false;
+    }
+
+    std::string stream;
+    stream.reserve(mCustomEscapeCarry.size() + incoming.size());
+    stream.append(mCustomEscapeCarry);
+    stream.append(incoming);
+    mCustomEscapeCarry.clear();
+
+    std::string visibleOut;
+    visibleOut.reserve(stream.size());
+
+    const size_t maxDelimLen = std::max({openSeq.size(), closeSeq.size(), argSep.size()});
+    const std::string_view sv(stream);
+    size_t i = 0;
+    const size_t n = sv.size();
+
+    while (i < n) {
+        if (mStrippingCustomCsi) {
+            const char csiCh = sv[i++];
+            if (csiCh == '\xff') {
+                continue;
+            }
+            if (csiCh == '[' || (csiCh >= 0x20 && csiCh <= 0x3F)) {
+                continue;
+            }
+            mStrippingCustomCsi = false;
+            if (csiCh >= '@' && csiCh <= '~') {
+                continue;
+            }
+            --i;
+        }
+
+        if (n - i < maxDelimLen) {
+            const std::string_view tail = sv.substr(i);
+            const bool isPrefix = openSeq.starts_with(tail) || closeSeq.starts_with(tail) || (!argSep.empty() && argSep.starts_with(tail));
+            if (isPrefix) {
+                mCustomEscapeCarry.assign(tail.data(), tail.size());
+                break;
+            }
+        }
+
+        if (sv.substr(i, openSeq.size()) == openSeq) {
+            i += openSeq.size();
+            mReadingCustomOpenHeader = true;
+            mReadingCustomCloseHeader = false;
+            mCustomHeaderBuffer.clear();
+            continue;
+        }
+
+        if (mReadingCustomOpenHeader && !argSep.empty() && sv.substr(i, argSep.size()) == argSep) {
+            i += argSep.size();
+            const std::string code = mCustomHeaderBuffer.substr(0, 2);
+            const std::string arg = mCustomHeaderBuffer.size() > 2 ? mCustomHeaderBuffer.substr(2) : std::string();
+            mReadingCustomOpenHeader = false;
+            mCustomHeaderBuffer.clear();
+
+            if (isInlineVisualTag(code)) {
+                applyCustomVisualOpen(code, arg, visibleOut);
+            } else if (mCustomEscapeStack.size() < scmMaxCustomNestingDepth) {
+                mCustomEscapeStack.append(CustomEscapeFrame{code, arg, std::string(), true});
+            }
+            continue;
+        }
+
+        if (sv.substr(i, closeSeq.size()) == closeSeq) {
+            i += closeSeq.size();
+
+            if (mReadingCustomOpenHeader) {
+                const std::string code = mCustomHeaderBuffer.substr(0, 2);
+                const std::string inlinePayload = mCustomHeaderBuffer.size() > 2 ? mCustomHeaderBuffer.substr(2) : std::string();
+                mReadingCustomOpenHeader = false;
+                mCustomHeaderBuffer.clear();
+
+                if (isInlineVisualTag(code)) {
+                    applyCustomVisualOpen(code, std::string_view(), visibleOut);
+                    if (!inlinePayload.empty()) {
+                        if (!mCustomEscapeStack.isEmpty()) {
+                            if (mCustomEscapeStack.last().body.size() + inlinePayload.size() <= scmMaxCustomBodyBytes) {
+                                mCustomEscapeStack.last().body.append(inlinePayload);
+                            }
+                        } else {
+                            visibleOut.append(inlinePayload);
+                        }
+                    }
+                } else if (mCustomEscapeStack.size() < scmMaxCustomNestingDepth) {
+                    mCustomEscapeStack.append(CustomEscapeFrame{code, std::string(), inlinePayload, false});
+                }
+            }
+
+            mReadingCustomCloseHeader = true;
+            mCustomHeaderBuffer.clear();
+            continue;
+        }
+
+        const char ch = sv[i++];
+
+        if (mReadingCustomOpenHeader) {
+            const bool isDataTag = (mCustomHeaderBuffer.size() >= 2 && !isInlineVisualTag(std::string_view(mCustomHeaderBuffer).substr(0, 2)));
+            const size_t maxAllowed = isDataTag ? scmMaxCustomBodyBytes : scmMaxCustomHeaderBytes;
+            if (mCustomHeaderBuffer.size() < maxAllowed) {
+                mCustomHeaderBuffer.push_back(ch);
+            } else {
+                mReadingCustomOpenHeader = false;
+                if (!mCustomEscapeStack.isEmpty()) {
+                    if (mCustomEscapeStack.last().body.size() + mCustomHeaderBuffer.size() + 1 <= scmMaxCustomBodyBytes) {
+                        mCustomEscapeStack.last().body.append(mCustomHeaderBuffer);
+                        mCustomEscapeStack.last().body.push_back(ch);
+                    }
+                } else {
+                    visibleOut.append(mCustomHeaderBuffer);
+                    visibleOut.push_back(ch);
+                }
+                mCustomHeaderBuffer.clear();
+            }
+        } else if (mReadingCustomCloseHeader) {
+            mCustomHeaderBuffer.push_back(ch);
+
+            if (mCustomHeaderBuffer.size() == 2) {
+                const std::string closeCode = mCustomHeaderBuffer;
+                mReadingCustomCloseHeader = false;
+                mCustomHeaderBuffer.clear();
+
+                if (isInlineVisualTag(closeCode)) {
+                    applyCustomVisualClose(closeCode, visibleOut);
+                } else if (!mCustomEscapeStack.isEmpty() && mCustomEscapeStack.last().code == closeCode) {
+                    CustomEscapeFrame completed = mCustomEscapeStack.takeLast();
+                    emitCustomEscapeEvent(completed);
+
+                    const bool isInlineText = isCustomInlineCode(completed.code);
+                    if (!mCustomEscapeStack.isEmpty()) {
+                        if (isInlineText && mCustomEscapeStack.last().body.size() + completed.body.size() <= scmMaxCustomBodyBytes) {
+                            mCustomEscapeStack.last().body.append(completed.body);
+                        }
+                    } else if (isInlineText) {
+                        visibleOut.append(completed.body);
+                    }
+                } else if (!mCustomEscapeStack.isEmpty()) {
+                    if (mCustomEscapeStack.last().body.size() + closeSeq.size() + closeCode.size() <= scmMaxCustomBodyBytes) {
+                        mCustomEscapeStack.last().body.append(closeSeq);
+                        mCustomEscapeStack.last().body.append(closeCode);
+                    }
+                } else {
+                    visibleOut.append(closeSeq);
+                    visibleOut.append(closeCode);
+                }
+            }
+        } else if (!mCustomEscapeStack.isEmpty()) {
+            if (ch == '\x1b') {
+                if (i < n && sv[i] == '[') {
+                    ++i;
+                    mStrippingCustomCsi = true;
+                    while (i < n) {
+                        const char csiCh = sv[i++];
+                        if (csiCh >= '@' && csiCh <= '~') {
+                            mStrippingCustomCsi = false;
+                            break;
+                        }
+                    }
+                } else if (i == n) {
+                    mStrippingCustomCsi = true;
+                }
+            } else if (mCustomEscapeStack.last().body.size() < scmMaxCustomBodyBytes) {
+                mCustomEscapeStack.last().body.push_back(ch);
+            } else {
+                CustomEscapeFrame overflowed = mCustomEscapeStack.takeLast();
+                visibleOut.append(overflowed.body);
+                visibleOut.push_back(ch);
+            }
+        } else {
+            if (ch == '\x1b' && i < n && sv[i] == '[') {
+                const size_t sgrStart = i + 1;
+                size_t scan = sgrStart;
+                while (scan < n && ((sv[scan] >= '0' && sv[scan] <= '9') || sv[scan] == ';')) {
+                    ++scan;
+                }
+                if (scan < n && sv[scan] == 'm') {
+                    updateTrackedAnsiSgr(
+                            sv.substr(sgrStart, scan - sgrStart), mCustomTrackedFg, mCustomTrackedBg, mCustomTrackedBold, mCustomTrackedItalics, mCustomTrackedUnderline, mCustomTrackedBlink, mpHost);
+                }
+            }
+            visibleOut.push_back(ch);
+        }
+    }
+
+    incoming = std::move(visibleOut);
+    return true;
+}
+
+void TBuffer::emitCustomEscapeEvent(const CustomEscapeFrame& frame)
+{
+    if (!mpHost) {
+        return;
+    }
+
+    TEvent event{};
+    event.mArgumentList << QStringLiteral("sysCustomEscapeReceived") << decodeCustomBytes(frame.code) << decodeCustomBytes(frame.arg) << decodeCustomBytes(frame.body);
+    event.mArgumentTypeList = {ARGUMENT_TYPE_STRING, ARGUMENT_TYPE_STRING, ARGUMENT_TYPE_STRING, ARGUMENT_TYPE_STRING};
+    mpHost->raiseEvent(event);
 }

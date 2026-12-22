@@ -1,7 +1,7 @@
 ############################################################################
 #    Copyright (C) 2014-2017 by Ahmed Charles - acharles@outlook.com       #
 #    Copyright (C) 2015-2018, 2020, 2023, 2025-2026 by Stephen Lyons       #
-#                                                - slysven@virginmedia.com #
+#                                                         - slysven1@pm.me #
 #    Copyright (C) 2018 by Huadong Qi - novload@outlook.com                #
 #    Copyright (C) 2022 by Thiago Jung Bauermann - bauermann@kolabnow.com  #
 #    Copyright (C) 2022 by Piotr Wilczynski - delwing@gmail.com            #
@@ -242,6 +242,7 @@ set(mudlet_app_SRCS
     CustomLineSession.cpp
     DarkTheme.cpp
     dlgAboutDialog.cpp
+    dlgAreaProperties.cpp
     dlgActionMainArea.cpp
     dlgAliasMainArea.cpp
     dlgColorTrigger.cpp
@@ -286,6 +287,8 @@ set(mudlet_app_SRCS
     mudlet.cpp
     MudletInstanceCoordinator.cpp
     MudletProxyStyle.cpp
+    MudletWebExport.cpp
+    MudletWebImport.cpp
     PackageItemDelegate.cpp
     PairGridLayout.cpp
     PanInteractionHandler.cpp
@@ -625,6 +628,7 @@ set(mudlet_app_HDRS
     CustomLineSession.h
     DarkTheme.h
     dlgAboutDialog.h
+    dlgAreaProperties.h
     dlgActionMainArea.h
     dlgAliasMainArea.h
     dlgColorTrigger.h
@@ -670,6 +674,8 @@ set(mudlet_app_HDRS
     mudlet.h
     MudletInstanceCoordinator.h
     MudletProxyStyle.h
+    MudletWebExport.h
+    MudletWebImport.h
     PackageItemDelegate.h
     PairGridLayout.h
     PanInteractionHandler.h
@@ -836,6 +842,12 @@ if(USE_GUI)
                  Widgets)
 endif()
 
+if(USE_GUI AND WIN32)
+  # For the full screen border setting in main.cpp. Qt 6.10 and later ship the private modules as components of
+  # their own; before that Qt6::GuiPrivate comes with Gui, so nothing is found here and that is fine
+  find_package(Qt6 QUIET COMPONENTS GuiPrivate)
+endif()
+
 if(USE_MCPSERVER)
   find_package(Qt6 COMPONENTS HttpServer REQUIRED)
 endif()
@@ -857,6 +869,9 @@ set(QT_APP_LIBS Qt6::MultimediaWidgets
                 Qt6::OpenGLWidgets
                 Qt6::UiTools
                 Qt6::Widgets)
+if(WIN32)
+  list(APPEND QT_APP_LIBS Qt6::GuiPrivate)
+endif()
 
 # A Qt built without threads, as for a browser, has no Concurrent; TBackgroundTask runs the core's file work
 # inline there
@@ -1314,6 +1329,22 @@ if(USE_GUI)
       edbee-lib
       ${QT_APP_LIBS}
       ${LIB_MUDLET_TARGET})
+  if(WIN32)
+    # DwmSetWindowAttribute() in mudlet::toggleFullScreen()
+    target_link_libraries(${LIB_MUDLET_APP_TARGET} PUBLIC dwmapi)
+  endif()
+  # uiDesign asks X11 whether a compositing manager runs before it makes a popup see-through; without libxcb it
+  # assumes one does
+  if(UNIX AND NOT APPLE)
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+      pkg_check_modules(XCB QUIET IMPORTED_TARGET xcb)
+    endif()
+    if(XCB_FOUND)
+      target_link_libraries(${LIB_MUDLET_APP_TARGET} PRIVATE PkgConfig::XCB)
+      target_compile_definitions(${LIB_MUDLET_APP_TARGET} PRIVATE MUDLET_HAS_XCB)
+    endif()
+  endif()
 
   # qt-tags-widget is listed in mudlet_app_SRCS/HDRS, not add_subdirectory()'d, as its own
   # project has install() rules; a file upstream adds or renames has to be listed there too.

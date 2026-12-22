@@ -38,6 +38,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     AddonControlsTest.cpp
     AnalyseCharactersTest.cpp
     AsciiLineBreakTest.cpp
+	TBufferCustomEscapeTest.cpp
     BringWindowToFrontTest.cpp
     ConsoleFootSeamTest.cpp
     ConsoleFootDesignTest.cpp
@@ -121,6 +122,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     DetachedWindowToolBarVisibilityTest.cpp
     DetachedWindowMuteStateTest.cpp
     DetachedWindowFullScreenTest.cpp
+    DetachedWindowPlacementTest.cpp
     DetachedWindowToggleStateTest.cpp
     GlobalSettingsFlushTest.cpp
     AppFrontendAsyncTest.cpp
@@ -132,6 +134,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     ProfileSwitchShortcutTest.cpp
     ProfileTabBarStyleTest.cpp
     ProfileTabLabelTest.cpp
+    ProfileTabWidthTest.cpp
     SubCommandLineLifetimeTest.cpp
     ReplaySpeedClampTest.cpp
     WindowBackgroundTest.cpp
@@ -176,6 +179,7 @@ set(PROFILE_GROUP_TEST_SOURCES
     ProfileCloseGuardTest.cpp
     MissingDisplayFontTest.cpp
     MudletIniLateSettingsTest.cpp
+    PasswordStorageSwitchTest.cpp
     PortableRootNoticeTest.cpp
     ProfileDataWriteTest.cpp
     ProfileDeletionSafetyTest.cpp
@@ -369,6 +373,7 @@ set(MAP_GROUP_TEST_SOURCES
     MapLockNoOpTest.cpp
     MapLabelDeleteTest.cpp
     MapRevisionTest.cpp
+    AreaPropertiesDialogTest.cpp
     RoomPropertiesDialogTest.cpp
     MapperButtonConfigTest.cpp
     MapperPanelTest.cpp
@@ -400,6 +405,8 @@ set(PACKAGE_GROUP_TEST_SOURCES
     ModuleSaveTeardownTest.cpp
     ModuleSyncReloadTest.cpp
     ModuleSyncSaveReentryTest.cpp
+    MudletWebExportTest.cpp
+    MudletWebImportTest.cpp
     PackageDownloadDialogRestyleTest.cpp
     PackageExporterDialogTest.cpp
     PackageExporterShellTest.cpp
@@ -811,11 +818,14 @@ endif()
 # Offscreen's own screen is 800px wide, narrower than the settings dialog at its widest, and a
 # language that lengthens the sidebar's names widens the dialog only as far as its screen allows.
 # The path is relative because Qt splits the platform's arguments at every colon, a drive letter's too.
-if(TEST SettingsShellNavigationTest)
-    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/offscreen-wide-screen.json" "{\"screens\": [{\"name\": \"OffscreenWide\", \"x\": 0, \"y\": 0, \"width\": 1920, \"height\": 1200}]}\n")
-    set_tests_properties(SettingsShellNavigationTest PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
-    set_property(TEST SettingsShellNavigationTest APPEND PROPERTY ENVIRONMENT_MODIFICATION "QT_QPA_PLATFORM=set:offscreen:configfile=offscreen-wide-screen.json")
-endif()
+# A detached window has to fit on it for its right and bottom edges to be checked too.
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/offscreen-wide-screen.json" "{\"screens\": [{\"name\": \"OffscreenWide\", \"x\": 0, \"y\": 0, \"width\": 1920, \"height\": 1200}]}\n")
+foreach(wideScreenTest SettingsShellNavigationTest DetachedWindowPlacementTest)
+    if(TEST ${wideScreenTest})
+        set_tests_properties(${wideScreenTest} PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+        set_property(TEST ${wideScreenTest} APPEND PROPERTY ENVIRONMENT_MODIFICATION "QT_QPA_PLATFORM=set:offscreen:configfile=offscreen-wide-screen.json")
+    endif()
+endforeach()
 
 # A buffer's default font gives the same row count for its pane's stale and laid-out
 # heights at 96 DPI; 72 DPI tells them apart
@@ -836,6 +846,10 @@ set_tests_properties(DocumentMarksTest PROPERTIES TIMEOUT 300)
 
 # DocumentSectionsTest starts a profile for each of about a hundred cases: over the default 60s locally
 set_tests_properties(DocumentSectionsTest PROPERTIES TIMEOUT 300)
+
+# DetachedWindowOwnershipTest detaches and reattaches a window in each of its thirty cases: a median of
+# 26s on the macOS arm64 runners, up to 58s, and a runner going at half speed runs out of the default 60s
+set_tests_properties(DetachedWindowOwnershipTest PROPERTIES TIMEOUT 300)
 
 # NawsWidthReportTest ran out of the default 60s on a Windows CI runner with every case so far passing
 set_tests_properties(NawsWidthReportTest PROPERTIES TIMEOUT 300)
@@ -1053,8 +1067,8 @@ set_tests_properties(HostWidgetDecouplingTest PROPERTIES TIMEOUT 300)
 set_tests_properties(ConsoleModelExtractionTest PROPERTIES TIMEOUT 600)
 
 # The macOS runner runs ctest at twice its 3 cores beside the Lua suite, which takes
-# these from a ~35s median there to the 60s default or near it
-set_tests_properties(ReadabilityAuditTest EditorChromeTest PROPERTIES TIMEOUT 300)
+# these from a 19-35s median there to the 60s default or near it
+set_tests_properties(ReadabilityAuditTest EditorChromeTest TextZoomTest PROPERTIES TIMEOUT 300)
 if(USE_3DMAPPER)
     set_tests_properties(ModernMapperSceneTest Map3DViewEditingTest Map3DViewInteractionTest PROPERTIES TIMEOUT 300)
 endif()
