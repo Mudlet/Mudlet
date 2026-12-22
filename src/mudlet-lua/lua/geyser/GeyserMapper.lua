@@ -14,6 +14,18 @@ Geyser.Mapper = Geyser.Window:new({
 -- Save a reference to our parent constructor
 Geyser.Mapper.parent = Geyser.Window
 
+-- A profile has one embedded map widget, which every embedded Geyser.Mapper
+-- moves and resizes in turn. This is the mapper that last put it on screen at its
+-- own geometry, so deleting any other one leaves the widget where it is.
+local placedBy
+
+local function placeEmbedded(mapper)
+  -- a refused call, made while the map window is open or the user window is gone, placed nothing
+  if createMapper(mapper.windowname, mapper:pixel_geometry()) then
+    placedBy = mapper
+  end
+end
+
 -- Overridden reposition function - mapper does it differently right now
 -- automatic repositioning/resizing won't work with map widget
 function Geyser.Mapper:reposition()
@@ -21,7 +33,7 @@ function Geyser.Mapper:reposition()
     return
   end
   if self.embedded then
-    createMapper(self.windowname, self:pixel_geometry())
+    placeEmbedded(self)
   end
 end
 
@@ -48,7 +60,9 @@ end
 
 function Geyser.Mapper:hide_impl()
   if self.embedded then
-    createMapper(self.windowname, self:get_x(), self:get_y(), 0, 0)
+    if createMapper(self.windowname, self:get_x(), self:get_y(), 0, 0) then
+      placedBy = nil
+    end
   else
     closeMapWidget()
   end
@@ -56,7 +70,7 @@ end
 
 function Geyser.Mapper:show_impl()
   if self.embedded then
-    createMapper(self.windowname, self:pixel_geometry())
+    placeEmbedded(self)
   else
     openMapWidget()
     -- A title only reaches a map window that is on screen, so one this mapper
@@ -126,7 +140,7 @@ function Geyser.Mapper:new (cons, container)
     me.dockPosition = "f"
   end
   if me.embedded then
-    createMapper(me.windowname, me:pixel_geometry())
+    placeEmbedded(me)
   else
     me.embedded = false
     if me.dockPosition and me.dockPosition ~= "f" then
@@ -155,12 +169,20 @@ function Geyser.Mapper:new (cons, container)
   return me
 end
 
---- Deletes the mapper - note that mappers are typically managed differently
--- This hides the mapper but does not destroy the underlying map data
+--- Deletes the mapper. The map data and the profile's one map widget stay. A map
+-- window is closed, and an embedded map is shrunk out of sight, but only when this
+-- mapper was the last to place it, as another embedded mapper, such as one from a
+-- game's own interface, may have placed it since.
 function Geyser.Mapper:type_delete()
-  -- Mappers use closeMapWidget to be hidden, but there's no true "delete"
-  -- function for mappers as they're typically singleton per profile
-  closeMapWidget(self.windowname)
+  if not self.embedded then
+    closeMapWidget(self.windowname)
+    return
+  end
+  if placedBy == self then
+    self:hide_impl()
+    -- also when the hide failed, so a deleted mapper is not kept referenced here
+    placedBy = nil
+  end
 end
 
 --- Overridden constructor to use add2

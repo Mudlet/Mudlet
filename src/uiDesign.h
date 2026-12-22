@@ -114,7 +114,8 @@ ThemeTokens themeTokens();
 // with, read off a fresh one, since a stylesheet freezes the palette of the widget it is set on
 ThemeTokens themeTokens(const QPalette& themePalette);
 
-// The deepest accent wash anything is drawn on: accentText is walked to read on it, so it holds on every lighter one.
+// The deepest accent wash anything is drawn on: accentText is walked to read on it over every surface, and on the
+// soft wash over the field, which a pale accent can leave the darker of the two.
 // A pressed primary button lays the hover wash over it and inks itself with primaryPressedInk()
 inline constexpr qreal scmAccentWashStrength = 0.24;
 
@@ -294,12 +295,14 @@ inline constexpr int scmTabUnderlineAir = 6;
 inline constexpr int scmTabPaddingBottom = scmTabUnderlineAir + scmTabUnderlineWidth;
 // Trailing, so the first word starts on the edge of what is under the strip
 inline constexpr int scmTabGap = 18;
-// A profile tab leads with this much of the gap, which puts the first name where it has always stood
+// A profile tab leads with this much of the gap; at its measured width that puts the first name where it has always stood
 inline constexpr int scmTabStripInset = scmTabPaneInset;
 inline constexpr int scmTabCloseBoxSize = 14;
 inline constexpr int scmTabCloseGlyphSize = 8;
 // What QTabBar::tabSizeHint() adds for a tab button, so the cross stands this far after the word
 inline constexpr int scmTabCloseGap = 4;
+// The air between the profile strip's cross's hover wash and the lines over and under the tab's surface
+inline constexpr int scmTabCloseWashInset = 3;
 inline constexpr QFont::Weight scmTabChosenWeight = QFont::DemiBold;
 
 // Call prepareTabStrip() on the bar too, and leave these rules out of every sheet that reaches it while that answers
@@ -338,8 +341,11 @@ void keepClickFocusOffControls(QWidget* pRoot);
 
 // The platform reads WA_TranslucentBackground only when it first creates a popup's surface, so call this before a
 // combo box or menu is first shown, including ones built later. Only where menuStyleSheet() reaches: a menu with
-// nothing painting its surface turns see-through all over.
+// nothing painting its surface turns see-through all over. It also keeps a combo box's popup margins in step with the
+// focus frame, so a short list is not cut off at its last row.
 void letPopupsTakeTheFieldsCorner(QWidget* pRoot);
+// False on X11 with no compositing manager running, where a translucent window's see-through pixels are drawn black
+bool seeThroughWindowsShow();
 
 inline constexpr int scmInputContentHeight = 22;
 // A colour well beside a form's controls shows a value rather than taking one in, so it is smaller than a field
@@ -405,6 +411,9 @@ inline constexpr qreal scmDisabledBarMinimumRatio = 2.0;
 
 // fallback when the lightness walk runs out before minimumRatio
 QColor readableOn(const QColor& background, const QColor& wanted, const QColor& fallback, const qreal minimumRatio);
+// For a field in a profile's input colours, set after its Base and Text: Qt leaves a placeholder at the application's, or
+// the text at half its alpha, which is unreadable on the dim pairs a profile can pick, the default grey on black among them
+void setReadablePlaceholder(QPalette& palette);
 
 // QLayout::setAlignment() does not look in child layouts, and cards nest controls in them
 bool alignInLayoutTree(QLayout* pLayout, const QWidget* pWidget, const Qt::Alignment alignment);
@@ -534,6 +543,8 @@ struct IdentityColour
     qreal hue = -1.0;
     qreal saturation = 0.0;
     qreal lightness = 0.0;
+    // Whether the colour also washes the glyph's shapes under its line
+    bool filled = true;
 };
 inline constexpr IdentityColour scmIdentity_connect{0.097, 0.86, 0.56};
 inline constexpr IdentityColour scmIdentity_triggers{0.065, 0.81, 0.53};
@@ -545,8 +556,10 @@ inline constexpr IdentityColour scmIdentity_map{0.586, 0.54, 0.49};
 inline constexpr IdentityColour scmIdentity_manual{0.139, 0.94, 0.60};
 inline constexpr IdentityColour scmIdentity_packages{0.103, 0.38, 0.53};
 inline constexpr IdentityColour scmIdentity_reconnect{0.125, 0.85, 0.50};
-inline constexpr IdentityColour scmIdentity_add{0.333, 0.85, 0.36};
-inline constexpr IdentityColour scmIdentity_addGroup{0.591, 0.46, 0.59};
+// Add and Add Group share the old folder's blue, and Save takes the green of the old plus, so that the green at the
+// bar's end draws the eye to Save rather than to Add. Save is drawn as its line alone
+inline constexpr IdentityColour scmIdentity_add{0.591, 0.46, 0.59};
+inline constexpr IdentityColour scmIdentity_save{0.333, 0.85, 0.36, false};
 inline constexpr IdentityColour scmIdentity_activate{0.129, 0.92, 0.45};
 inline constexpr IdentityColour scmIdentity_delete{0.003, 0.79, 0.43};
 inline constexpr IdentityColour scmIdentity_transfer{0.333, 0.77, 0.34};
@@ -573,7 +586,7 @@ QColor identityFill(const IdentityColour& identity, const ThemeTokens& tokens);
 // The glyph's shapes filled in with no line, for a wash under it. A glyph whose lines leave a shape open beside
 // <name>.svg ships a <name>-fill.svg holding the shape to fill instead. Empty for a raster file.
 QPixmap glyphFillPixmap(const QString& file);
-// The glyph's line in identityInk() over its wash in identityFill(), and its dots of paint
+// The glyph's line in identityInk() over its wash in identityFill() where the identity is filled, and its dots of paint
 QPixmap identityGlyph(const QString& file, const IdentityColour& identity, const ThemeTokens& tokens);
 // The colour in every state but unavailable: it is what the player looks for, and the surface under a hovered,
 // chosen or switched-on button already shows which

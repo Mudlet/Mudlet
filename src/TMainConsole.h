@@ -4,8 +4,7 @@
 /***************************************************************************
  *   Copyright (C) 2008-2012 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
- *   Copyright (C) 2014-2016, 2018-2022 by Stephen Lyons                   *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2014-2016, 2018-2022 by Stephen Lyons - slysven1@pm.me  *
  *   Copyright (C) 2016 by Ian Adkins - ieadkins@gmail.com                 *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
@@ -100,7 +99,8 @@ public:
     bool setWindowBackgroundImage(const QString& imgPath, int mode) override { return TConsole::setWindowBackgroundImage(imgPath, mode); }
     bool resetWindowBackgroundImage() override { return TConsole::resetWindowBackgroundImage(); }
     void setBorderColor(const QColor& color) override { TConsole::setBorderColor(color); }
-    void changeColors() override { TConsole::changeColors(); }
+    // The password box too, which TConsole does not know of
+    void changeColors() override;
     void setFont(const QFont& font) override { TConsole::setFont(font); }
     void setFont(const QFont& font, bool forceChange) { TConsole::setFont(font, forceChange); }
     void setFontSize(int size) override { TConsole::setFontSize(size); }
@@ -119,6 +119,7 @@ public:
     std::pair<bool, QString> setUserWindowTitle(const QString& name, const QString& text) override;
     void createLabel(const QString& windowname, const QString& name, int x, int y, int width, int height, bool fillBackground, bool clickThrough) override;
     std::pair<bool, QString> createMapper(const QString& windowname, int, int, int, int) override;
+    bool mapButtonTogglesEmbeddedMapper() const;
     std::pair<bool, QString> createCommandLine(const QString& windowname, const QString& name, int, int, int, int) override;
     void registerSubCommandLine(const QString& name, TCommandLine* pCommandLine);
     void deregisterSubCommandLine(TCommandLine* pCommandLine);
