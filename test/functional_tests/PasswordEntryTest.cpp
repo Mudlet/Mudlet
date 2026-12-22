@@ -352,8 +352,7 @@ private slots:
         QVERIFY2(!box()->hasFrame(), "the box draws a frame over a command line that has none");
         QCOMPARE(box()->echoMode(), QLineEdit::Password);
         QCOMPARE(box()->text(), QString());
-        QCOMPARE(box()->palette().color(QPalette::PlaceholderText).rgb(), commandLine()->mRegularPalette.color(QPalette::Text).rgb());
-        QVERIFY(box()->palette().color(QPalette::PlaceholderText).alpha() < 255);
+        QCOMPARE(box()->palette().color(QPalette::PlaceholderText).rgba(), commandLine()->mRegularPalette.color(QPalette::PlaceholderText).rgba());
         QCOMPARE(commandLine()->toPlainText(), qsl("look"));
         QCOMPARE(commandLine()->textCursor().selectedText(), qsl("look"));
         QCOMPARE(commandLine()->focusProxy(), box());

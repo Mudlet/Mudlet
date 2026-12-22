@@ -165,6 +165,32 @@ private:
         return pEdit->text();
     }
 
+    // In a mini console of its own, so the main console's lines stay where the other cases expect them
+    TTextEdit* paneHolding(const QString& name, const QStringList& lines)
+    {
+        if (!runLua(qsl("createMiniConsole('%1', 0, 0, 300, 100)\nclearWindow('%1')").arg(name))) {
+            return nullptr;
+        }
+        TConsole* pMini = mpHost->mainConsoleView()->subConsoleWidget(name);
+        if (!pMini) {
+            return nullptr;
+        }
+        for (const QString& line : lines) {
+            pMini->print(line + QChar::LineFeed);
+        }
+        return pMini->buffer.lineBuffer.mid(0, lines.size()) == lines ? pMini->mUpperPane : nullptr;
+    }
+
+    // A surrogate pair, a letter with a combining accent and a ZWJ emoji sequence are each one character of several
+    // QChars, starting at column 2 of these lines and followed by "cd"
+    static void addMultiQCharCharacterRows()
+    {
+        QTest::addColumn<QString>("line");
+        QTest::newRow("surrogate pair") << qsl("ab\U0001F642cd");
+        QTest::newRow("combining accent") << qsl("abe\u0301cd");
+        QTest::newRow("ZWJ sequence") << qsl("ab\U0001F469\u200D\U0001F467cd");
+    }
+
     QString luaGlobal(const char* name) const
     {
         lua_State* L = mpHost->mLuaInterpreter.getLuaGlobalState();
@@ -453,6 +479,206 @@ private slots:
 
         QCOMPARE(columnMovedTo, 1);
         QCOMPARE(selected, mLongLine.left(2));
+    }
+
+    // #13299: one press steps over the whole of a character made of several QChars
+    void test_leftAndRightStepOverAWholeCharacter_data() { addMultiQCharCharacterRows(); }
+    void test_leftAndRightStepOverAWholeCharacter()
+    {
+        QFETCH(QString, line);
+        TTextEdit* pMiniPane = paneHolding(qsl("caretWholeStep"), {line});
+        QVERIFY(pMiniPane);
+        pMiniPane->setCaretPosition(0, 1);
+
+        press(pMiniPane, Qt::Key_Right);
+        QCOMPARE(pMiniPane->mCaretColumn, 2);
+        press(pMiniPane, Qt::Key_Right);
+        QCOMPARE(pMiniPane->mCaretColumn, line.size() - 2);
+        press(pMiniPane, Qt::Key_Left);
+        QCOMPARE(pMiniPane->mCaretColumn, 2);
+        press(pMiniPane, Qt::Key_Left);
+        QCOMPARE(pMiniPane->mCaretColumn, 1);
+    }
+
+    // A selection ending on the first QChar of such a character must still copy all of it
+    void test_shiftRightSelectsAWholeCharacter_data() { addMultiQCharCharacterRows(); }
+    void test_shiftRightSelectsAWholeCharacter()
+    {
+        QFETCH(QString, line);
+        TTextEdit* pMiniPane = paneHolding(qsl("caretWholeSelect"), {line});
+        QVERIFY(pMiniPane);
+        QApplication::clipboard()->setText(qsl("nothing was copied"));
+        pMiniPane->setCaretPosition(0, 0);
+
+        press(pMiniPane, Qt::Key_Right, Qt::ShiftModifier);
+        press(pMiniPane, Qt::Key_Right, Qt::ShiftModifier);
+        pMiniPane->slot_copySelectionToClipboard();
+        const QString selected = QApplication::clipboard()->text();
+        press(pMiniPane, Qt::Key_Right);
+
+        QCOMPARE(selected, line.left(line.size() - 2));
+    }
+
+    // A column taken from another line, or the end of one, can fall inside such a character
+    void test_aColumnFromAnotherLineLandsOnAWholeCharacter_data() { addMultiQCharCharacterRows(); }
+    void test_aColumnFromAnotherLineLandsOnAWholeCharacter()
+    {
+        QFETCH(QString, line);
+        const QString endingInIt = line.chopped(2);
+        TTextEdit* pMiniPane = paneHolding(qsl("caretWholeCarried"), {line, qsl("abcdefgh"), endingInIt});
+        QVERIFY(pMiniPane);
+
+        pMiniPane->setCaretPosition(1, 3);
+        press(pMiniPane, Qt::Key_Up);
+        QCOMPARE(pMiniPane->mCaretLine, 0);
+        QCOMPARE(pMiniPane->mCaretColumn, 2);
+
+        pMiniPane->setCaretPosition(1, 3);
+        press(pMiniPane, Qt::Key_Down);
+        QCOMPARE(pMiniPane->mCaretLine, 2);
+        QCOMPARE(pMiniPane->mCaretColumn, 2);
+
+        pMiniPane->setCaretPosition(2, 0);
+        press(pMiniPane, Qt::Key_End);
+        QCOMPARE(pMiniPane->mCaretColumn, 2);
+
+        QApplication::clipboard()->setText(qsl("nothing was copied"));
+        pMiniPane->setCaretPosition(1, 3);
+        press(pMiniPane, Qt::Key_Up, Qt::ShiftModifier);
+        pMiniPane->slot_copySelectionToClipboard();
+        const QString selected = QApplication::clipboard()->text();
+        press(pMiniPane, Qt::Key_Right);
+
+        QCOMPARE(selected, qsl("%1\nabcd").arg(line.mid(2)));
+    }
+
+    // Moving the caret back to the start of such a character must not lose the column the user was in
+    void test_upAndDownThroughSuchACharacterKeepTheColumn_data() { addMultiQCharCharacterRows(); }
+    void test_upAndDownThroughSuchACharacterKeepTheColumn()
+    {
+        QFETCH(QString, line);
+        TTextEdit* pMiniPane = paneHolding(qsl("caretWholeKept"), {qsl("abcdefghij"), line, qsl("abcdefghij")});
+        QVERIFY(pMiniPane);
+        pMiniPane->setCaretPosition(0, 3);
+
+        press(pMiniPane, Qt::Key_Down);
+        QCOMPARE(pMiniPane->mCaretColumn, 2);
+        press(pMiniPane, Qt::Key_Down);
+        QCOMPARE(pMiniPane->mCaretLine, 2);
+        QCOMPARE(pMiniPane->mCaretColumn, 3);
+        press(pMiniPane, Qt::Key_Up);
+        QCOMPARE(pMiniPane->mCaretColumn, 2);
+        press(pMiniPane, Qt::Key_Up);
+        QCOMPARE(pMiniPane->mCaretLine, 0);
+        QCOMPARE(pMiniPane->mCaretColumn, 3);
+    }
+
+    // Snapping onto such a character banks the column; a sideways move after it must clear that
+    void test_aSidewaysMoveReplacesTheColumnUpAndDownKeep_data() { addMultiQCharCharacterRows(); }
+    void test_aSidewaysMoveReplacesTheColumnUpAndDownKeep()
+    {
+        QFETCH(QString, line);
+        TTextEdit* pMiniPane = paneHolding(qsl("caretWholeSideways"), {qsl("abcdefghij"), line, qsl("abcdefghij")});
+        QVERIFY(pMiniPane);
+        const QList<std::pair<Qt::Key, int>> moves{{Qt::Key_Right, line.size() - 2}, {Qt::Key_Left, 1}, {Qt::Key_Home, 0}, {Qt::Key_End, line.size() - 1}};
+        for (const auto& [key, column] : moves) {
+            pMiniPane->setCaretPosition(0, 3);
+            press(pMiniPane, Qt::Key_Down);
+            press(pMiniPane, key);
+            press(pMiniPane, Qt::Key_Down);
+            QCOMPARE(pMiniPane->mCaretLine, 2);
+            QCOMPARE(pMiniPane->mCaretColumn, column);
+        }
+    }
+
+    // Tab onto a link, a screen reader moving the cursor and a search result each pick a column as a sideways move does
+    void test_tabOrASetCaretReplacesTheColumnUpAndDownKeep()
+    {
+        QVERIFY(runLua(qsl("createMiniConsole('caretBankedLink', 0, 0, 300, 100)\n"
+                           "clearWindow('caretBankedLink')\n"
+                           "echo('caretBankedLink', 'abcdefghij\\nab\\240\\159\\153\\130cd\\n0123456789 ')\n"
+                           "echoLink('caretBankedLink', 'LINK', '', 'a link')\n"
+                           "echo('caretBankedLink', '\\nabcdefghijklmnop\\n')")));
+        TConsole* pMini = mpHost->mainConsoleView()->subConsoleWidget(qsl("caretBankedLink"));
+        QVERIFY(pMini);
+        QCOMPARE(pMini->buffer.lineBuffer.value(2), qsl("0123456789 LINK"));
+        TTextEdit* pMiniPane = pMini->mUpperPane;
+
+        pMiniPane->setCaretPosition(0, 3);
+        press(pMiniPane, Qt::Key_Down);
+        QCOMPARE(pMiniPane->mCaretColumn, 2);
+        press(pMiniPane, Qt::Key_Tab);
+        QCOMPARE(pMiniPane->mCaretLine, 2);
+        QCOMPARE(pMiniPane->mCaretColumn, 11);
+        press(pMiniPane, Qt::Key_Down);
+        QCOMPARE(pMiniPane->mCaretLine, 3);
+        QCOMPARE(pMiniPane->mCaretColumn, 11);
+
+        pMiniPane->setCaretPosition(0, 3);
+        press(pMiniPane, Qt::Key_Down);
+        pMiniPane->setCaretPosition(2, 8);
+        press(pMiniPane, Qt::Key_Down);
+        QCOMPARE(pMiniPane->mCaretLine, 3);
+        QCOMPARE(pMiniPane->mCaretColumn, 8);
+    }
+
+    // Pressing a key that leaves the caret where it is keeps the column Up and Down were keeping
+    void test_aKeyThatLeavesTheCaretKeepsTheColumnUpAndDownKeep()
+    {
+        TTextEdit* pMiniPane = paneHolding(qsl("caretBankedStill"), {qsl("abcdefghij"), qsl("ab")});
+        QVERIFY(pMiniPane);
+        pMiniPane->setCaretPosition(0, 8);
+        press(pMiniPane, Qt::Key_Down);
+        QCOMPARE(pMiniPane->mCaretLine, 1);
+        QCOMPARE(pMiniPane->mCaretColumn, 1);
+
+        press(pMiniPane, Qt::Key_Right);
+        QCOMPARE(pMiniPane->mCaretColumn, 1);
+        press(pMiniPane, Qt::Key_Up);
+        QCOMPARE(pMiniPane->mCaretColumn, 8);
+    }
+
+    void test_rightFromALastCharacterOfSeveralQCharsGoesToTheNextLine_data() { addMultiQCharCharacterRows(); }
+    void test_rightFromALastCharacterOfSeveralQCharsGoesToTheNextLine()
+    {
+        QFETCH(QString, line);
+        TTextEdit* pMiniPane = paneHolding(qsl("caretWholeLast"), {line.chopped(2), qsl("next")});
+        QVERIFY(pMiniPane);
+        pMiniPane->setCaretPosition(0, 2);
+
+        press(pMiniPane, Qt::Key_Right);
+        QCOMPARE(pMiniPane->mCaretLine, 1);
+        QCOMPARE(pMiniPane->mCaretColumn, 0);
+    }
+
+    // The link carries only the accent of the "a" before it, so the start of that character is not on the link
+    void test_tabStepsPastALinkThatStartsWithACombiningMark()
+    {
+        QVERIFY(runLua(qsl("createMiniConsole('caretAccentLink', 0, 0, 300, 100)\n"
+                           "clearWindow('caretAccentLink')\n"
+                           "echo('caretAccentLink', 'x\\na')\n"
+                           "echoLink('caretAccentLink', '\\204\\129LINK', '', 'the accented link')\n"
+                           "echo('caretAccentLink', ' ')\n"
+                           "echoLink('caretAccentLink', 'NEXT', '', 'the next link')\n"
+                           "echo('caretAccentLink', '\\n')")));
+        TConsole* pMini = mpHost->mainConsoleView()->subConsoleWidget(qsl("caretAccentLink"));
+        QVERIFY(pMini);
+        TBuffer& buffer = pMini->buffer;
+        QCOMPARE(buffer.lineBuffer.value(1), qsl("áLINK NEXT"));
+        const int accentedLink = buffer.getLinkIndexAt(1, 1);
+        const int nextLink = buffer.getLinkIndexAt(1, 7);
+        QVERIFY(accentedLink > 0 && nextLink > 0 && accentedLink != nextLink);
+        QCOMPARE(buffer.getLinkIndexAt(1, 0), 0);
+        TTextEdit* pMiniPane = pMini->mUpperPane;
+        pMiniPane->setCaretPosition(0, 0);
+
+        press(pMiniPane, Qt::Key_Tab);
+        QCOMPARE(buffer.getFocusedLink(), accentedLink);
+        press(pMiniPane, Qt::Key_Tab);
+        QCOMPARE(buffer.getFocusedLink(), nextLink);
+        QCOMPARE(pMiniPane->mCaretColumn, 7);
+        press(pMiniPane, Qt::Key_Backtab);
+        QCOMPARE(buffer.getFocusedLink(), accentedLink);
     }
 
     void test_pageUpAndPageDownMoveByAScreenful()

@@ -2,7 +2,7 @@
  *   Copyright (C) 2008-2012 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2018-2020, 2022-2026 by Stephen Lyons                   *
- *                                               - slysven@virginmedia.com *
+ *                                                        - slysven1@pm.me *
  *   Copyright (C) 2023-2025 by Lecker Kebap - Leris@mudlet.org            *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
@@ -127,7 +127,7 @@ TCommandLine::TCommandLine(Host* pHost, const QString& name, enums::CommandLineT
     mRegularPalette.setColor(QPalette::Highlight, QColor(0, 0, 192));
     mRegularPalette.setColor(QPalette::HighlightedText, QColor(Qt::white));
     mRegularPalette.setColor(QPalette::Base, mpHost->mCommandLineBgColor);
-    setReadablePlaceholder(mRegularPalette);
+    uiDesign::setReadablePlaceholder(mRegularPalette);
 
     setPalette(mRegularPalette);
     //style subCommandLines by stylesheet
@@ -377,13 +377,6 @@ bool TCommandLine::claimsShortcutOverride(const QKeyEvent* ke) const
     // arrives, so a user binding on one is claimed here and runs off that KeyPress,
     // which a caller posts with pressClaimedControlTab() on macOS
     return keybindingWouldMatchProfileSwitchShortcut(ke);
-}
-
-void TCommandLine::setReadablePlaceholder(QPalette& palette)
-{
-    const QColor base = palette.color(QPalette::Base);
-    const QColor text = palette.color(QPalette::Text);
-    palette.setColor(QPalette::PlaceholderText, uiDesign::readableOn(base, uiDesign::blend(base, text, 0.5), text, uiDesign::scmQuietMinimumRatio));
 }
 
 void TCommandLine::pressClaimedControlTab([[maybe_unused]] QObject* receiver, [[maybe_unused]] const QKeyEvent* override)

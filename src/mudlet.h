@@ -6,7 +6,7 @@
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2016 by Chris Leacy - cleacy1972@gmail.com              *
  *   Copyright (C) 2015-2016, 2018-2019, 2021-2024 by Stephen Lyons        *
- *                                               - slysven@virginmedia.com *
+ *                                                        - slysven1@pm.me *
  *   Copyright (C) 2016-2018 by Ian Adkins - ieadkins@gmail.com            *
  *   Copyright (C) 2022 by Thiago Jung Bauermann - bauermann@kolabnow.com  *
  *                                                                         *
@@ -90,6 +90,7 @@ class dlgPackageExporter;
 class dlgProfilePreferences;
 class dlgTriggerEditor;
 class Host;
+class MudletWebExport;
 #ifdef INCLUDE_MCPSERVER
 class TMCPServer;
 #endif
@@ -113,6 +114,7 @@ class mudlet : public QMainWindow, public Ui::main_window, public TAppFrontend
     Q_OBJECT
     friend class ConnectionDialogOfflineProfileTest;
     friend class ConsoleSearchBarTest;
+    friend class DetachedWindowPlacementTest;
 
 public:
     Q_DISABLE_COPY(mudlet)
@@ -198,6 +200,7 @@ public:
     // Out of line so mudlet.h needs no more than a forward declaration -
     // converting the QPointer this returns wants the complete type
     QDockWidget* getMainWindowDockWidget(const QString& mapKey) const;
+    void removeMainWindowMapDock(const QString& profileName);
     // The profile container's size once profileName is in front, from its size now
     QSize profileContainerSizeFor(const QString& profileName, QSize containerSize, QSize consoleLeastSize) const;
     // Profiles hidden by a tab switch get no resize events of their own
@@ -344,6 +347,7 @@ public:
     static QString gameDiscordLabel(const QString& gameName);
     // Plain text, for a status tip as it is; escape it before putting it in a rich text tooltip
     static QString gameDiscordToolTip(const QString& gameName);
+    static void toggleFullScreen(QWidget* pWindow);
     void updateMultiViewControls();
     void writeSettings() override;
 #ifdef INCLUDE_MCPSERVER
@@ -468,12 +472,16 @@ public:
 #endif
 
 
+    // Asks where to save, then packs the profile for Mudlet Web's "Import .zip"
+    void exportToMudletWeb(Host*, QWidget* dialogParent);
+
 public slots:
     void slot_closeCurrentProfile();
     void slot_closeProfileRequested(int);
     void slot_closeProfileByName(const QString& profileName);
     void slot_connectionDialogueFinished(const QString&, bool);
     void slot_disconnect();
+    void slot_exportToMudletWeb();
     void slot_handleToolbarVisibilityChanged(bool);
     void slot_toolbarToggleActionTriggered(bool);
 #if defined(INCLUDE_UPDATER)
@@ -606,7 +614,6 @@ private slots:
     void slot_replayOver();
     void slot_replaySpeedChanged(int speed);
     void slot_replayStarted();
-    void slot_passwordMigratedToPortableStorage(QKeychain::Job*);
     void slot_passwordMigratedToSecureStorage(QKeychain::Job*);
 #if defined(INCLUDE_UPDATER)
     void slot_reportIssue();
@@ -629,8 +636,11 @@ private slots:
 
 
 private:
+    // One export at a time, whichever profile: each starts a save and holds the busy cursor
+    QPointer<MudletWebExport> mpMudletWebExport;
     void assignKeySequences();
     void noticeDockSidesKeepingTheirDepth();
+    void updateProfileTabColumns();
     void keepFloatingDocksOnScreen();
 #ifdef INCLUDE_MCPSERVER
     // Everything setMCPEnabled() does bar the discovery file, which has to be squared
@@ -652,6 +662,9 @@ private:
     // For the menu bar or toolbar setting. Not const: HostManager::getHostCount() is not
     bool controlShouldBeVisible(enums::controlsVisibility);
     void reshowRequiredMainConsoles();
+    void migrateNextPasswordToProfile();
+    void migratePasswordToProfile(const QString& profile);
+    void finishProfilePasswordMigration(const QString& profile);
     void updateReplayTimeLabel();
     QString replayTimeLabelText(const QString& time, const bool paused) const;
     void fitReplayPauseButton();
@@ -708,6 +721,7 @@ private:
     bool mCloseRequestedDuringProfileLoad = false;
     // From armForceClose() until the close it queued has run
     bool mForceClosePending = false;
+    bool mForceCloseWaitReported = false;
     // Whether multi-view is in effect:
     enums::controlsVisibility mMenuBarVisibility = enums::visibleAlways;
     // Used to ensure that mudlet::slot_updateShortcuts() only runs once each
@@ -781,6 +795,7 @@ private:
     // a list of profiles currently being migrated to secure or profile storage
     QStringList mProfilePasswordsToMigrate;
     QStringList mPasswordsNotMigratedToProfiles;
+    bool mMigratingPasswordToProfile = false;
     // a list of character passwords currently being migrated to secure storage
     QList<QPair<QString, QString>> mCharacterPasswordsToMigrate;
     QPointer<QShortcut> mpShortcutCloseProfile;
@@ -971,7 +986,7 @@ private:
 
     // Helper methods for detached windows
     void closeHostOfClosedDetachedWindow(const QString& profileName);
-    void detachTab(int tabIndex, const QPoint& position);
+    void detachTab(int tabIndex, std::optional<QPoint> position);
     void reattachTab(const QString& profileName, int insertIndex = -1);
     TMainConsole* removeConsoleFromSplitter(const QString& profileName);
     void addConsoleToSplitter(TMainConsole* console, int index = -1);
