@@ -65,6 +65,8 @@ public:
         // An addMapMenu() menu to open on a right-click, instead of the map's own
         QString menu;
         QList<Shape> shapes;
+        // Set anew by set(), so what was drawn from an older version is known to be stale
+        quint64 revision = 0;
 
         // Inside one of its closed shapes drawn over the rooms
         bool contains(const QPointF& mapPoint) const;

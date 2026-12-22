@@ -2952,6 +2952,38 @@ private slots:
         QVERIFY(mp2dMap->painterView().mHoveredOverlayId.isEmpty());
     }
 
+    // An overlay is drawn once per zoom and then only moved, so a change to it or a pan must still show
+    void test_aChangedOrPannedOverlayIsDrawnAsItIsNow()
+    {
+        buildMap();
+        showMapper(false);
+        const auto colourAt = [this](const QPoint& point) {
+            QPixmap target(kWidgetWidth, kWidgetHeight);
+            target.fill(Qt::black);
+            mp2dMap->render(&target, QPoint(), QRegion(), QWidget::DrawWindowBackground);
+            return target.toImage().pixelColor(point);
+        };
+        const auto paintSquare = [this](const QString& colour) {
+            return runLua(
+                    qsl("addMapOverlay(%1, 'square', {shapes = {{closed = true, under = true, width = 0, fill = {%2}, points = {2.6, 2.6, 3.4, 2.6, 3.4, 3.4, 2.6, 3.4}}}})").arg(mAreaId).arg(colour));
+        };
+
+        QVERIFY(paintSquare(qsl("255, 0, 0")));
+        // The first frame at a zoom draws it directly, the next from the pixmap made then
+        QCOMPARE(colourAt(pointUnitsFromCentre(3, 3)), QColor(255, 0, 0));
+        QCOMPARE(colourAt(pointUnitsFromCentre(3, 3)), QColor(255, 0, 0));
+
+        QVERIFY(paintSquare(qsl("0, 0, 255")));
+        QVERIFY2(colourAt(pointUnitsFromCentre(3, 3)) == QColor(0, 0, 255), "a changed overlay was drawn as it was before");
+
+        mp2dMap->mMapCenterX += 1;
+        QVERIFY2(colourAt(pointUnitsFromCentre(2, 3)) == QColor(0, 0, 255), "an overlay did not move with the view");
+        QVERIFY(colourAt(pointUnitsFromCentre(3, 3)) != QColor(0, 0, 255));
+
+        QVERIFY(runLua(qsl("removeMapOverlay(%1, 'square')").arg(mAreaId)));
+        QVERIFY2(colourAt(pointUnitsFromCentre(2, 3)) != QColor(0, 0, 255), "a removed overlay was still drawn");
+    }
+
     // A later area given the deleted one's id must not inherit its overlays
     void test_deletingAnAreaDropsItsOverlays()
     {

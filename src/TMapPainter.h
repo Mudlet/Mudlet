@@ -25,6 +25,8 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 
+#include "TMapOverlays.h"
+
 #include <QCache>
 #include <QColor>
 #include <QFont>
@@ -461,6 +463,31 @@ private:
     QCache<LabelPixmapKey, LabelPixmap> mTextLabelPixmapCache{scmTextLabelPixmapBudgetKiB};
     qsizetype mTextLabelPixmapFrameKiB = 0;
     qsizetype mTextLabelPixmapLastFrameKiB = 0;
+
+    // The shapes of an overlay drawn either under or over the rooms
+    struct OverlayPixmapKey
+    {
+        int areaId = 0;
+        QString id;
+        bool under = false;
+
+        friend bool operator==(const OverlayPixmapKey&, const OverlayPixmapKey&) = default;
+        friend size_t qHash(const OverlayPixmapKey& key, size_t seed = 0) noexcept { return qHashMulti(seed, key.areaId, key.id, key.under); }
+    };
+    // Those shapes drawn once at a zoom, so a pan only moves them; with no pixmap, the zoom they were last seen at
+    struct OverlayPixmap
+    {
+        // Where the pixmap goes, relative to the map's origin on the widget
+        QRect rect;
+        QPixmap pixmap;
+        quint64 revision = 0;
+        float roomWidth = 0.0f;
+        float roomHeight = 0.0f;
+        qreal devicePixelRatio = 1.0;
+    };
+    static constexpr qsizetype scmOverlayPixmapBudgetKiB = 64 * 1024;
+    void paintOverlayShapes(QPainter&, const TMapOverlays::Overlay&, bool under, bool isLit, const std::function<QPointF(const QPointF&)>& toPixel, const QRectF& visible) const;
+    QCache<OverlayPixmapKey, OverlayPixmap> mOverlayPixmapCache{scmOverlayPixmapBudgetKiB};
 };
 
 #endif // MUDLET_TMAPPAINTER_H

@@ -40,14 +40,17 @@ bool TMapOverlays::Overlay::canBeClicked() const
 
 void TMapOverlays::set(const int areaId, const Overlay& overlay)
 {
+    static quint64 nextRevision = 0;
     QList<Overlay>& list = mOverlays[areaId];
     for (Overlay& existing : list) {
         if (existing.id == overlay.id) {
             existing = overlay;
+            existing.revision = ++nextRevision;
             return;
         }
     }
     list.append(overlay);
+    list.last().revision = ++nextRevision;
 }
 
 bool TMapOverlays::remove(const int areaId, const QString& id)

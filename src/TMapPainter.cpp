@@ -1703,12 +1703,11 @@ void TMapPainter::paintMapOverlays(QPainter& painter, const int areaId, const in
     const auto toWidget = [this](const QPointF& point) {
         return QPointF(point.x() * mRoomWidth + mRX, -point.y() * mRoomHeight + mRY);
     };
-    const QRectF widgetRect(0, 0, width(), height());
-    // A lit overlay's outlines and lines take this colour, and its fills lighten
-    const QColor lit(255, 225, 140);
-    QFont probe;
-    probe.setPixelSize(100);
-    const QFontMetricsF probeMetrics(probe);
+    const auto toOrigin = [this](const QPointF& point) {
+        return QPointF(point.x() * mRoomWidth, -point.y() * mRoomHeight);
+    };
+    const QRect widgetRect(0, 0, width(), height());
+    const qreal devicePixelRatio = painter.device()->devicePixelRatio();
 
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing, true);
@@ -1716,62 +1715,146 @@ void TMapPainter::paintMapOverlays(QPainter& painter, const int areaId, const in
         if (overlay.z != z) {
             continue;
         }
-        const bool isLit = overlay.clickable && !mHoveredOverlayId.isEmpty() && overlay.id == mHoveredOverlayId;
+        if (std::none_of(overlay.shapes.cbegin(), overlay.shapes.cend(), [under](const auto& shape) {
+                return shape.under == under && shape.points.size() >= 2;
+            })) {
+            continue;
+        }
+        if (overlay.clickable && !mHoveredOverlayId.isEmpty() && overlay.id == mHoveredOverlayId) {
+            paintOverlayShapes(painter, overlay, under, true, toWidget, widgetRect);
+            continue;
+        }
+
+        // Rounded corners stay inside their points' bounds, so no outline is built to find where an overlay is
+        QRectF bounds;
         for (const TMapOverlays::Shape& shape : overlay.shapes) {
             if (shape.under != under || shape.points.size() < 2) {
                 continue;
             }
-            QPainterPath path;
-            if (shape.closed) {
-                path = TMapOverlays::outline(shape, toWidget, mRoomWidth);
-            } else {
-                QPolygonF line;
-                for (const QPointF& point : shape.points) {
-                    line.append(toWidget(point));
-                }
-                path.addPolygon(line);
-            }
-            const qreal penWidth = std::max(1.0, shape.width * mRoomWidth * (isLit ? 2.0 : 1.0));
-            const QRectF bounds = path.boundingRect();
-            if (!bounds.adjusted(-penWidth, -penWidth, penWidth, penWidth).intersects(widgetRect)) {
-                continue;
-            }
-            if (shape.color.isValid() && shape.width > 0.0) {
-                QPen pen(isLit ? lit : shape.color);
-                pen.setWidthF(penWidth);
-                pen.setStyle(shape.dash ? Qt::DashLine : Qt::SolidLine);
-                pen.setJoinStyle(Qt::RoundJoin);
-                painter.setPen(pen);
-            } else {
-                painter.setPen(Qt::NoPen);
-            }
-            if (shape.closed && shape.fill.isValid()) {
-                painter.setBrush(isLit ? shape.fill.lighter(150) : shape.fill);
-            } else {
-                painter.setBrush(Qt::NoBrush);
-            }
-            painter.drawPath(path);
+            const QRectF mapBounds = shape.points.boundingRect();
+            // A lit outline is twice as wide, but a lit overlay is drawn directly
+            const qreal reach = std::max(1.0, shape.width * mRoomWidth) + 1.0;
+            bounds |= QRectF(toOrigin(mapBounds.bottomLeft()), toOrigin(mapBounds.topRight())).adjusted(-reach, -reach, reach, reach);
+        }
+        const QRect rect = bounds.toAlignedRect();
+        const QRect onWidget = rect.translated(mRX, mRY);
+        if (!onWidget.intersects(widgetRect)) {
+            continue;
+        }
+        const qint64 area = static_cast<qint64>(rect.width()) * rect.height();
+        if (area > 4LL * widgetRect.width() * widgetRect.height() || rect.width() > 8192 || rect.height() > 8192) {
+            paintOverlayShapes(painter, overlay, under, false, toWidget, widgetRect);
+            continue;
+        }
 
-            if (shape.text.isEmpty()) {
+        const OverlayPixmapKey key{areaId, overlay.id, under};
+        OverlayPixmap* cached = mOverlayPixmapCache.object(key);
+        const bool current = cached && cached->revision == overlay.revision && cached->roomWidth == mRoomWidth && cached->roomHeight == mRoomHeight && cached->devicePixelRatio == devicePixelRatio
+                             && cached->rect.size() == rect.size();
+        if (!current) {
+            // While the zoom changes, each frame would draw a pixmap only to throw it away: that waits for a zoom that holds
+            if (!cached || cached->roomWidth != mRoomWidth || cached->roomHeight != mRoomHeight || cached->devicePixelRatio != devicePixelRatio) {
+                auto seen = std::make_unique<OverlayPixmap>();
+                seen->roomWidth = mRoomWidth;
+                seen->roomHeight = mRoomHeight;
+                seen->devicePixelRatio = devicePixelRatio;
+                mOverlayPixmapCache.insert(key, seen.release(), 1);
+                paintOverlayShapes(painter, overlay, under, false, toWidget, widgetRect);
                 continue;
             }
-            // As large as the shape's height allows, shrunk to its width
-            qreal fontSize = bounds.height() * 0.6;
-            const qreal textWidth = probeMetrics.horizontalAdvance(shape.text) / 100.0;
-            const qreal space = bounds.width() - 0.4 * bounds.height();
-            if (textWidth > 0.0 && textWidth * fontSize > space) {
-                fontSize = space / textWidth;
-            }
-            if (fontSize >= 6.0) {
-                QFont font;
-                font.setPixelSize(static_cast<int>(fontSize));
-                painter.setFont(font);
-                painter.setPen(shape.textColor);
-                painter.drawText(bounds, Qt::AlignCenter, shape.text);
+            auto drawn = std::make_unique<OverlayPixmap>(*cached);
+            drawn->rect = rect;
+            drawn->revision = overlay.revision;
+            drawn->pixmap = QPixmap((QSizeF(rect.size()) * devicePixelRatio).toSize());
+            drawn->pixmap.setDevicePixelRatio(devicePixelRatio);
+            drawn->pixmap.fill(Qt::transparent);
+            const QPointF shift = rect.topLeft();
+            QPainter pixmapPainter(&drawn->pixmap);
+            pixmapPainter.setRenderHint(QPainter::Antialiasing, true);
+            paintOverlayShapes(
+                    pixmapPainter,
+                    overlay,
+                    under,
+                    false,
+                    [&toOrigin, shift](const QPointF& point) {
+                        return toOrigin(point) - shift;
+                    },
+                    QRectF(QPointF(), rect.size()));
+            pixmapPainter.end();
+            const qsizetype costKiB = std::max<qsizetype>(1, drawn->pixmap.width() * drawn->pixmap.height() * 4 / 1024);
+            mOverlayPixmapCache.insert(key, drawn.release(), costKiB);
+            cached = mOverlayPixmapCache.object(key);
+            if (!cached) {
+                paintOverlayShapes(painter, overlay, under, false, toWidget, widgetRect);
+                continue;
             }
         }
+        painter.drawPixmap(onWidget.topLeft(), cached->pixmap);
     }
     painter.restore();
+}
+
+void TMapPainter::paintOverlayShapes(
+        QPainter& painter, const TMapOverlays::Overlay& overlay, const bool under, const bool isLit, const std::function<QPointF(const QPointF&)>& toPixel, const QRectF& visible) const
+{
+    // A lit overlay's outlines and lines take this colour, and its fills lighten
+    const QColor lit(255, 225, 140);
+    QFont probe;
+    probe.setPixelSize(100);
+    const QFontMetricsF probeMetrics(probe);
+    for (const TMapOverlays::Shape& shape : overlay.shapes) {
+        if (shape.under != under || shape.points.size() < 2) {
+            continue;
+        }
+        QPainterPath path;
+        if (shape.closed) {
+            path = TMapOverlays::outline(shape, toPixel, mRoomWidth);
+        } else {
+            QPolygonF line;
+            for (const QPointF& point : shape.points) {
+                line.append(toPixel(point));
+            }
+            path.addPolygon(line);
+        }
+        const qreal penWidth = std::max(1.0, shape.width * mRoomWidth * (isLit ? 2.0 : 1.0));
+        const QRectF bounds = path.boundingRect();
+        if (!bounds.adjusted(-penWidth, -penWidth, penWidth, penWidth).intersects(visible)) {
+            continue;
+        }
+        if (shape.color.isValid() && shape.width > 0.0) {
+            QPen pen(isLit ? lit : shape.color);
+            pen.setWidthF(penWidth);
+            pen.setStyle(shape.dash ? Qt::DashLine : Qt::SolidLine);
+            pen.setJoinStyle(Qt::RoundJoin);
+            painter.setPen(pen);
+        } else {
+            painter.setPen(Qt::NoPen);
+        }
+        if (shape.closed && shape.fill.isValid()) {
+            painter.setBrush(isLit ? shape.fill.lighter(150) : shape.fill);
+        } else {
+            painter.setBrush(Qt::NoBrush);
+        }
+        painter.drawPath(path);
+
+        if (shape.text.isEmpty()) {
+            continue;
+        }
+        // As large as the shape's height allows, shrunk to its width
+        qreal fontSize = bounds.height() * 0.6;
+        const qreal textWidth = probeMetrics.horizontalAdvance(shape.text) / 100.0;
+        const qreal space = bounds.width() - 0.4 * bounds.height();
+        if (textWidth > 0.0 && textWidth * fontSize > space) {
+            fontSize = space / textWidth;
+        }
+        if (fontSize >= 6.0) {
+            QFont font;
+            font.setPixelSize(static_cast<int>(fontSize));
+            painter.setFont(font);
+            painter.setPen(shape.textColor);
+            painter.drawText(bounds, Qt::AlignCenter, shape.text);
+        }
+    }
 }
 
 // Not QRect::contains(): it computes left - 1, which overflows at the coordinate limit and inverts the test.
