@@ -5909,7 +5909,7 @@ mmp.lagtable =
     [4] = {description = "Bad. Terrible. Terribad.", time = 5},
     [5] = {description = "Carrier Pigeon", time = 10},
   }
-local newversion = "26.10.1"
+local newversion = "26.12.1"
 if mmp.version and mmp.version ~= newversion then
   if not mmp.game then
     mmp.echo("Mapper script updated - Thanks! I don't know what game are you connected to, though - so please reconnect, if you could.")
@@ -10854,6 +10854,7 @@ end</script>
 					<eventHandlerList>
 						<string>mmp areas changed</string>
 						<string>mmapper map reloaded</string>
+						<string>mmapper updated map</string>
 					</eventHandlerList>
 				</Script>
 				<Script isActive="yes" isFolder="no">
@@ -13590,6 +13591,7 @@ function mmp.mapdata_changed()
 end
 					</script>
 					<eventHandlerList>
+						<string>sysMapLoaded</string>
 						<string>sysMapLoad</string>
 						<string>sys2DMapLoad</string>
 						<string>sys3DMapLoad</string>
