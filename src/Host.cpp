@@ -1,7 +1,7 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
- *   Copyright (C) 2015-2026 by Stephen Lyons - slysven@virginmedia.com    *
+ *   Copyright (C) 2015-2026 by Stephen Lyons - slysven1@pm.me             *
  *   Copyright (C) 2016 by Ian Adkins - ieadkins@gmail.com                 *
  *   Copyright (C) 2018 by Huadong Qi - novload@outlook.com                *
  *   Copyright (C) 2023-2025 by Lecker Kebap - Leris@mudlet.org            *
@@ -80,6 +80,7 @@
 #include <QFileInfo>
 #include <QFontInfo>
 #include <QFontMetrics>
+#include <QImageReader>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
@@ -947,8 +948,11 @@ void Host::startProfileScripts()
 
 void Host::installModulesList(const QStringList& modules)
 {
+    const QString profileHome = MudletApp::getMudletPath(enums::profileHomePath, getName());
     for (const auto& module : modules) {
         QStringList entry = mInstalledModules[module];
+        // Kept, so that the next save lists the module where it was found
+        entry[0] = locateModuleFile(profileHome, module, entry[0]);
         if (!installPackage(entry[0], enums::PackageModuleType::ModuleFromUI).first) {
             qWarning() << "Host::installModulesList() WARNING - failed to load module" << module;
         }
@@ -956,6 +960,33 @@ void Host::installModulesList(const QStringList& modules)
         //where we overwrite the globalSave flag.  This restores saved and loaded packages to their proper flag
         mInstalledModules[module] = entry;
     }
+}
+
+QString Host::locateModuleFile(const QString& profileHome, const QString& module, const QString& filePath)
+{
+    const QFileInfo stored(filePath);
+    if (filePath.isEmpty() || (stored.isAbsolute() && stored.exists())) {
+        return filePath;
+    }
+    // Mudlet Web lists a module by its place inside the profile, and another
+    // computer by a path that only exists there - either way the file came along
+    const QString portable = QString(filePath).replace(QLatin1Char('\\'), QLatin1Char('/'));
+    QStringList candidates;
+    if (stored.isRelative()) {
+        candidates.append(qsl("%1/%2").arg(profileHome, portable));
+    }
+    candidates.append(qsl("%1/%2/%3").arg(profileHome, module, portable.section(QLatin1Char('/'), -1)));
+    // A module kept inside the profile travels at its place there, which is some tail of the old path
+    const QStringList segments = portable.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    for (qsizetype i = 1; i < segments.size(); ++i) {
+        candidates.append(qsl("%1/%2").arg(profileHome, segments.mid(i).join(QLatin1Char('/'))));
+    }
+    for (const auto& candidate : std::as_const(candidates)) {
+        if (QFileInfo(candidate).isFile()) {
+            return QDir::cleanPath(candidate);
+        }
+    }
+    return filePath;
 }
 
 bool Host::runsMudletTutorial() const
@@ -1780,6 +1811,50 @@ bool Host::resetProfile_phase1()
     return true;
 }
 
+// The same choice as XMLexport::writeVariable(), so a reset keeps what a save and reload would
+static void copySavedVariable(TVar* pVar, VarUnit* pUnit, TVar* pCopyParent, const bool insideSavedTable, const bool rideAlongAllowed)
+{
+    if (!pUnit->saveWrites(pVar, insideSavedTable, rideAlongAllowed)) {
+        return;
+    }
+    auto pCopy = new TVar(pCopyParent, pVar->getName(), pVar->getKeyType(), pVar->getValue(), pVar->getValueType());
+    pCopyParent->addChild(pCopy);
+    if (pVar->getValueType() == LUA_TTABLE) {
+        for (TVar* pChild : pVar->getChildren(false)) {
+            copySavedVariable(pChild, pUnit, pCopy, true, rideAlongAllowed);
+        }
+    }
+}
+
+// The values a profile save would write, held apart from the lua_State they were read from
+static std::unique_ptr<TVar> copySavedVariables(LuaInterface& liveInterface)
+{
+    auto pCopies = std::make_unique<TVar>();
+    pCopies->setName(qsl("_G"), LUA_TSTRING);
+    LuaInterface readInterface(liveInterface.getState());
+    readInterface.getSavedVarsOf(*liveInterface.getVarUnit());
+    VarUnit* pReadUnit = readInterface.getVarUnit();
+    if (TVar* pBase = pReadUnit->getBase()) {
+        const QSet<QString> unsaveableRoots = readInterface.savedRootsHoldingUnsaveableValues();
+        for (TVar* pVariable : pBase->getChildren(false)) {
+            copySavedVariable(pVariable, pReadUnit, pCopies.get(), false, !unsaveableRoots.contains(pVariable->getName()));
+        }
+    }
+    readInterface.releaseVariableReferences();
+    return pCopies;
+}
+
+// Parents before children, and each one marked saved, as XMLimport::readVariable() does at
+// profile load: hideMudletsVariables() hides any member without its own savedVars entry
+static void restoreSavedVariable(TVar* pVar, LuaInterface& liveInterface)
+{
+    liveInterface.getVarUnit()->addSavedVar(pVar);
+    liveInterface.setValue(pVar);
+    for (TVar* pChild : pVar->getChildren(false)) {
+        restoreSavedVariable(pChild, liveInterface);
+    }
+}
+
 void Host::resetProfile_phase2()
 {
     // A close that has come in meanwhile makes the reset moot. With no main window
@@ -1835,15 +1910,21 @@ void Host::resetProfile_phase2()
     // The scripts that run again below declare it again, as they did at load
     const bool wasAdaptive = adaptiveLayout();
     mAdaptiveLayoutOwners.clear();
+    // Likewise the map button's mode, as a script that took the button lost its handler with the old state
+    mMapperButtonMode = MapperButtonMode::Default;
+    TAppFrontend::instance()->updateMapActionAvailability();
     mLuaInterpreter.abortAllDownloads();
+    // Read before initLuaGlobals() closes the state they live in: as at a profile
+    // load, the saved variables are back before any of the profile's Lua runs
+    const std::unique_ptr<TVar> savedValues = copySavedVariables(*mLuaInterface);
     mLuaInterpreter.initLuaGlobals();
     mainConsoleModel().buffer.setSilenceIncomingLines(false);
     // initLuaGlobals() closed the old lua_State, so the LuaInterface (and its
     // VarUnit tree of registry references) must be rebuilt against the new one.
     // The VarUnit's name-keyed saved/hidden bookkeeping does not depend on the
-    // lua_State though and is only repopulated by XMLimport at profile open, so
-    // carry it over - otherwise the first save after a reset silently drops all
-    // of the user's saved variables from the profile:
+    // lua_State though, so carry it over: the values restored below put back
+    // their own savedVars entries, but the user's left-out and hidden choices,
+    // and saved names that hold no value right now, exist only in these sets:
     const QSet<QString> savedVars = mLuaInterface->getVarUnit()->savedVars;
     const QSet<QString> leftOutVars = mLuaInterface->getVarUnit()->leftOutVars;
     const QSet<QString> hiddenByUserVars = mLuaInterface->getVarUnit()->hiddenByUser;
@@ -1851,6 +1932,9 @@ void Host::resetProfile_phase2()
     mLuaInterface->getVarUnit()->savedVars = savedVars;
     mLuaInterface->getVarUnit()->leftOutVars = leftOutVars;
     mLuaInterface->getVarUnit()->hiddenByUser = hiddenByUserVars;
+    for (TVar* pVariable : savedValues->getChildren(false)) {
+        restoreSavedVariable(pVariable, *mLuaInterface);
+    }
     mLuaInterpreter.loadGlobal();
     // Profile load hides Mudlet's own Lua API right after loadGlobal() (see
     // mudlet::slot_connectionDialogueFinished()); do the same here so the
@@ -6868,6 +6952,7 @@ void Host::lookUpSecuredPassword(CredentialManager* credManager)
     // From here until the lookup answers there is a password on its way, which is what keeps the
     // auto-login arming its password step for it
     mSecuredPasswordPending = true;
+    mPassTakenFromFileAheadOfKeychain = false;
 
     credManager->retrievePassword(
             getName(),
@@ -6913,6 +6998,20 @@ void Host::reportUnreadableSavedPassword()
 #endif
 }
 
+void Host::useEncryptedFilePasswordWhileKeychainIsSilent()
+{
+    if (!mSecuredPasswordPending || mPassGiven || !mPass.isEmpty()) {
+        return;
+    }
+    QString password = CredentialManager::retrieveCredential(getName(), qsl("character"));
+    if (password.isEmpty()) {
+        return;
+    }
+    qWarning() << "Host::useEncryptedFilePasswordWhileKeychainIsSilent() - the keychain has not answered by the auto-login's password step, so the encrypted file's copy is sent";
+    mPass = std::move(password);
+    mPassTakenFromFileAheadOfKeychain = true;
+}
+
 void Host::securedPasswordAnswered(bool success, const QString& password, const QString& errorMessage, bool timedOut)
 {
     // A lookup that gave up waiting on the keychain is the one failure that is not final: the
@@ -6924,7 +7023,14 @@ void Host::securedPasswordAnswered(bool success, const QString& password, const 
         // A later answer replaces an earlier one, as the keychain's does the encrypted file's at a deadline,
         // but not one given for the run or typed in the connection dialog
         if (!mPassGiven) {
+            const bool sentAnOlderCopy = mPassTakenFromFileAheadOfKeychain && password != mPass;
             setPass(password);
+            if (sentAnOlderCopy) {
+                mPassTakenFromFileAheadOfKeychain = false;
+                //: Shown in the game window when the computer's password manager (keychain) was slow to answer, so the automatic login sent the copy of the password saved in Mudlet's own encrypted file, and the password manager later answered with a different password
+                postMessage(tr("[ WARN ]  - Your computer's password manager answered after the automatic login had sent the copy of this password saved by Mudlet, and its password is different. "
+                               "If the game refused the password, reconnect to use the newer one."));
+            }
         }
         // The auto-login is timer based, so a password this slow (the user answering the
         // keychain prompt after the game had reached its password prompt) has already missed
@@ -7859,16 +7965,26 @@ bool Host::setBackgroundImage(const QString& name, QString& imgPath, int mode, b
         }
     }
 
+    const bool mainConsole = name.isEmpty() || name.compare(qsl("main"), Qt::CaseSensitive) == 0;
+    const bool label = !fullWindow && !mainConsole && mWindowRegistry.hasLabel(name);
+
+    // Modes 1-3 hand the path to a style sheet url(), which shows nothing and
+    // reports nothing for a missing file, a folder or a non-image, so check it
+    // here. A label loads the file itself and reports a failure already. An
+    // empty path is how scripts cleared the image, so it is let through.
+    if (!label && !imgPath.isEmpty() && mode >= 1 && mode <= 3 && !QImageReader(imgPath).canRead()) {
+        return false;
+    }
+
     if (fullWindow) {
         return consoleFrontend()->setWindowBackgroundImage(imgPath, mode);
     }
 
-    if (name.isEmpty() || name.compare(qsl("main"), Qt::CaseSensitive) == 0) {
-        consoleFrontend()->setConsoleBackgroundImage(imgPath, mode);
-        return true;
+    if (mainConsole) {
+        return consoleFrontend()->setConsoleBackgroundImage(imgPath, mode);
     }
 
-    if (mWindowRegistry.hasLabel(name)) {
+    if (label) {
         return consoleFrontend()->setLabelBackgroundImage(name, imgPath);
     }
 
@@ -9251,4 +9367,35 @@ QList<eventNames::Entry> Host::eventNameEntries(const QStringList& names)
         return QString::compare(left.name, right.name, Qt::CaseInsensitive) < 0;
     });
     return entries;
+}
+
+void Host::setCustomEscapeDelimiters(const QString& openSeq, const QString& closeSeq, const QString& argSep, const TBuffer::CustomVisualCodes& visualCodes)
+{
+    if (openSeq.isEmpty() || closeSeq.isEmpty()) {
+        clearCustomEscapeDelimiters();
+        return;
+    }
+
+    if (auto* pModel = mainConsoleModelOrNull()) {
+        pModel->buffer.resetCustomEscapeState();
+    }
+
+    mCustomEscapeOpen = openSeq;
+    mCustomEscapeClose = closeSeq;
+    mCustomEscapeArgSep = argSep;
+    mCustomVisualCodes = visualCodes;
+    mCustomEscapeEnabled = true;
+}
+
+void Host::clearCustomEscapeDelimiters()
+{
+    if (auto* pModel = mainConsoleModelOrNull()) {
+        pModel->buffer.resetCustomEscapeState();
+    }
+
+    mCustomEscapeEnabled = false;
+    mCustomEscapeOpen.clear();
+    mCustomEscapeClose.clear();
+    mCustomEscapeArgSep.clear();
+    mCustomVisualCodes = TBuffer::CustomVisualCodes{};
 }

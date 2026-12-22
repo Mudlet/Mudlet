@@ -36,6 +36,35 @@
 #include <QKeyEvent>
 #include <QTextBoundaryFinder>
 
+namespace {
+// Caret columns are QChar indices, but the caret keys step over a whole character - a surrogate pair, a letter and its
+// combining marks, an emoji sequence - as a mouse selection does, so a copy never ends halfway through one
+int characterStart(const QString& line, const int column)
+{
+    if (column <= 0 || column >= line.size()) {
+        return column;
+    }
+    QTextBoundaryFinder graphemes(QTextBoundaryFinder::Grapheme, line);
+    graphemes.setPosition(column);
+    return graphemes.isAtBoundary() ? column : static_cast<int>(graphemes.toPreviousBoundary());
+}
+
+int nextCharacter(const QString& line, const int column)
+{
+    QTextBoundaryFinder graphemes(QTextBoundaryFinder::Grapheme, line);
+    graphemes.setPosition(column);
+    const qsizetype next = graphemes.toNextBoundary();
+    return static_cast<int>(next == -1 ? line.size() : next);
+}
+
+int previousCharacter(const QString& line, const int column)
+{
+    QTextBoundaryFinder graphemes(QTextBoundaryFinder::Grapheme, line);
+    graphemes.setPosition(column);
+    return std::max(0, static_cast<int>(graphemes.toPreviousBoundary()));
+}
+} // namespace
+
 TCaretNavigation::TCaretNavigation(TCaretPane& pane, Host* pHost)
 : mPane(pane)
 , mpHost(pHost)
@@ -78,8 +107,20 @@ void TCaretNavigation::moveToLink(bool first)
     setPosition(line, column);
 }
 
-void TCaretNavigation::setPosition(int line, int column)
+void TCaretNavigation::setPosition(int line, int column, const bool keepBankedColumn)
 {
+    TBuffer& buffer = mPane.textBuffer();
+    // A column carried over from another line, or given by a screen reader, can land inside a character. Tab looks for
+    // the next link after the one under the caret, so a link starting on a combining mark keeps the caret on that mark.
+    if (line >= 0 && line < buffer.lineBuffer.size()) {
+        const int start = characterStart(buffer.lineBuffer.at(line), column);
+        if (buffer.getLinkIndexAt(line, start) == buffer.getLinkIndexAt(line, column)) {
+            column = start;
+        }
+    }
+    if (!keepBankedColumn && (line != mCaretLine || column != mCaretColumn)) {
+        mOldCaretColumn = 0;
+    }
     // Set first: the announcement and updateCaret() below can have a screen reader read the caret back
     mCaretLine = line;
     mCaretColumn = column;
@@ -88,7 +129,6 @@ void TCaretNavigation::setPosition(int line, int column)
         return;
     }
 
-    TBuffer& buffer = mPane.textBuffer();
     int linkIndex = buffer.getLinkIndexAt(line, column);
     int previousFocusedLink = buffer.getFocusedLink();
 
@@ -194,6 +234,10 @@ bool TCaretNavigation::keyPress(QKeyEvent* event)
                 newCaretColumn = newLineLength - 1;
             }
         }
+        // setPosition() moves a column inside a character back to its start, so bank the one the user was in
+        if (mOldCaretColumn == 0 && characterStart(buffer.line(newCaretLine), static_cast<int>(newCaretColumn)) != newCaretColumn) {
+            mOldCaretColumn = newCaretColumn;
+        }
     };
 
     // True when it handed the focus on to the script buttons, which the key press then belongs to
@@ -228,6 +272,20 @@ bool TCaretNavigation::keyPress(QKeyEvent* event)
         return false;
     };
 
+    // Either end can be a column carried over from another line; mPB is the last QChar selected, so it takes the rest
+    // of its character
+    auto selectWholeCharacters = [&]() {
+        if (selection.mPA.y() >= 0 && selection.mPA.y() < buffer.lineBuffer.size()) {
+            selection.mPA.setX(characterStart(buffer.lineBuffer.at(selection.mPA.y()), selection.mPA.x()));
+        }
+        if (selection.mPB.y() >= 0 && selection.mPB.y() < buffer.lineBuffer.size()) {
+            const QString& endLine = buffer.lineBuffer.at(selection.mPB.y());
+            if (selection.mPB.x() >= 0 && selection.mPB.x() < endLine.size()) {
+                selection.mPB.setX(nextCharacter(endLine, selection.mPB.x()) - 1);
+            }
+        }
+    };
+
     auto updateSelection = [&](bool useNewColumn) {
         if (QGuiApplication::keyboardModifiers().testFlag(Qt::ShiftModifier) && !selection.mShiftSelection) {
             selection.mShiftSelection = true;
@@ -244,6 +302,7 @@ bool TCaretNavigation::keyPress(QKeyEvent* event)
             selection.mDragSelectionEnd.setX(useNewColumn && newCaretColumn >= 0 ? newCaretColumn : mCaretColumn);
             mPane.unHighlight();
             selection.normalise();
+            selectWholeCharacters();
             mPane.highlightSelection();
         } else if (selection.mShiftSelection) {
             if (!QGuiApplication::keyboardModifiers().testFlag(Qt::ShiftModifier)) {
@@ -261,11 +320,13 @@ bool TCaretNavigation::keyPress(QKeyEvent* event)
 
             mPane.unHighlight();
             selection.normalise();
+            selectWholeCharacters();
             mPane.highlightSelection();
         }
     };
 
-    switch (event->key()) {
+    const int key = event->key();
+    switch (key) {
     case Qt::Key_Up: {
         if (mCaretLine == 0) {
             newCaretLine = mCaretLine;
@@ -310,7 +371,7 @@ bool TCaretNavigation::keyPress(QKeyEvent* event)
                 newCaretColumn = nextBoundary;
             } else {
                 newCaretLine = mCaretLine;
-                newCaretColumn = mCaretColumn - 1;
+                newCaretColumn = previousCharacter(buffer.lineBuffer.at(mCaretLine), mCaretColumn);
             }
         } else if (mCaretLine > 0) {
             newCaretLine = mCaretLine - 1;
@@ -325,7 +386,9 @@ bool TCaretNavigation::keyPress(QKeyEvent* event)
     } break;
     case Qt::Key_Right: {
         bool jumpedLines = false;
-        if (mCaretColumn < (buffer.lineBuffer.at(mCaretLine).length() - 1)) {
+        const QString& caretLineText = buffer.lineBuffer.at(mCaretLine);
+        const int nextColumn = nextCharacter(caretLineText, mCaretColumn);
+        if (nextColumn < caretLineText.length()) {
             if (QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier)) {
                 const auto& line = buffer.line(mCaretLine);
                 QTextBoundaryFinder finder(QTextBoundaryFinder::Word, line);
@@ -342,7 +405,7 @@ bool TCaretNavigation::keyPress(QKeyEvent* event)
                 newCaretColumn = nextBoundary;
                 newCaretLine = mCaretLine;
             } else {
-                newCaretColumn = mCaretColumn + 1;
+                newCaretColumn = nextColumn;
                 newCaretLine = mCaretLine;
             }
             // last line of the buffer is empty, so we need to check for that:
@@ -490,7 +553,8 @@ bool TCaretNavigation::keyPress(QKeyEvent* event)
         newCaretColumn = mCaretColumn;
     }
 
-    setPosition(newCaretLine, newCaretColumn);
+    const bool verticalMove = key == Qt::Key_Up || key == Qt::Key_Down || key == Qt::Key_PageUp || key == Qt::Key_PageDown;
+    setPosition(newCaretLine, newCaretColumn, verticalMove);
     return true;
 }
 

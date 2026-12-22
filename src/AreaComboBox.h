@@ -50,6 +50,7 @@ public:
     static constexpr int scmHasChildrenRole = Qt::UserRole + 3;
     static constexpr int scmIndentPerLevel = 16;
     static constexpr int scmBranchWidth = 14;
+    inline static const QString scmPathSeparator = QStringLiteral(" › ");
     // With nesting the list scrolls beyond this many rows rather than growing to the screen's height
     static constexpr int scmMaxShownRows = 20;
 
@@ -62,14 +63,24 @@ public:
     // The width the open list is given with nesting: at least the box's, and enough for the longest name in any branch
     int popupWidthHint() const;
 
+    // The area's name after those of the areas it is nested in
+    QString areaPath(int row) const;
+    // What the closed box shows: the path of the area on show, or if that does not fit, its name after "… › "
+    QString displayedText() const;
+    int displayedTextWidth() const;
+
     void showPopup() override;
 
 protected:
     bool eventFilter(QObject*, QEvent*) override;
     void changeEvent(QEvent*) override;
+    // Draws displayedText() in place of currentText(), which stays the bare name that callers look areas up by
+    void paintEvent(QPaintEvent*) override;
 
 private:
     void useTreeDelegate(bool);
+    void updatePathToolTip();
+    QStringList areaPathNames(int row) const;
     void updateHiddenRows();
     void placePopup();
     bool isRowShown(int row) const;
@@ -82,6 +93,10 @@ private:
 
     bool mNested = false;
     QAbstractItemDelegate* mpTreeDelegate = nullptr;
+    // Only compared, and as QObject: the filter also sees their events while they are destroyed, when a member
+    // call or a downcast to the view's own type is undefined
+    QPointer<QObject> mpFilteredView;
+    QPointer<QObject> mpFilteredViewport;
     // The one QComboBox chose for the style, put back when the map no longer nests anything
     QPointer<QAbstractItemDelegate> mpStyleDelegate;
     // Only while the list is open: opening it starts again from the area on show
