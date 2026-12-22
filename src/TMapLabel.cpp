@@ -22,6 +22,7 @@
 
 #include "TMapLabel.h"
 
+#include "TLuaInterpreter.h"
 #include "utils.h"
 
 #include <QBuffer>
@@ -30,6 +31,38 @@
 #include <QImageReader>
 #include <QSvgRenderer>
 #include <QXmlStreamReader>
+
+TMapLabelScript::TMapLabelScript(TLuaInterpreter* lua)
+: mpLua(lua)
+{
+}
+
+TMapLabelScript::~TMapLabelScript()
+{
+    for (int* slot : {&click, &doubleClick, &onEnter, &onLeave}) {
+        setFunction(*slot, 0);
+    }
+}
+
+void TMapLabelScript::setFunction(int& slot, const int func)
+{
+    if (slot && slot != func && mpLua) {
+        mpLua->freeLuaRegistryIndex(slot);
+    }
+    slot = func;
+}
+
+bool TMapLabelScript::drawnAt(const TMapLabel& label, const QPointF& fraction)
+{
+    if (label.pix.isNull() || !label.text.isEmpty()) {
+        return true;
+    }
+    if (mHitImageKey != label.pix.cacheKey()) {
+        mHitImage = label.hitImage();
+        mHitImageKey = label.pix.cacheKey();
+    }
+    return TMapLabel::isDrawnAt(mHitImage, fraction);
+}
 
 QPixmap TMapLabel::renderSvg(const QByteArray& svg, const QSize& pixelSize)
 {
@@ -82,6 +115,25 @@ bool TMapLabel::standsAlone(const QByteArray& svg)
         }
     }
     return !reader.hasError();
+}
+
+QImage TMapLabel::hitImage() const
+{
+    constexpr int fineSide = 512;
+    const QSizeF shape(qAbs(size.width()), qAbs(size.height()));
+    if (!svg.isEmpty() && !shape.isEmpty() && qMax(pix.width(), pix.height()) < fineSide) {
+        const QSize fine = shape.scaled(fineSide, fineSide, Qt::KeepAspectRatio).toSize().expandedTo(QSize(16, 16));
+        if (const QPixmap picture = renderSvg(svg, fine); !picture.isNull()) {
+            return picture.toImage();
+        }
+    }
+    return pix.toImage();
+}
+
+bool TMapLabel::isDrawnAt(const QImage& hitImage, const QPointF& fraction)
+{
+    const QPoint pixel(qBound(0, int(fraction.x() * hitImage.width()), hitImage.width() - 1), qBound(0, int(fraction.y() * hitImage.height()), hitImage.height() - 1));
+    return qAlpha(hitImage.pixel(pixel)) > 0;
 }
 
 QByteArray TMapLabel::base64EncodePixmap() const

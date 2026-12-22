@@ -2883,6 +2883,27 @@ void TMap::deleteMapLabel(int area, int labelId)
     emit signal_mapLabelsChanged();
 }
 
+void TMap::dropLabelScripts()
+{
+    emit signal_labelScriptsDropped();
+    for (TArea* pArea : mpRoomDB->getAreaPtrList()) {
+        for (auto it = pArea->mMapLabels.begin(); it != pArea->mMapLabels.end(); ++it) {
+            it->script.reset();
+        }
+    }
+    mLabelMenus.clear();
+}
+
+bool TMap::hasLabelWithMenu(const QString& menu) const
+{
+    const QList<TArea*> areas = mpRoomDB->getAreaPtrList();
+    return std::any_of(areas.cbegin(), areas.cend(), [&menu](const TArea* pArea) {
+        return std::any_of(pArea->mMapLabels.cbegin(), pArea->mMapLabels.cend(), [&menu](const TMapLabel& label) {
+            return label.script && label.script->menu == menu;
+        });
+    });
+}
+
 void TMap::postMessage(const QString text)
 {
     mStoredMessages.append(text);

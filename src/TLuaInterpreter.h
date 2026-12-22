@@ -68,6 +68,7 @@ class TAction;
 class TEvent;
 class TLuaThread;
 class TMapLabel;
+class TMapLabelScript;
 
 
 #define SERVEROUTPUT 1
@@ -283,6 +284,13 @@ public:
     static int setMapZoom(lua_State*);
     static int getMapZoom(lua_State*);
     static int createMapImageLabel(lua_State*);
+    static int setMapLabelClickCallback(lua_State*);
+    static int setMapLabelDoubleClickCallback(lua_State*);
+    static int setMapLabelOnEnter(lua_State*);
+    static int setMapLabelOnLeave(lua_State*);
+    static int setMapLabelToolTip(lua_State*);
+    static int setMapLabelCursor(lua_State*);
+    static int setMapLabelMenu(lua_State*);
     static int installPackage(lua_State*);
     static int installModule(lua_State*);
     static int uninstallModule(lua_State*);
@@ -1041,6 +1049,8 @@ private:
     static int warnArgumentValue(lua_State*, const char* functionName, const char* message, const bool useFalseInsteadofNil = false);
     static int warnArgumentChoice(lua_State*, const char* functionName, const QString& argumentName, const QStringList& accepted, const QString& value);
     static int setLabelCallback(lua_State*, const char* funcName);
+    static std::pair<TMapLabel*, QString> scriptedMapLabel(lua_State*, const char* funcName);
+    static int setMapLabelCallback(lua_State*, const char* funcName, int TMapLabelScript::* slot);
     static int movieFunc(lua_State*, const char* funcName);
     static int setMapMenuItemHidden(lua_State*, const char* functionName, const bool hidden);
     static std::pair<bool, QString> discordApiEnabled(lua_State*, bool writeAccess = false);

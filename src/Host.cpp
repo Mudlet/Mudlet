@@ -1901,6 +1901,8 @@ void Host::resetProfile_phase2()
     // nothing re-registers is called on it by every later map redraw. The
     // scripts that registered them put them back against the new state.
     mpMap->mMapInfoContributorManager->removeLuaContributors();
+    // Map labels outlive the swap too, so the callbacks scripts gave them go the same way
+    mpMap->dropLabelScripts();
     mEventHandlerMap.clear();
     mAnonymousEventHandlerFunctions.clear();
     mEventMap.clear();

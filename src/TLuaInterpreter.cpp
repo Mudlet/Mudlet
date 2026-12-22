@@ -8120,6 +8120,13 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "setModuleInfo", TLuaInterpreter::setModuleInfo);
     lua_register(pGlobalLua, "setPackageInfo", TLuaInterpreter::setPackageInfo);
     lua_register(pGlobalLua, "createMapImageLabel", TLuaInterpreter::createMapImageLabel);
+    lua_register(pGlobalLua, "setMapLabelClickCallback", TLuaInterpreter::setMapLabelClickCallback);
+    lua_register(pGlobalLua, "setMapLabelDoubleClickCallback", TLuaInterpreter::setMapLabelDoubleClickCallback);
+    lua_register(pGlobalLua, "setMapLabelOnEnter", TLuaInterpreter::setMapLabelOnEnter);
+    lua_register(pGlobalLua, "setMapLabelOnLeave", TLuaInterpreter::setMapLabelOnLeave);
+    lua_register(pGlobalLua, "setMapLabelToolTip", TLuaInterpreter::setMapLabelToolTip);
+    lua_register(pGlobalLua, "setMapLabelCursor", TLuaInterpreter::setMapLabelCursor);
+    lua_register(pGlobalLua, "setMapLabelMenu", TLuaInterpreter::setMapLabelMenu);
     lua_register(pGlobalLua, "setMapZoom", TLuaInterpreter::setMapZoom);
     lua_register(pGlobalLua, "getMapZoom", TLuaInterpreter::getMapZoom);
     lua_register(pGlobalLua, "uninstallPackage", TLuaInterpreter::uninstallPackage);

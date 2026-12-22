@@ -2975,6 +2975,14 @@ function setLabelCursor(labelname, cursorShape)
   return setLabelCursorLayer(labelname, cursorShape)
 end
 
+local setMapLabelCursorLayer = setMapLabelCursor
+function setMapLabelCursor(areaID, labelID, cursorShape)
+  if type(cursorShape) == "string" then
+    cursorShape = mudlet.cursor[cursorShape] or cursorShape
+  end
+  return setMapLabelCursorLayer(areaID, labelID, cursorShape)
+end
+
 mudlet.BgImageMode ={
   ["border"] = 1,
   ["center"] = 2,

@@ -99,6 +99,7 @@ TMapView::TMapView(int viewId, Host* pHost, TMap* pMap, QWidget* parent)
         setPalette(QApplication::palette());
     });
     connect(mpMap, &TMap::signal_roomDeleted, mp2dMap, &T2DMap::forgetDeletedRoom);
+    connect(mpMap, &TMap::signal_labelScriptsDropped, mp2dMap, &T2DMap::forgetLabelScripts);
 
     setFont(qApp->font());
     setPalette(QApplication::palette());

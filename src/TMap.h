@@ -98,6 +98,7 @@ signals:
     void signal_mapperColoursChanged();
     void signal_mapCleared();
     void signal_mapLabelsChanged();
+    void signal_labelScriptsDropped();
     void signal_mapLoaded(bool showPlayerArea);
     void signal_mapperShowRequested();
     void signal_mapDownloadEnded();
@@ -147,6 +148,9 @@ public:
     // Returns the new label's id, -1 for an unknown area, or scmUnreadableImageLabel for an image that cannot be read.
     int createMapImageLabel(int area, QString filePath, float x, float y, float z, float width, float height, float zoom, bool showOnTop, bool temporary);
     static constexpr int scmUnreadableImageLabel = -2;
+    // The labels stay, without the callbacks, tooltips, cursors and menus scripts gave them
+    void dropLabelScripts();
+    bool hasLabelWithMenu(const QString& menu) const;
     int createMapLabel(int area,
                        const QString& text,
                        float x,
@@ -446,6 +450,8 @@ public:
     QMap<QString, QStringList> mUserActions;
     // unique name, List:parent name ("" if null), display name
     QMap<QString, QStringList> mUserMenus;
+    // Those setMapLabelMenu() gave a label, which stay off the map's own menu, also once no label has them
+    QSet<QString> mLabelMenus;
     // setMapMenuPriority() values by unique name, shared by a menu and an event of the same name; session-only
     // like the above, and kept when the entry is removed so that re-adding it puts it back in place.
     QHash<QString, int> mUserMenuPriorities;

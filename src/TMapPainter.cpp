@@ -120,16 +120,16 @@ int normalExitFor(const TRoom& room, const QString& key)
     }
     return xyExitFor(room, key);
 }
+} // namespace
 
 // An unscaled label is drawn at its pixmap's size whatever the zoom, so its stored size does not say what it covers
-QSize drawnLabelSize(const TMapLabel& label, const qreal roomWidth, const qreal roomHeight)
+QSize TMapPainter::drawnLabelSize(const TMapLabel& label, const qreal roomWidth, const qreal roomHeight)
 {
     if (label.noScaling) {
         return label.pix.deviceIndependentSize().toSize();
     }
     return QSize(abs(qRound(label.size.width() * roomWidth)), abs(qRound(label.size.height() * roomHeight)));
 }
-} // namespace
 
 // A special exit can be named like a normal one ("n", "up"...); a custom line by
 // that name is the special exit's when the room has no such normal exit.

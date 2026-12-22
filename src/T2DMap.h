@@ -48,6 +48,7 @@ class Host;
 class TArea;
 class TMap;
 class TMapLabel;
+class TMapLabelScript;
 class TRoom;
 struct MapInfoProperties;
 class CustomLineDrawContextMenuHandler;
@@ -56,6 +57,7 @@ class CustomLineEditContextMenuHandler;
 class CustomLineEditHandler;
 class CustomLineSession;
 class LabelInteractionHandler;
+class MapLabelScriptHandler;
 class MiddleMousePanHandler;
 class RoomMoveActivationHandler;
 class RoomMoveDragHandler;
@@ -109,6 +111,7 @@ public:
     friend class SelectionRectangleHandler;
     friend class PanInteractionHandler;
     friend class MiddleMousePanHandler;
+    friend class MapLabelScriptHandler;
 
     friend class MapMouseInteractionTest;
     friend class MapViewCueTest;
@@ -182,7 +185,16 @@ public:
     bool isLabelMovedInAnotherView() const;
     std::optional<int> roomIdAtWidgetPosition(const QPoint& widgetPosition, const TArea* area) const;
     QSet<int> roomIdsAtWidgetPosition(const QPoint& widgetPosition, const TArea* area) const;
-    void populateUserContextMenus(QMenu& menu);
+    // The addMapMenu() menu a label opens, whose events then name the label and its area
+    struct LabelMenu
+    {
+        QString menu;
+        int areaId = 0;
+        int labelId = 0;
+        std::weak_ptr<TMapLabelScript> script;
+    };
+    // The map's own right-click menu leaves out the menus labels open; with a label's, only that menu's entries
+    void populateUserContextMenus(QMenu& menu, const std::optional<LabelMenu>& labelMenu = std::nullopt);
 
     // Was getTopLeft() which returned an index into mMultiSelectionList but that
     // has been been changed to mMultiSelectionSet which cannot be accessed via
@@ -220,6 +232,8 @@ public:
     void moveRoomsToArea(const QSet<int>& roomIds, const int areaId);
     void clearSelection();
     void forgetDeletedRoom(int roomId);
+    // For TMap::dropLabelScripts(): lets go of the script under the pointer
+    void forgetLabelScripts();
     void pruneRoomSelectionToArea(int areaId);
     void initiateSpeedWalk(const int speedWalkStartRoomId, const int speedWalkTargetRoomId);
 
@@ -427,6 +441,7 @@ public slots:
     void slot_setCustomLine();
     void slot_setCustomLine2();
     void slot_userAction(QString);
+    void slot_labelAction(const QString& uniqueName, const LabelMenu& target);
     void slot_setCustomLine2B(QTreeWidgetItem*, int);
     void slot_undoCustomLineLastPoint();
     void slot_doneCustomLine();
@@ -474,6 +489,8 @@ private:
     std::unique_ptr<IInteractionHandler> mSelectionRectangleInteractionHandler;
     std::unique_ptr<LabelInteractionHandler> mLabelInteractionHandler;
     std::unique_ptr<MiddleMousePanHandler> mMiddleMousePanHandler;
+    // Typed, as T2DMap hands it the presses, releases and hover events around the dispatcher
+    std::unique_ptr<MapLabelScriptHandler> mMapLabelScriptHandler;
     std::unique_ptr<IInteractionHandler> mPanInteractionHandler;
 
     MapInteractionContext buildInteractionContext(QMouseEvent* event);

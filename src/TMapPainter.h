@@ -256,6 +256,8 @@ public:
     static int clampedToIntRange(double value);
     static QRect viewportRoomBounds(float rx0, float ry0, float roomWidth, float roomHeight, float widgetWidth, float widgetHeight);
     static bool sizeFontToFitTextInRect(QFont&, const QRectF&, const QString&, const quint8 percentageMargin = 10, const qreal minFontSize = 7.0);
+    // The pixels a label covers in a view with rooms this size
+    static QSize drawnLabelSize(const TMapLabel& label, qreal roomWidth, qreal roomHeight);
     static void drawPixmapScaledTo(QPainter& painter, const QRectF& target, const QPixmap& pixmap);
     static void drawLabelPictureTo(QPainter& painter, const QRectF& target, const TMapLabel& label);
     static void paintLabelHighlight(QPainter& painter, QRectF labelPaintRectangle, const QSizeF& clickSize);
