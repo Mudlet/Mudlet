@@ -1708,6 +1708,20 @@ void TMapPainter::paintMapOverlays(QPainter& painter, const int areaId, const in
     };
     const QRect widgetRect(0, 0, width(), height());
     const qreal devicePixelRatio = painter.device()->devicePixelRatio();
+    // Pixmaps are stamped on whole device pixels, which a scaled painter has none of
+    const QTransform& transform = painter.worldTransform();
+    const bool cacheable = transform.type() <= QTransform::TxTranslate;
+    // Four views' worth of pixmaps, up to a ceiling; an overlay that would take more than two views or half the budget is drawn directly
+    const qreal viewKiB = std::max(1.0, widgetRect.width() * widgetRect.height() * devicePixelRatio * devicePixelRatio * 4.0 / 1024.0);
+    const qsizetype budgetKiB = static_cast<qsizetype>(std::min(4.0 * viewKiB, static_cast<qreal>(scmOverlayPixmapCeilingKiB)));
+    if (cacheable && mOverlayPixmapCache.maxCost() != budgetKiB) {
+        mOverlayPixmapCache.setMaxCost(budgetKiB);
+    }
+    const qreal largestKiB = std::min(2.0 * viewKiB, budgetKiB / 2.0);
+    // What this frame has stamped: past the budget, a pixmap made now would push out one already on screen
+    if (under) {
+        mOverlayFrameKiB = 0.0;
+    }
 
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing, true);
@@ -1736,18 +1750,30 @@ void TMapPainter::paintMapOverlays(QPainter& painter, const int areaId, const in
             const qreal reach = std::max(1.0, shape.width * mRoomWidth) + 1.0;
             bounds |= QRectF(toOrigin(mapBounds.bottomLeft()), toOrigin(mapBounds.topRight())).adjusted(-reach, -reach, reach, reach);
         }
-        const QRect rect = bounds.toAlignedRect();
-        const QRect onWidget = rect.translated(mRX, mRY);
-        if (!onWidget.intersects(widgetRect)) {
+        // Measured before anything is made an int, as a far-off overlay's place can be past int's range
+        if (!bounds.translated(mRX, mRY).intersects(widgetRect)) {
             continue;
         }
-        const qint64 area = static_cast<qint64>(rect.width()) * rect.height();
-        if (area > 4LL * widgetRect.width() * widgetRect.height() || rect.width() > 8192 || rect.height() > 8192) {
+        const qreal costKiB = (bounds.width() * devicePixelRatio + 1.0) * (bounds.height() * devicePixelRatio + 1.0) * 4.0 / 1024.0;
+        if (!cacheable || costKiB > largestKiB || mOverlayFrameKiB + costKiB > budgetKiB) {
             paintOverlayShapes(painter, overlay, under, false, toWidget, widgetRect);
             continue;
         }
+        const QRect rect = bounds.toAlignedRect();
+        // The device pixel the pixmap's corner lands in, and how far into it: a fractional scale has a pixmap for each
+        const QPointF onDevice = (QPointF(rect.topLeft() + QPoint(mRX, mRY)) + QPointF(transform.dx(), transform.dy())) * devicePixelRatio;
+        QPoint corner(static_cast<int>(std::floor(onDevice.x())), static_cast<int>(std::floor(onDevice.y())));
+        QPoint phase(qRound((onDevice.x() - corner.x()) * 16.0), qRound((onDevice.y() - corner.y()) * 16.0));
+        if (phase.x() == 16) {
+            phase.rx() = 0;
+            ++corner.rx();
+        }
+        if (phase.y() == 16) {
+            phase.ry() = 0;
+            ++corner.ry();
+        }
 
-        const OverlayPixmapKey key{areaId, overlay.id, under};
+        const OverlayPixmapKey key{areaId, overlay.id, under, phase.x(), phase.y()};
         OverlayPixmap* cached = mOverlayPixmapCache.object(key);
         const bool current = cached && cached->revision == overlay.revision && cached->roomWidth == mRoomWidth && cached->roomHeight == mRoomHeight && cached->devicePixelRatio == devicePixelRatio
                              && cached->rect.size() == rect.size();
@@ -1765,10 +1791,10 @@ void TMapPainter::paintMapOverlays(QPainter& painter, const int areaId, const in
             auto drawn = std::make_unique<OverlayPixmap>(*cached);
             drawn->rect = rect;
             drawn->revision = overlay.revision;
-            drawn->pixmap = QPixmap((QSizeF(rect.size()) * devicePixelRatio).toSize());
+            drawn->pixmap = QPixmap(static_cast<int>(std::ceil(rect.width() * devicePixelRatio)) + 1, static_cast<int>(std::ceil(rect.height() * devicePixelRatio)) + 1);
             drawn->pixmap.setDevicePixelRatio(devicePixelRatio);
             drawn->pixmap.fill(Qt::transparent);
-            const QPointF shift = rect.topLeft();
+            const QPointF shift = QPointF(rect.topLeft()) - QPointF(phase) / (16.0 * devicePixelRatio);
             QPainter pixmapPainter(&drawn->pixmap);
             pixmapPainter.setRenderHint(QPainter::Antialiasing, true);
             paintOverlayShapes(
@@ -1779,17 +1805,20 @@ void TMapPainter::paintMapOverlays(QPainter& painter, const int areaId, const in
                     [&toOrigin, shift](const QPointF& point) {
                         return toOrigin(point) - shift;
                     },
-                    QRectF(QPointF(), rect.size()));
+                    QRectF(QPointF(), QSizeF(drawn->pixmap.size()) / devicePixelRatio));
             pixmapPainter.end();
-            const qsizetype costKiB = std::max<qsizetype>(1, drawn->pixmap.width() * drawn->pixmap.height() * 4 / 1024);
-            mOverlayPixmapCache.insert(key, drawn.release(), costKiB);
+            mOverlayPixmapCache.insert(key, drawn.release(), std::max<qsizetype>(1, static_cast<qsizetype>(costKiB)));
             cached = mOverlayPixmapCache.object(key);
             if (!cached) {
                 paintOverlayShapes(painter, overlay, under, false, toWidget, widgetRect);
                 continue;
             }
         }
-        painter.drawPixmap(onWidget.topLeft(), cached->pixmap);
+        mOverlayFrameKiB += costKiB;
+        painter.save();
+        painter.resetTransform();
+        painter.drawPixmap(QPointF(corner) / devicePixelRatio, cached->pixmap);
+        painter.restore();
     }
     painter.restore();
 }

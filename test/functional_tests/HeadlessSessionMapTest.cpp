@@ -782,6 +782,70 @@ end
         QVERIFY(session.shutdown(false));
     }
 
+    // The first frame at a zoom draws an overlay directly and the next stamps the pixmap made then, which must not
+    // be told apart: not at its stroked, dashed and rounded edges or its text, and not at a fractional scale
+    void test_aStampedOverlayLooksAsOneDrawnDirectly()
+    {
+        const QString name = qsl("Headless Map Overlay Stamped");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(qsl("openMapWidget()") + twoRoomsLua(qsl("Headless Overlay Stamped")) + qsl(R"lua(
+addMapOverlay(headlessArea, 'outline', {shapes = {
+  {closed = true, radius = 0.3, points = {-0.7, -0.6, 2.7, -0.6, 2.7, 0.9, -0.7, 0.9}, fill = {40, 120, 200, 90},
+   color = {240, 200, 60, 200}, width = 0.15, dash = true, text = 'Edge text'},
+  {points = {-0.5, 1.3, 1, 0.4, 2.5, 1.3}, width = 0.3, color = {200, 60, 60, 180}},
+}})
+)lua")));
+        QTest::qWait(50);
+        const auto frame = [&session](const qreal scale) -> std::optional<QImage> {
+            QImage image(QSize(scmWidth, scmHeight) * scale, QImage::Format_ARGB32_Premultiplied);
+            image.setDevicePixelRatio(scale);
+            image.fill(Qt::black);
+            QPainter painter(&image);
+            if (!session.renderMap(painter, QSize(scmWidth, scmHeight))) {
+                return std::nullopt;
+            }
+            painter.end();
+            return image;
+        };
+
+        for (const qreal scale : {1.0, 1.25, 1.5}) {
+            for (const QString& zoom : {qsl("10"), qsl("10.3"), qsl("10.7"), qsl("11.1")}) {
+                QVERIFY(session.runLua(qsl("setMapZoom(%1, headlessArea)").arg(zoom)));
+                const std::optional<QImage> direct = frame(scale);
+                const std::optional<QImage> stamped = frame(scale);
+                QVERIFY2(direct && stamped, qPrintable(session.errorString()));
+                int differing = 0;
+                int largest = 0;
+                QRect spread;
+                for (int y = 0; y < direct->height(); ++y) {
+                    for (int x = 0; x < direct->width(); ++x) {
+                        const QColor a = direct->pixelColor(x, y);
+                        const QColor b = stamped->pixelColor(x, y);
+                        if (a != b) {
+                            ++differing;
+                            largest = std::max({largest, std::abs(a.red() - b.red()), std::abs(a.green() - b.green()), std::abs(a.blue() - b.blue())});
+                            spread |= QRect(x, y, 1, 1);
+                        }
+                    }
+                }
+                const QString where = qsl("scale %1 zoom %2: %3 pixels differ by up to %4 in %5,%6 %7x%8")
+                                              .arg(scale)
+                                              .arg(zoom)
+                                              .arg(differing)
+                                              .arg(largest)
+                                              .arg(spread.x())
+                                              .arg(spread.y())
+                                              .arg(spread.width())
+                                              .arg(spread.height());
+                // Text blended into the pixmap and then onto the map may round a level apart from text blended once
+                QVERIFY2(largest <= 2, qPrintable(where + qsl(". ") + saved(*direct, qsl("direct")) + qsl(", ") + saved(*stamped, qsl("stamped"))));
+            }
+        }
+        QVERIFY(session.shutdown(false));
+    }
+
     // No script hears the app's own map, so an overlay there leaves the room under it to the click
     void test_theAppsOwnMapWalksUnderAnOverlay()
     {

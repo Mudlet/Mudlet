@@ -470,9 +470,12 @@ private:
         int areaId = 0;
         QString id;
         bool under = false;
+        // Sixteenths of a device pixel the pixmap sits into one, which only a fractional scale has
+        int phaseX = 0;
+        int phaseY = 0;
 
         friend bool operator==(const OverlayPixmapKey&, const OverlayPixmapKey&) = default;
-        friend size_t qHash(const OverlayPixmapKey& key, size_t seed = 0) noexcept { return qHashMulti(seed, key.areaId, key.id, key.under); }
+        friend size_t qHash(const OverlayPixmapKey& key, size_t seed = 0) noexcept { return qHashMulti(seed, key.areaId, key.id, key.under, key.phaseX, key.phaseY); }
     };
     // Those shapes drawn once at a zoom, so a pan only moves them; with no pixmap, the zoom they were last seen at
     struct OverlayPixmap
@@ -485,9 +488,10 @@ private:
         float roomHeight = 0.0f;
         qreal devicePixelRatio = 1.0;
     };
-    static constexpr qsizetype scmOverlayPixmapBudgetKiB = 64 * 1024;
+    static constexpr qsizetype scmOverlayPixmapCeilingKiB = 256 * 1024;
     void paintOverlayShapes(QPainter&, const TMapOverlays::Overlay&, bool under, bool isLit, const std::function<QPointF(const QPointF&)>& toPixel, const QRectF& visible) const;
-    QCache<OverlayPixmapKey, OverlayPixmap> mOverlayPixmapCache{scmOverlayPixmapBudgetKiB};
+    QCache<OverlayPixmapKey, OverlayPixmap> mOverlayPixmapCache{scmOverlayPixmapCeilingKiB};
+    qreal mOverlayFrameKiB = 0.0;
 };
 
 #endif // MUDLET_TMAPPAINTER_H
