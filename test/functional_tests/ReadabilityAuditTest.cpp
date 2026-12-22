@@ -35,6 +35,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QTextEdit>
@@ -58,7 +59,11 @@
 #include "TriggerUnit.h"
 #include "dlgActionMainArea.h"
 #include "dlgKeysMainArea.h"
+#include "TArea.h"
+#include "TMap.h"
+#include "TRoomDB.h"
 #include "dlgAboutDialog.h"
+#include "dlgAreaProperties.h"
 #include "dlgConnectionProfiles.h"
 #include "dlgModuleManager.h"
 #include "dlgNotepad.h"
@@ -93,6 +98,8 @@ private:
     dlgPackageExporter* mpExporter = nullptr;
     dlgRoomProperties* mpRoomProperties = nullptr;
     dlgModuleManager* mpModules = nullptr;
+    // Deletes itself on close, so held where a close cannot leave it dangling
+    QPointer<dlgAreaProperties> mpAreaProperties;
     Host* mpHost = nullptr;
     QTreeWidgetItem* mpKeyItem = nullptr;
     QTreeWidgetItem* mpTimerItem = nullptr;
@@ -156,6 +163,8 @@ private:
     static constexpr int scmAuditedRoom = 4711;
     // Measured at 6, the explanation and an import failure among them; Module Help is disabled with no module chosen
     static constexpr int scmLeastAuditedInTheModuleManager = 5;
+    // The parent area list and its label, and OK and Cancel
+    static constexpr int scmLeastAuditedInTheAreaProperties = 4;
 
     // A colour well's fill is a value rather than a surface, and its words are
     // chosen against that fill by generateButtonStyleSheet(), so it is not audited
@@ -310,6 +319,16 @@ private:
         QVERIFY2(mpExporter->findChild<QWidget*>(qsl("exporterSelectionColumn")), "the package exporter built no selection column, so there is nothing to walk");
         QVERIFY2(mpExporter->findChild<QWidget*>(qsl("exporterDetailsColumn")), "the package exporter built no details column, so there is nothing to walk");
         QVERIFY2(mpExporter->findChild<QWidget*>(qsl("exporterFoot")), "the package exporter built no foot, so there is nothing to walk");
+
+        // An area nested in another, so the parent area list carries a name to read
+        const int areaId = mpHost->mpMap->mpRoomDB->addArea(qsl("Audited area"));
+        const int parentId = mpHost->mpMap->mpRoomDB->addArea(qsl("Audited parent"));
+        QVERIFY(areaId > 0 && parentId > 0);
+        QCOMPARE(mpHost->mpMap->mpRoomDB->setAreaParent(areaId, parentId), TRoomDB::AreaParentResult::Changed);
+        mpAreaProperties = new dlgAreaProperties(mpHost->mpMap.data(), areaId);
+        mpAreaProperties->show();
+        QVERIFY(QTest::qWaitForWindowExposed(mpAreaProperties));
+        QCoreApplication::processEvents();
     }
 
     // A room with a name and script data, one row chosen, so both tabs have words on show to read
@@ -383,6 +402,9 @@ private:
         }
         if (mpModules) {
             mpModules->grab();
+        }
+        if (mpAreaProperties) {
+            mpAreaProperties->grab();
         }
     }
 
@@ -760,6 +782,13 @@ private:
             mCases[qsl("modules")].setupFailure = qsl("the module manager's shell is not there to walk");
         }
 
+        // Walked whole: the design draws all of the area properties dialog
+        if (!mpAreaProperties) {
+            mCases[qsl("areaProperties")].setupFailure = qsl("the area properties dialog closed before it was walked");
+        } else {
+            auditWindowFor(qsl("areaProperties"), mpAreaProperties, qsl("the area properties dialog"), appearance, scmLeastAuditedInTheAreaProperties);
+        }
+
         if (showForm(
                     qsl("buttons"),
                     [this]() {
@@ -914,6 +943,7 @@ private slots:
         mpRoomProperties = nullptr;
         delete mpModules;
         mpModules = nullptr;
+        delete mpAreaProperties.data();
         delete mpExporter;
         mpExporter = nullptr;
         delete mpPackages;
@@ -974,6 +1004,8 @@ private slots:
     void test_thePackageExporterIsReadableInBothAppearances() { report(qsl("exporter")); }
 
     void test_theModuleManagerIsReadableInBothAppearances() { report(qsl("modules")); }
+
+    void test_theAreaPropertiesDialogIsReadableInBothAppearances() { report(qsl("areaProperties")); }
 
     void test_theButtonsFormIsReadableInBothAppearances() { report(qsl("buttons")); }
 

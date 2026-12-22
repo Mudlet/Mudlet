@@ -1,8 +1,7 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
- *   Copyright (C) 2014-2019, 2023 by Stephen Lyons                        *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2014-2019, 2023 by Stephen Lyons - slysven1@pm.me       *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -1624,6 +1623,11 @@ void TRoomDB::restoreAreaMap(QDataStream& ifs)
 {
     QMap<int, QString> areaNamesMapWithPossibleEmptyOrDuplicateItems;
     ifs >> areaNamesMapWithPossibleEmptyOrDuplicateItems;
+    restoreAreaNames(areaNamesMapWithPossibleEmptyOrDuplicateItems);
+}
+
+void TRoomDB::restoreAreaNames(QMap<int, QString> areaNamesMapWithPossibleEmptyOrDuplicateItems)
+{
     areaNamesMap.clear(); // Following code assumes areaNamesMap is empty but
                           // under some situations this has not been the case...
 
@@ -1656,7 +1660,8 @@ void TRoomDB::restoreAreaMap(QDataStream& ifs)
             do {
                 replacementName = qsl("%1_%2").arg(nonEmptyAreaName).arg(++deduplicateSuffix, 3, 10, QLatin1Char('0'));
             } while (hasAreaName(replacementName));
-            if ((!itArea.value().isEmpty()) && (!renamedMap.contains(itArea.value()))) {
+            // Only an area that had this name in the file keeps it unchanged; one renamed to it already has its entry
+            if ((!itArea.value().isEmpty()) && (!renamedMap.contains(itArea.value())) && areaNamesMapWithPossibleEmptyOrDuplicateItems.value(areaNamesMap.key(itArea.value())) == itArea.value()) {
                 // if the renamedMap does not contain the first, unaltered value
                 // that a subsequent match has been found for, then include it
                 // in the data so the user can see the UNCHANGED one as well

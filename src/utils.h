@@ -3,8 +3,7 @@
 
 /***************************************************************************
  *   Copyright (C) 2021 by Vadim Peretokin - vperetokin@hey.com            *
- *   Copyright (C) 2021, 2023, 2025-2026 by Stephen Lyons                  *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2021, 2023, 2025-2026 by Stephen Lyons - slysven1@pm.me *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *

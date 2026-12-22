@@ -4,8 +4,7 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
- *   Copyright (C) 2015-2016, 2022 by Stephen Lyons                        *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2015-2016, 2022 by Stephen Lyons - slysven1@pm.me       *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -135,6 +134,8 @@ public:
     bool addRoom(int id, TRoom* pR, bool isMapLoading = false);
     int getAreaID(TArea* pA);
     void restoreAreaMap(QDataStream&);
+    // Taken by value as it replaces areaNamesMap, which a caller may pass
+    void restoreAreaNames(QMap<int, QString>);
     void restoreSingleArea(int, TArea*);
     bool restoreSingleRoom(int, TRoom*);
     qreal get2DMapZoom(const int areaId) const;
