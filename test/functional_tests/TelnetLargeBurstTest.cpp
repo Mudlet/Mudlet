@@ -237,7 +237,7 @@ private:
             return dial();
         }
         // A trigger's reconnect() can leave Mudlet connected before the stub has accepted it
-        return QTest::qWaitFor([this]() { return mpServer->clientConnected(); }, 15000);
+        return QTest::qWaitFor([this] { return mpServer->clientConnected(); }, 15s);
     }
 
     // Replaces a live connection too
