@@ -1,7 +1,6 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
- *   Copyright (C) 2014-2024, 2026 by Stephen Lyons                        *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2014-2024, 2026 by Stephen Lyons - slysven1@pm.me       *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2016 by Ian Adkins - ieadkins@gmail.com                 *
  *   Copyright (C) 2021 by Vadim Peretokin - vperetokin@gmail.com          *
@@ -1378,7 +1377,7 @@ void TConsole::changeColors()
             commandLinePalette.setColor(QPalette::HighlightedText, QColor(Qt::white));
             commandLinePalette.setColor(QPalette::Base, mpHost->mCommandLineBgColor);
             commandLinePalette.setColor(QPalette::Window, mpHost->mCommandLineBgColor);
-            TCommandLine::setReadablePlaceholder(commandLinePalette);
+            uiDesign::setReadablePlaceholder(commandLinePalette);
             setCommandLinePalette(mpCommandLine, commandLinePalette);
             setPaletteWhileUnpolished(mpButtonMainLayer, commandLinePalette);
             mpCommandLine->mRegularPalette = commandLinePalette;
@@ -2540,7 +2539,7 @@ void TConsole::focusOnSearchResultAndAnnounce(int searchX, int searchY)
 void TConsole::slot_searchBufferUp()
 {
     if (mpHost->getF3SearchEnabled()) {
-        buffer.clearSearchHighlights();
+        slot_clearSearchResults();
     }
 
     // The search term entry box is one widget that does not pass a mouse press
@@ -2554,7 +2553,7 @@ void TConsole::slot_searchBufferUp()
 
     if (mSearchQuery != mpBufferSearchBox->text()) {
         mSearchQuery = mpBufferSearchBox->text();
-        buffer.clearSearchHighlights();
+        slot_clearSearchResults();
         mCurrentSearchResult = buffer.lineBuffer.size();
     } else {
         // make sure the line to search from does not exceed the buffer, which can grow and shrink dynamically
@@ -2604,11 +2603,11 @@ void TConsole::slot_searchBufferUp()
 void TConsole::slot_searchBufferDown()
 {
     if (mpHost->getF3SearchEnabled()) {
-        buffer.clearSearchHighlights();
+        slot_clearSearchResults();
     }
     if (mSearchQuery != mpBufferSearchBox->text()) {
         mSearchQuery = mpBufferSearchBox->text();
-        buffer.clearSearchHighlights();
+        slot_clearSearchResults();
         mCurrentSearchResult = buffer.lineBuffer.size();
     }
     if (mSearchQuery.isEmpty() || buffer.lineBuffer.empty()) {

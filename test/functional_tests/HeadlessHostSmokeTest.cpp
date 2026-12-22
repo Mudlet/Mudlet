@@ -1718,7 +1718,7 @@ headlessBackground = ok and "ok" or tostring(err)
 
         QVERIFY2(ran, "The Lua chunk did not run.");
         QCOMPARE(luaGlobalString(host, "headlessBackground"), qsl("ok"));
-        // A raster takes the place of a label's text or movie, an SVG paints under them; a console takes any path
+        // A raster takes the place of a label's text or movie, an SVG paints under them; a console turns down a file its style sheet could not show (#13220)
         const QStringList answers{qsl("fresh:hint=twin,text=,movie=false,gifs=0/0"),
                                   qsl("still=[1]true"),
                                   qsl("still:hint=24x10,text=,movie=false,gifs=0/0"),
@@ -1817,7 +1817,7 @@ headlessBackground = ok and "ok" or tostring(err)
                                   qsl("number=[2]nil:console or label '5' not found, or '<dir>/still.png' could not be loaded as an image"),
                                   qsl("noArgs=raised"),
                                   qsl("main=[1]true"),
-                                  qsl("mainMissing=[1]true"),
+                                  qsl("mainMissing=[2]nil:console or label 'main' not found, or '<dir>/nosuch.png' could not be loaded as an image"),
                                   qsl("mainMode2=[1]true"),
                                   qsl("mainMode4=[1]true"),
                                   qsl("pathOnly=[1]true"),
@@ -1828,12 +1828,12 @@ headlessBackground = ok and "ok" or tostring(err)
                                   qsl("fullCover=[1]true"),
                                   qsl("fullCoverMissing=[2]nil:could not use '<dir>/nosuch.png' as a full window background image"),
                                   qsl("fullCoverFake=[2]nil:could not use '<dir>/fake.gif' as a full window background image"),
-                                  qsl("fullMissing=[1]true"),
+                                  qsl("fullMissing=[2]nil:could not use '<dir>/nosuch.png' as a full window background image"),
                                   qsl("fullReset=[1]true"),
                                   qsl("fullResetName=[2]nil:the full window background can only be reset on the main console"),
                                   qsl("fullOther=[2]nil:the full window background can only be used with the main console"),
                                   qsl("mini=[1]true"),
-                                  qsl("miniMissing=[1]true"),
+                                  qsl("miniMissing=[2]nil:console or label 'bgMini' not found, or '<dir>/nosuch.png' could not be loaded as an image"),
                                   qsl("miniMode5=[2]nil:mode 'cover' is not supported for the main display - pass true as the 4th argument to apply it to the full window background instead"),
                                   qsl("miniReset=[1]true"),
                                   qsl("window=[1]true"),

@@ -7038,6 +7038,61 @@ describe("Tests saveJsonMap and loadJsonMap", function()
       assert.are.equal(0.5, getConfig("mapSymbolFontScaling"))
     end)
 
+    -- earlier Qt 6 builds saved the symbol font back at Black (900), and
+    -- nothing offers a weight, so picking a family has to undo it
+    it("puts the symbol font back to normal weight when a family is picked", function()
+      deleteMap()
+      local area = addAreaName("MapperSpecJsonSymbolWeightArea")
+      roomA = createRoomID(); addRoom(roomA); setRoomArea(roomA, area)
+      local original = getConfig("mapSymbolFont")
+      finally(function() setConfig("mapSymbolFont", original) end)
+
+      local weightPattern = '("mapSymbolFontDetails": "[^,"]*,[^,"]*,[^,"]*,[^,"]*,)(%d+)'
+      local function savedMap()
+        assert.is_true(saveJsonMap(jsonPath))
+        local file = assert(io.open(jsonPath, "rb"))
+        local text = file:read("*a")
+        file:close()
+        return text
+      end
+      local function savedWeight()
+        local _, weight = savedMap():match(weightPattern)
+        return weight
+      end
+      local damaged, count = savedMap():gsub(weightPattern, "%1900", 1)
+      assert.are.equal(1, count, "no symbol font weight found in the saved map")
+      local function loadDamaged()
+        local file = assert(io.open(jsonPath, "wb"))
+        file:write(damaged)
+        file:close()
+        assert.is_true(loadJsonMap(jsonPath))
+        assert.are.equal("900", savedWeight())
+      end
+
+      local names = {}
+      for name in pairs(getAvailableFonts()) do
+        names[#names + 1] = name
+      end
+      table.sort(names)
+      local otherFont
+      for _, name in ipairs(names) do
+        if name ~= original then
+          otherFont = name
+          break
+        end
+      end
+      assert.is_string(otherFont)
+
+      -- the family already in use, which is all a player has to pick
+      loadDamaged()
+      assert.is_true(setConfig("mapSymbolFont", original))
+      assert.are.equal("400", savedWeight())
+
+      loadDamaged()
+      assert.is_true(setConfig("mapSymbolFont", otherFont))
+      assert.are.equal("400", savedWeight())
+    end)
+
     it("puts a text map label back with its position, size, colours and flags", function()
       deleteMap()
       local area = addAreaName("MapperSpecJsonLabelArea")
@@ -7191,6 +7246,94 @@ describe("Tests saveJsonMap and loadJsonMap", function()
       assert.are.same({kind = "cave"}, getAllRoomUserData(roomA))
       assert.is_nil(getRoomBorderColor(roomA))
       assert.is_nil(getRoomBorderThickness(roomA))
+    end)
+
+    it("renames all but the lowest id of areas that share a name in the file, as a binary map load does", function()
+      deleteMap()
+      local alpha = addAreaName("MapperSpecJsonSameName")
+      local beta = addAreaName("MapperSpecJsonOtherName")
+      local gamma = addAreaName("MapperSpecJsonThirdName")
+      rewriteExport(function(document)
+        local areas = {}
+        -- last to first, so that it is the id and not the order in the file that keeps the name
+        for index = #document.areas, 1, -1 do
+          local exportedArea = document.areas[index]
+          if exportedArea.id == beta or exportedArea.id == gamma then
+            exportedArea.name = "MapperSpecJsonSameName"
+          end
+          areas[#areas + 1] = exportedArea
+        end
+        document.areas = areas
+      end)
+
+      local names = getAreaTableSwap()
+      assert.are.equal("MapperSpecJsonSameName", names[alpha])
+      assert.are.equal("MapperSpecJsonSameName_001", names[beta])
+      assert.are.equal("MapperSpecJsonSameName_002", names[gamma])
+      assert.are.equal(gamma, getAreaTable()["MapperSpecJsonSameName_002"])
+    end)
+
+    it("leaves the name of an area alone when it only matches the default area a file without one is given", function()
+      deleteMap()
+      local defaultName = getAreaTableSwap()[-1]
+      local area = addAreaName("MapperSpecJsonDefaultNameClash")
+      rewriteExport(function(document)
+        local areas = {}
+        for _, exportedArea in ipairs(document.areas) do
+          if exportedArea.id ~= -1 then
+            if exportedArea.id == area then
+              exportedArea.name = defaultName
+            end
+            areas[#areas + 1] = exportedArea
+          end
+        end
+        document.areas = areas
+      end)
+
+      assert.are.equal(defaultName, getAreaTableSwap()[area])
+      assert.are.equal(defaultName, getAreaTableSwap()[-1])
+    end)
+
+    it("reports each renamed area under its own id when a file already uses a suffixed name", function()
+      deleteMap()
+      local first = addAreaName("MapperSpecJsonSuffixed")
+      local second = addAreaName("MapperSpecJsonSuffixedSecond")
+      local third = addAreaName("MapperSpecJsonSuffixedThird")
+      local logPath = getMudletHomeDir() .. "/log/errors.txt"
+      local function readLog()
+        local file = io.open(logPath, "r")
+        if not file then
+          return ""
+        end
+        local text = file:read("*a")
+        file:close()
+        return text
+      end
+      local logSize = #readLog()
+      rewriteExport(function(document)
+        for _, exportedArea in ipairs(document.areas) do
+          if exportedArea.id == second then
+            exportedArea.name = "MapperSpecJsonSuffixed"
+          elseif exportedArea.id == third then
+            exportedArea.name = "MapperSpecJsonSuffixed_001"
+          end
+        end
+      end)
+
+      local names = getAreaTableSwap()
+      assert.are.equal("MapperSpecJsonSuffixed", names[first])
+      assert.are.equal("MapperSpecJsonSuffixed_001", names[second])
+      assert.are.equal("MapperSpecJsonSuffixed_002", names[third])
+      local report = readLog():sub(logSize + 1)
+      local function areaSection(id)
+        local start = report:find(("Area id: %d "):format(id), 1, true)
+        assert.is_truthy(start, report)
+        local finish = report:find("Area id: ", start + 1, true) or report:find("Room issues", start, true)
+        return report:sub(start, finish)
+      end
+      assert.is_truthy(areaSection(second):find('old name: "MapperSpecJsonSuffixed", new name: "MapperSpecJsonSuffixed_001"', 1, true), report)
+      assert.is_falsy(areaSection(second):find('old name: "MapperSpecJsonSuffixed_001"', 1, true), report)
+      assert.is_truthy(areaSection(third):find('old name: "MapperSpecJsonSuffixed_001", new name: "MapperSpecJsonSuffixed_002"', 1, true), report)
     end)
 
     it("gives a label the outline color an older export keeps for it in the area's user data", function()
@@ -8613,15 +8756,8 @@ describe("Tests closing another profile that opened a map widget", function()
     return condition()
   end
 
-  -- The new profile has no mapper script, so opening its map widget pops up the
-  -- mapper script reminder dialog, which takes activation from the main window;
-  -- the main window then remembers the closing profile's command line to give
-  -- focus back to once it is active again
-  it("survives the main window being activated again after the close", function()
-    if not os.getenv("MUDLET_TEST_MODE") then
-      pending("waiting for the other profile needs pumpEvents()")
-      return
-    end
+  -- setupScript runs in the other profile before it opens its map widget
+  local function openMapWidgetInAnotherProfileAndClose(setupScript)
     assert.is_true(lfs.attributes(profilesDirectory .. "/" .. name) == nil or io.exists(ownerMarker),
       "refusing to touch " .. profilesDirectory .. "/" .. name .. ", which this spec did not create")
     -- closing a profile saves the shared window layout beside the profiles
@@ -8674,7 +8810,7 @@ describe("Tests closing another profile that opened a map widget", function()
       '<HostPackage><Host></Host></HostPackage>',
       '<ScriptPackage>',
       '<Script isActive="yes" isFolder="no"><name>mudletSpecMapWidget</name><packageName></packageName>',
-      '<script>tempTimer(0, function() raiseGlobalEvent("mudletSpecMapWidgetOpened", tostring(openMapWidget())) end)</script>',
+      '<script>' .. setupScript .. '\ntempTimer(0, function() raiseGlobalEvent("mudletSpecMapWidgetOpened", tostring(openMapWidget())) end)</script>',
       '<eventHandlerList/></Script>',
       '</ScriptPackage>',
       '</MudletPackage>',
@@ -8687,6 +8823,39 @@ describe("Tests closing another profile that opened a map widget", function()
     assert.is_true(closeProfile(name))
     assert.is_true(waitUntil(function() return not loaded() end), "the other profile did not close")
     pumpEvents(500)
+  end
+
+  -- The new profile has no mapper script, so opening its map widget pops up the
+  -- mapper script reminder dialog, which takes activation from the main window;
+  -- the main window then remembers the closing profile's command line to give
+  -- focus back to once it is active again
+  it("survives the main window being activated again after the close", function()
+    if not os.getenv("MUDLET_TEST_MODE") then
+      pending("waiting for the other profile needs pumpEvents()")
+      return
+    end
+    openMapWidgetInAnotherProfileAndClose("")
+  end)
+
+  -- Closing deletes the area list's popup before the list, and the list watches the popup's view;
+  -- run this under UBSan to see a member call on the view while it is half destroyed
+  it("closes a profile whose map lists nested areas", function()
+    if not os.getenv("MUDLET_TEST_MODE") then
+      pending("waiting for the other profile needs pumpEvents()")
+      return
+    end
+    openMapWidgetInAnotherProfileAndClose([[
+local parent = addAreaName("Nested parent")
+local child = addAreaName("Nested child")
+setAreaParent(child, parent)
+addRoom(1)
+setRoomArea(1, parent)
+setRoomCoordinates(1, 0, 0, 0)
+addRoom(2)
+setRoomArea(2, child)
+setRoomCoordinates(2, 0, 0, 0)
+centerview(1)
+]])
   end)
 end)
 
