@@ -22,6 +22,10 @@
 
 #include "T2DMap.h"
 
+#include <optional>
+
+class TArea;
+
 class CustomLineEditHandler : public T2DMap::IInteractionHandler
 {
 public:
@@ -29,6 +33,16 @@ public:
 
     bool matches(const T2DMap::MapInteractionContext& context) const override;
     bool handle(T2DMap::MapInteractionContext& context) override;
+
+    struct LineHit
+    {
+        int roomId = 0;
+        QString exit;
+        // The point of the line, or -1 for between points
+        int point = -1;
+    };
+    // The custom line at this point of the map; its points count only once a line is selected
+    static std::optional<LineHit> lineAt(const T2DMap& mapWidget, const TArea& area, const QPointF& mapPoint);
 
 private:
     bool handleMousePress(T2DMap::MapInteractionContext& context);

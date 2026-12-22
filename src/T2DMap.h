@@ -55,6 +55,7 @@ class CustomLineDrawHandler;
 class CustomLineEditContextMenuHandler;
 class CustomLineEditHandler;
 class CustomLineSession;
+class LabelInteractionHandler;
 class MiddleMousePanHandler;
 class RoomMoveActivationHandler;
 class RoomMoveDragHandler;
@@ -177,6 +178,8 @@ public:
     void selectRoomsToMove(const QSet<int>& clickedRoomIds, int roomId);
     void moveSelectedRoomsBy(int dx, int dy);
     void updateSelectionWidget();
+    // A label's highlight is shared by the views, so one moved from its menu is left alone in the others
+    bool isLabelMovedInAnotherView() const;
     std::optional<int> roomIdAtWidgetPosition(const QPoint& widgetPosition, const TArea* area) const;
     QSet<int> roomIdsAtWidgetPosition(const QPoint& widgetPosition, const TArea* area) const;
     void populateUserContextMenus(QMenu& menu);
@@ -469,7 +472,7 @@ private:
     std::unique_ptr<IInteractionHandler> mRoomMoveActivationHandler;
     std::unique_ptr<IInteractionHandler> mRoomMoveDragHandler;
     std::unique_ptr<IInteractionHandler> mSelectionRectangleInteractionHandler;
-    std::unique_ptr<IInteractionHandler> mLabelInteractionHandler;
+    std::unique_ptr<LabelInteractionHandler> mLabelInteractionHandler;
     std::unique_ptr<MiddleMousePanHandler> mMiddleMousePanHandler;
     std::unique_ptr<IInteractionHandler> mPanInteractionHandler;
 

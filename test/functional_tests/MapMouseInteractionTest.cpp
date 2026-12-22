@@ -43,12 +43,15 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QPixmap>
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QSignalSpy>
+#include <QFile>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QToolTip>
 #include <QTreeWidgetItem>
 #include <QWheelEvent>
 #include <QtTest/QtTest>
@@ -913,6 +916,26 @@ private:
         return QString();
     }
 
+    // A label clear of the rooms whose left half is drawn and right half is not
+    int addHalfDrawnLabel(const bool onTop = true)
+    {
+        TMapLabel label;
+        label.pos = kLabelPosition;
+        label.size = kLabelClickSize / kPixelsPerMapUnit;
+        label.pix = QPixmap(kLabelClickSize.toSize());
+        label.pix.fill(Qt::transparent);
+        QPainter painter(&label.pix);
+        painter.fillRect(QRect(0, 0, label.pix.width() / 2, label.pix.height()), Qt::red);
+        painter.end();
+        label.showOnTop = onTop;
+        const int id = area()->mMapLabels.isEmpty() ? 0 : area()->mMapLabels.lastKey() + 1;
+        area()->mMapLabels.insert(id, label);
+        renderFrame();
+        return id;
+    }
+
+    QPoint pointOnHalfDrawnLabel(const bool drawnHalf) const { return pointOnLabel(kLabelPosition, kLabelClickSize) + QPoint(drawnHalf ? -10 : 10, 0); }
+
 private slots:
     void initTestCase()
     {
@@ -1720,7 +1743,7 @@ private slots:
         QVERIFY(!area()->mMapLabels.value(labelId).highlight);
     }
 
-    // A label that has been picked up follows the mouse until it is put down.
+    // A label that has been picked up follows the mouse until it is put down, by the point it was picked up by.
     void test_aPickedUpLabelFollowsTheMouse()
     {
         buildMap();
@@ -1733,9 +1756,10 @@ private slots:
         QVERIFY(mp2dMap->mLabelHighlighted);
         moveTo(pointUnitsFromCentre(3, 1));
 
+        // Picked up by its middle, a unit east and half a unit south of its corner
         const QVector3D moved = area()->mMapLabels.value(labelId).pos;
-        QCOMPARE(static_cast<double>(moved.x()), 3.0);
-        QCOMPARE(static_cast<double>(moved.y()), 1.0);
+        QCOMPARE(static_cast<double>(moved.x()), 2.0);
+        QCOMPARE(static_cast<double>(moved.y()), 1.5);
     }
 
     // A picture drawn behind the rooms is their backdrop, so a click on a room
@@ -1785,9 +1809,9 @@ private slots:
 
         pressAt(pointOnMapImageAwayFromRooms());
         QVERIFY2(area()->mMapLabels.value(labelId).highlight, "a background image clicked where there is no room was not picked up");
-        moveTo(pointUnitsFromCentre(3, -2));
+        moveTo(pointOnMapImageAwayFromRooms() + QPoint(qRound(kPixelsPerMapUnit), qRound(2 * kPixelsPerMapUnit)));
 
-        QCOMPARE(area()->mMapLabels.value(labelId).pos, QVector3D(3, -2, 0));
+        QCOMPARE(area()->mMapLabels.value(labelId).pos, kMapImagePosition + QVector3D(1, -2, 0));
     }
 
     // A picked-up image the next click lands on is put down, even where a room
@@ -1899,6 +1923,89 @@ private slots:
         QCOMPARE(mp2dMap->mMapCenterY, -1.0);
         QVERIFY(!area()->mMapLabels.value(labelId).highlight);
         QCOMPARE(area()->mMapLabels.value(labelId).pos, kMapImagePosition);
+    }
+
+    // Alt and a press on a label pans the map; it does not pick the label up
+    void test_holdingAltAndPressingOnALabelAwayFromTheRoomsPicksNothingUp()
+    {
+        buildMap();
+        showMapper(false);
+        const int labelId = addHalfDrawnLabel();
+
+        dragFromTo(pointOnHalfDrawnLabel(true), pointOnHalfDrawnLabel(true) + QPoint(0, qRound(kPixelsPerMapUnit)), Qt::AltModifier);
+
+        QVERIFY(!area()->mMapLabels.value(labelId).highlight);
+        QCOMPARE(area()->mMapLabels.value(labelId).pos, kLabelPosition);
+        QCOMPARE(mp2dMap->mMapCenterY, -1.0);
+    }
+
+    // Every label still picked up follows the mouse, so a click on the empty map puts all of them down and picking one
+    // up puts down any other
+    void test_onlyOneLabelIsEverPickedUp()
+    {
+        buildMap();
+        showMapper(false);
+        const int first = addHalfDrawnLabel();
+        const int second = addHalfDrawnLabel();
+        area()->mMapLabels[second].pos += QVector3D(0, -2, 0);
+        renderFrame();
+        const QPoint onSecond = pointOnHalfDrawnLabel(true) + QPoint(0, qRound(2 * kPixelsPerMapUnit));
+
+        clickAt(pointOnHalfDrawnLabel(true));
+        QVERIFY(area()->mMapLabels.value(first).highlight);
+        clickAt(pointUnitsFromCentre(-4, -4));
+        QVERIFY2(!area()->mMapLabels.value(first).highlight, "a click on the empty map left a label picked up");
+
+        area()->mMapLabels[first].highlight = true;
+        clickAt(onSecond);
+        QVERIFY(area()->mMapLabels.value(second).highlight);
+        QVERIFY2(!area()->mMapLabels.value(first).highlight, "picking up a label left another picked up");
+    }
+
+    // A custom line is drawn over a background image, so a click on it is the line's as it would be without the image
+    void test_aCustomLineOverABackgroundImageTakesTheClick()
+    {
+        buildMap();
+        QVERIFY(addLineToTheEastRoom());
+        showMapper(false);
+        const int labelId = addMapImage(false);
+        area()->mMapLabels[labelId].pos = QVector3D(-2, 5, 0);
+        renderFrame();
+        const QPoint onLine = pointUnitsFromCentre(1, 3.5);
+
+        // With a room selected the first click only deselects it
+        clickAt(pointUnitsFromCentre(-1, 0));
+        QVERIFY(!mp2dMap->mMultiSelectionSet.isEmpty());
+        clickAt(onLine);
+        QVERIFY(mp2dMap->mMultiSelectionSet.isEmpty());
+        QVERIFY2(!area()->mMapLabels.value(labelId).highlight, "a click on a line over a background image picked the image up");
+        clickAt(onLine);
+        QCOMPARE(mp2dMap->mCustomLineSelectedRoom, kLineRoomId);
+
+        rightClickAt(onLine);
+        QVERIFY2(contextMenuItem(qsl("Add point")) && !contextMenuItem(qsl("Move")), "a right click on a selected line over a background image did not offer the line menu");
+        QVERIFY(!area()->mMapLabels.value(labelId).highlight);
+    }
+
+    // A click anywhere else puts a picked-up label down, also where a line or a room takes that click
+    void test_aClickOnALineOrARoomPutsDownALabelElsewhere()
+    {
+        buildMap();
+        QVERIFY(addLineToTheEastRoom());
+        showMapper(false);
+        const int labelId = addHalfDrawnLabel();
+
+        clickAt(pointOnHalfDrawnLabel(true));
+        QVERIFY(area()->mMapLabels.value(labelId).highlight);
+        clickAt(pointUnitsFromCentre(1, 3.5));
+        QCOMPARE(mp2dMap->mCustomLineSelectedRoom, kLineRoomId);
+        QVERIFY2(!area()->mMapLabels.value(labelId).highlight && !mp2dMap->mLabelHighlighted, "a click on a line left a label picked up");
+
+        clickAt(pointOnHalfDrawnLabel(true));
+        QVERIFY(area()->mMapLabels.value(labelId).highlight);
+        clickAt(pointUnitsFromCentre(-1, 0));
+        QVERIFY2(!area()->mMapLabels.value(labelId).highlight && !mp2dMap->mLabelHighlighted, "a click on a room left a label picked up");
+        QCOMPARE(area()->mMapLabels.value(labelId).pos, kLabelPosition);
     }
 
     void test_rightClickingABackgroundImageAwayFromTheRoomsOffersTheLabelMenu()
@@ -4884,6 +4991,163 @@ private slots:
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 
         QCOMPARE(closed.count(), 1);
+    }
+
+    void test_holdingAltAndDraggingPansWithALabelPickedUp()
+    {
+        buildMap();
+        showMapper(false);
+        const int labelId = addHalfDrawnLabel();
+        clickAt(pointOnHalfDrawnLabel(true));
+        QVERIFY(area()->mMapLabels.value(labelId).highlight);
+
+        dragFromTo(pointUnitsFromCentre(-5, -5), pointUnitsFromCentre(-5, -6), Qt::AltModifier);
+
+        QCOMPARE(area()->mMapLabels.value(labelId).pos, kLabelPosition);
+        QVERIFY(!area()->mMapLabels.value(labelId).highlight);
+        QCOMPARE(mp2dMap->mMapCenterY, -1.0);
+    }
+
+    void test_aCustomLineOnAnotherLevelTakesNoClick()
+    {
+        buildMap();
+        showMapper(false);
+        const int labelId = addMapImage(false);
+        QVERIFY(addRoomAt(50, 2, -2, 3));
+        map()->mpRoomDB->getRoom(50)->customLines.insert(qsl("e"), {QPointF(3, -3)});
+        renderFrame();
+
+        clickAt(pointOnMapImageAwayFromRooms());
+
+        QVERIFY2(area()->mMapLabels.value(labelId).highlight, "a line on another level took the click from the image");
+        QCOMPARE(mp2dMap->mCustomLineSelectedRoom, 0);
+    }
+
+    void test_anUndrawnLineTakesNoClick_data()
+    {
+        QTest::addColumn<bool>("grid");
+        QTest::newRow("grid mode") << true;
+        QTest::newRow("hidden room") << false;
+    }
+    void test_anUndrawnLineTakesNoClick()
+    {
+        QFETCH(bool, grid);
+        buildMap(grid);
+        QVERIFY(addLineToTheEastRoom());
+        if (!grid) {
+            map()->mpRoomDB->getRoom(kLineRoomId)->setHidden(true);
+        }
+        showMapper(false);
+        const int labelId = addMapImage(false);
+        area()->mMapLabels[labelId].pos = QVector3D(-2, 5, 0);
+        renderFrame();
+        clickAt(pointUnitsFromCentre(1, 3.5));
+        QVERIFY2(area()->mMapLabels.value(labelId).highlight, "an undrawn line took the click");
+    }
+
+    // The front one is the one drawn last: by id, those above the rooms after those below
+    void test_aClickOnOverlappingLabelsTakesTheFrontOne_data()
+    {
+        QTest::addColumn<bool>("firstOnTop");
+        QTest::addColumn<bool>("secondOnTop");
+        QTest::newRow("both above the rooms") << true << true;
+        QTest::newRow("both below the rooms") << false << false;
+        QTest::newRow("the first above the rooms") << true << false;
+    }
+    void test_aClickOnOverlappingLabelsTakesTheFrontOne()
+    {
+        QFETCH(bool, firstOnTop);
+        QFETCH(bool, secondOnTop);
+        buildMap();
+        showMapper(false);
+        const int first = addHalfDrawnLabel(firstOnTop);
+        const int second = addHalfDrawnLabel(secondOnTop);
+        const int front = firstOnTop && !secondOnTop ? first : second;
+        const int back = front == first ? second : first;
+
+        clickAt(pointOnHalfDrawnLabel(true));
+        QVERIFY(area()->mMapLabels.value(front).highlight);
+        QVERIFY(!area()->mMapLabels.value(back).highlight);
+        clickAt(pointUnitsFromCentre(-1, 0));
+        QVERIFY(!area()->mMapLabels.value(front).highlight);
+
+        rightClickAt(pointOnHalfDrawnLabel(true));
+        QVERIFY(!area()->mMapLabels.value(back).highlight);
+        QVERIFY(pickContextMenuItem(qsl("Delete")));
+        QVERIFY(!area()->mMapLabels.contains(front));
+        QVERIFY(area()->mMapLabels.contains(back));
+    }
+
+    void test_rightClickOnAnotherLineActsOnThatLine()
+    {
+        buildMap();
+        QVERIFY(addLineToTheEastRoom());
+        map()->mpRoomDB->getRoom(kWestRoomId)->customLines.insert(qsl("n"), {QPointF(-1.0, 3.0), QPointF(-1.0, 4.0)});
+        showMapper(false);
+        const int labelId = addMapImage(false);
+        area()->mMapLabels[labelId].pos = QVector3D(-2, 5, 0);
+        renderFrame();
+        clickAt(pointUnitsFromCentre(1, 3.5));
+        QCOMPARE(mp2dMap->mCustomLineSelectedRoom, kLineRoomId);
+        rightClickAt(pointUnitsFromCentre(-1, 3.5));
+        const bool lineMenu = contextMenuItem(qsl("Add point")) != nullptr;
+        closeContextMenu();
+        QVERIFY2(!lineMenu || mp2dMap->mCustomLineSelectedRoom == kWestRoomId, "the menu is for the other line");
+    }
+
+    void test_aClickInAnotherViewLeavesAMoveAlone()
+    {
+        buildMap();
+        showMapper(false);
+        const int labelId = addHalfDrawnLabel();
+        rightClickAt(pointOnHalfDrawnLabel(true));
+        QVERIFY(pickContextMenuItem(qsl("Move")));
+        QVERIFY(mp2dMap->mMoveLabel);
+        const auto [viewId, error] = mpHost->createMapView(mAreaId);
+        QVERIFY(viewId > 0);
+        T2DMap* const pMain = mp2dMap;
+        const int opened = viewId;
+        const auto restore = qScopeGuard([this, pMain, opened] {
+            mp2dMap = pMain;
+            mpHost->closeMapView(opened);
+        });
+        mp2dMap = map()->getViewManager()->getView(viewId)->get2DMap();
+        mp2dMap->resize(kWidgetWidth, kWidgetHeight);
+        mp2dMap->mMapCenterX = 0;
+        mp2dMap->mMapCenterY = 0;
+        mp2dMap->mMapCenterZ = 0;
+        renderFrame();
+        clickAt(pointUnitsFromCentre(-1, 0));
+        QVERIFY2(area()->mMapLabels.value(labelId).highlight, "a click in the other view ended the move");
+    }
+
+    void test_aMoveLeftInAHiddenViewBlocksNoOther()
+    {
+        buildMap();
+        showMapper(false);
+        const int labelId = addHalfDrawnLabel();
+        rightClickAt(pointOnHalfDrawnLabel(true));
+        QVERIFY(pickContextMenuItem(qsl("Move")));
+        const auto [viewId, error] = mpHost->createMapView(mAreaId);
+        QVERIFY(viewId > 0);
+        T2DMap* const pMain = mp2dMap;
+        const int opened = viewId;
+        const auto restore = qScopeGuard([this, pMain, opened] {
+            mp2dMap = pMain;
+            pMain->show();
+            mpHost->closeMapView(opened);
+        });
+        pMain->hide();
+        area()->mMapLabels[labelId].highlight = false;
+        area()->mMapLabels[labelId].pos = kLabelPosition;
+        mp2dMap = map()->getViewManager()->getView(viewId)->get2DMap();
+        mp2dMap->resize(kWidgetWidth, kWidgetHeight);
+        mp2dMap->mMapCenterX = 0;
+        mp2dMap->mMapCenterY = 0;
+        mp2dMap->mMapCenterZ = 0;
+        renderFrame();
+        clickAt(pointOnHalfDrawnLabel(true));
+        QVERIFY2(area()->mMapLabels.value(labelId).highlight, "the hidden view's move blocks this one");
     }
 };
 
