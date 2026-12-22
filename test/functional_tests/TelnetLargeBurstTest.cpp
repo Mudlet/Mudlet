@@ -233,10 +233,11 @@ private:
     // For the tests that start after one has ended the connection
     bool connectAgain()
     {
-        if (mpHost->mTelnet.getConnectionState() == QAbstractSocket::ConnectedState) {
-            return true;
+        if (mpHost->mTelnet.getConnectionState() != QAbstractSocket::ConnectedState) {
+            return dial();
         }
-        return dial();
+        // A trigger's reconnect() can leave Mudlet connected before the stub has accepted it
+        return QTest::qWaitFor([this]() { return mpServer->clientConnected(); }, 15000);
     }
 
     // Replaces a live connection too
