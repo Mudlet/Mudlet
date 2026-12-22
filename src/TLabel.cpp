@@ -629,7 +629,23 @@ void TLabel::paintEvent(QPaintEvent* event)
                 const double srcW = area.width() / mCanvasZoom;
                 const double srcH = area.height() / mCanvasZoom;
                 const QRectF srcRect(mCanvasCenterX - (srcW / 2.0), mCanvasCenterY - (srcH / 2.0), srcW, srcH);
-                painter.drawImage(QRectF(area), mCanvasImage, srcRect);
+                if (mCanvasZoom < 0.5 && mCanvasImage.width() >= 512 && mCanvasImage.height() >= 512) {
+                    if (mCanvasOverview.isNull()) {
+                        mCanvasOverview = mCanvasImage.scaled(
+                            mCanvasImage.width() / 4,
+                            mCanvasImage.height() / 4,
+                            Qt::IgnoreAspectRatio,
+                            Qt::FastTransformation).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+                    }
+                    const QRectF overviewSrc(
+                        srcRect.x() * 0.25,
+                        srcRect.y() * 0.25,
+                        srcRect.width() * 0.25,
+                        srcRect.height() * 0.25);
+                    painter.drawImage(QRectF(area), mCanvasOverview, overviewSrc);
+                } else {
+                    painter.drawImage(QRectF(area), mCanvasImage, srcRect);
+                }
             } else {
                 painter.drawImage(QRectF(area), mCanvasImage, QRectF(mCanvasImage.rect()));
             }
@@ -870,6 +886,7 @@ bool TLabel::setCanvas(int width, int height)
     }
 
     mCanvasImage = std::move(canvas);
+    mCanvasOverview = QImage();
     mHasCanvasView = false;
     mCanvasCenterX = 0.0;
     mCanvasCenterY = 0.0;
@@ -903,6 +920,7 @@ bool TLabel::setCanvasFromImage(const QString& path)
     }
 
     mCanvasImage = std::move(loaded);
+    mCanvasOverview = QImage();
     mHasCanvasView = false;
     mCanvasCenterX = 0.0;
     mCanvasCenterY = 0.0;
@@ -920,6 +938,7 @@ void TLabel::clearCanvas()
         return;
     }
     mCanvasImage = QImage();
+    mCanvasOverview = QImage();
     mHasCanvasView = false;
     mCanvasCenterX = 0.0;
     mCanvasCenterY = 0.0;
@@ -939,6 +958,7 @@ bool TLabel::blitTile(int destX, int destY, const QImage& tileset, const QRect& 
     painter.drawImage(QPoint(destX, destY), tileset, srcRect);
     painter.end();
 
+    mCanvasOverview = QImage();
     update();
     return true;
 }
