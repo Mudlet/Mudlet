@@ -44,11 +44,13 @@ class TRemotePeer : public QObject, public TRemoteChannel
 public:
     // How long, from the phone's offer, until its channel must be open
     static constexpr int csmOpenTimeoutMs = 30000;
+    // How long, from the phone's offer, this side gathers candidates before answering with those it has
+    static constexpr int csmGatheringCapMs = 2000;
 
     TRemotePeer(const TRemoteIdentity& identity, const QStringList& iceServers, quint16 udpPort, QObject* parent);
     ~TRemotePeer() override;
 
-    // Answers the phone's offer; onAnswer gets the answer once this side has gathered its candidates. False, having
+    // Answers the phone's offer; onAnswer gets the answer once this side has gathered its candidates, or after csmGatheringCapMs. False, having
     // emitted finished(), for an offer this side cannot answer
     bool start(const QString& offerSdp, std::function<void(QString)> onAnswer);
     // The SHA-256 fingerprint DTLS will hold the phone to, as an offer gives it; empty unless the offer has exactly one
@@ -72,6 +74,8 @@ signals:
 
 private:
     static void post(const std::weak_ptr<int>& alive, std::function<void()> fn);
+    // Once only: when gathering completes or its time is up, whichever comes first
+    void answer(const std::function<void(QString)>& onAnswer, const QString& sdp);
 
     QByteArray mCertificatePem;
     QByteArray mKeyPem;
@@ -80,6 +84,7 @@ private:
     std::shared_ptr<rtc::PeerConnection> mPeer;
     std::shared_ptr<rtc::DataChannel> mChannel;
     bool mFinished = false;
+    bool mAnswered = false;
     bool mSendFailed = false;
     // Why the phone's address on the local network could not be used, for when no route is found; once one of its
     // addresses is in, the others failing is no reason

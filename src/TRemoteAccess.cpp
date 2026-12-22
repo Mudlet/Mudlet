@@ -29,6 +29,7 @@
 #include <QDir>
 #include <QHostAddress>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QLockFile>
 #include <QSettings>
 #include <QSslCertificate>
@@ -44,6 +45,7 @@ namespace {
 
 constexpr int csmFirstRetryMs = 3000;
 constexpr int csmLongestRetryMs = 60000;
+constexpr int csmReplacedGraceMs = 1000;
 constexpr auto csmBase64Url = QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals;
 
 QString keyOf(const char* name)
@@ -447,7 +449,11 @@ void TRemoteAccess::peerOpened(TRemotePeer* pPeer)
     // One phone at a time, as the protocol has one UI on each channel: the newest takes over
     if (mpPeer) {
         mpEngine->detach(mpPeer);
-        mpPeer->deleteLater();
+        // Told why, so that its app stops taking the game back; deleted a moment later, as a closed connection no longer
+        // resends what the network lost
+        const QJsonObject replaced{{qsl("t"), qsl("error")}, {qsl("message"), qsl("another phone took over")}, {qsl("reason"), qsl("replaced")}};
+        mpPeer->sendFrame(QJsonDocument(replaced).toJson(QJsonDocument::Compact));
+        QTimer::singleShot(csmReplacedGraceMs, mpPeer, &QObject::deleteLater);
     }
     mpPeer = pPeer;
     mpEngine->attach(pPeer);

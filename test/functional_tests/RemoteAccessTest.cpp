@@ -26,6 +26,7 @@
  */
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -51,6 +52,7 @@
 #include "TRemoteAccess.h"
 #include "TRemoteEngine.h"
 #include "TRemoteIdentity.h"
+#include "TRemotePeer.h"
 #include "TelnetServerStub.h"
 #include "ctelnet.h"
 #include "dlgRemoteAccess.h"
@@ -1125,6 +1127,72 @@ private slots:
                     return second.hasFrame(qsl("synced"));
                 },
                 10s));
+    }
+
+    void test_aStunServerThatNeverAnswersDoesNotHoldUpTheAnswer()
+    {
+        Introducer introducer;
+        QTemporaryDir dir;
+        TRemoteAccess access(dir.path());
+        // TEST-NET-1, which no one answers from
+        access.setIceServers({qsl("stun:192.0.2.1:3478")});
+        access.apply(enabledSettings(introducer.url(), freeUdpPort()));
+        QVERIFY2(waitForState(access, TRemoteAccess::State::Waiting), qPrintable(access.error()));
+
+        Phone phone(introducer.url(), access.identity().id(), access.identity().fingerprint(), access.identity().secret());
+        QElapsedTimer timer;
+        timer.start();
+        phone.connect();
+        QVERIFY2(QTest::qWaitFor(
+                         [&phone]() {
+                             return phone.open() || !phone.refusal().isEmpty();
+                         },
+                         20s),
+                 qPrintable(access.problem()));
+        QCOMPARE(phone.refusal(), QString());
+        QVERIFY2(timer.elapsed() < TRemotePeer::csmGatheringCapMs + 3000, qPrintable(QString::number(timer.elapsed())));
+    }
+
+    void test_aPhoneThatLosesItsPlaceIsToldWhy()
+    {
+        Introducer introducer;
+        QTemporaryDir dir;
+        TRemoteAccess access(dir.path());
+        access.setIceServers({});
+        access.apply(enabledSettings(introducer.url(), freeUdpPort()));
+        QVERIFY2(waitForState(access, TRemoteAccess::State::Waiting), qPrintable(access.error()));
+        const TRemoteIdentity& identity = access.identity();
+
+        Phone first(introducer.url(), identity.id(), identity.fingerprint(), identity.secret());
+        first.connect();
+        QVERIFY(QTest::qWaitFor(
+                [&first]() {
+                    return first.open();
+                },
+                20s));
+        first.send(helloFrame());
+        QVERIFY(QTest::qWaitFor(
+                [&first]() {
+                    return first.hasFrame(qsl("synced"));
+                },
+                10s));
+
+        Phone second(introducer.url(), identity.id(), identity.fingerprint(), identity.secret());
+        second.connect();
+        QVERIFY(QTest::qWaitFor(
+                [&second]() {
+                    return second.open();
+                },
+                20s));
+        QVERIFY2(QTest::qWaitFor(
+                         [&first]() {
+                             const QList<QJsonObject> frames = first.frames();
+                             return std::any_of(frames.cbegin(), frames.cend(), [](const QJsonObject& frame) {
+                                 return frame.value(qsl("t")).toString() == qsl("error") && frame.value(qsl("reason")).toString() == qsl("replaced");
+                             });
+                         },
+                         5s),
+                 "the first phone was not told another took its place");
     }
 
     void test_theDialogHidesTheCodeWhileNoPhoneCanUseIt()

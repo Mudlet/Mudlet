@@ -117,10 +117,16 @@ bool TRemotePeer::start(const QString& offerSdp, std::function<void(QString)> on
         }
         const QString sdp = QString::fromStdString(std::string(*description));
         post(alive, [this, onAnswer, sdp]() {
-            if (!mFinished) {
-                onAnswer(sdp);
-            }
+            answer(onAnswer, sdp);
         });
+    });
+    // A STUN server that never answers would otherwise hold the answer until libjuice gives up on it, some 20 seconds
+    // later; the candidates gathered by now are the local ones and those of any STUN server that did answer
+    QTimer::singleShot(csmGatheringCapMs, this, [this, onAnswer]() {
+        const auto description = mPeer ? mPeer->localDescription() : std::nullopt;
+        if (description) {
+            answer(onAnswer, QString::fromStdString(std::string(*description)));
+        }
     });
     mPeer->onStateChange([this, alive](const rtc::PeerConnection::State state) {
         if (state != rtc::PeerConnection::State::Failed && state != rtc::PeerConnection::State::Closed) {
@@ -221,6 +227,15 @@ bool TRemotePeer::start(const QString& offerSdp, std::function<void(QString)> on
         });
     }
     return true;
+}
+
+void TRemotePeer::answer(const std::function<void(QString)>& onAnswer, const QString& sdp)
+{
+    if (mFinished || mAnswered) {
+        return;
+    }
+    mAnswered = true;
+    onAnswer(sdp);
 }
 
 QString TRemotePeer::offerFingerprint(const QString& offerSdp)
