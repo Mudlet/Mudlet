@@ -1193,6 +1193,78 @@ describe("Tests C++ functions in the Miscallaneous category", function()
           assert.is_string(contents, "the text log file that was closed is not readable")
           assert.is_true(contains(contents, "SpecTextLogA\nSpecTextLogB\n"), "the received lines were not logged one per line")
         end)
+
+        -- svof's "(wake up)" is echoed like this after a prompt
+        it("logs an echo left open below a prompt as the console shows it", function()
+          local logPath
+          local htmlLogging = getConfig("logInHTML")
+          finally(function()
+            if logPath then
+              startLogging(false)
+              os.remove(logPath)
+            end
+            setConfig("logInHTML", htmlLogging)
+          end)
+          setConfig("logInHTML", false)
+
+          local started, _, startPath = startLogging(true)
+          assert.is_true(started, "logging was already on, so the log file is not this spec's to delete")
+          logPath = startPath
+          local mark = getLastLineNumber("main")
+          feedTelnet("SpecOpenEchoBefore\nSpecOpenEchoPrompt>\255\249")
+          echo("\nSpecOpenEcho")
+          feedTelnet("SpecOpenEchoAfter\nSpecOpenEchoFlush\n")
+          local shown = getLines("main", mark, getLastLineNumber("main") + 1)
+          startLogging(false)
+
+          local first, last
+          for i, text in ipairs(shown) do
+            if text == "SpecOpenEchoBefore" then
+              first = i
+            elseif text == "SpecOpenEchoAfter" then
+              last = i
+            end
+          end
+          local shownText = table.concat(shown, "\n")
+          assert.is_truthy(first and last, "the console does not show the received lines:\n" .. shownText)
+          assert.is_true(table.contains(shown, "SpecOpenEcho"), "the console does not show the echo:\n" .. shownText)
+          local expected = table.concat(shown, "\n", first, last) .. "\n"
+          local contents = readFile(logPath)
+          assert.is_string(contents, "the text log file that was closed is not readable")
+          assert.is_true(contains(contents, expected), "the log differs from the console, which shows:\n" .. expected .. "\nbut the log has:\n" .. contents)
+        end)
+
+        it("logs a line once when its own trigger feeds another line below it", function()
+          local logPath
+          local triggerId
+          local htmlLogging = getConfig("logInHTML")
+          finally(function()
+            if triggerId then
+              killTrigger(triggerId)
+            end
+            if logPath then
+              startLogging(false)
+              os.remove(logPath)
+            end
+            setConfig("logInHTML", htmlLogging)
+          end)
+          setConfig("logInHTML", false)
+          triggerId = tempExactMatchTrigger("SpecNestedFeedOuter", function()
+            feedTriggers("SpecNestedFeedInner\n")
+          end)
+
+          local started, _, startPath = startLogging(true)
+          assert.is_true(started, "logging was already on, so the log file is not this spec's to delete")
+          logPath = startPath
+          feedTelnet("SpecNestedFeedOuter\nSpecNestedFeedAfter\nSpecNestedFeedFlush\n")
+          startLogging(false)
+
+          local contents = readFile(logPath)
+          assert.is_string(contents, "the text log file that was closed is not readable")
+          local _, outers = contents:gsub("SpecNestedFeedOuter\n", "")
+          assert.equals(1, outers, "the line whose trigger fed another is not logged exactly once:\n" .. contents)
+          assert.is_true(contains(contents, "\nSpecNestedFeedOuter\nSpecNestedFeedInner\nSpecNestedFeedAfter\n"), "the lines are not logged in order:\n" .. contents)
+        end)
       end)
 
       describe("Tests the functionality of appendLog", function()
@@ -1520,6 +1592,37 @@ describe("Tests C++ functions in the Miscallaneous category", function()
           assert.is_true(contains(contents, "SpecHtmlAngles a&lt;b&gt;c"), "the angle brackets in the logged text were not escaped")
           assert.is_true(contains(contents, "SpecHtmlRunA&lt;</span><span"), "the text before a colour change did not end its own span")
           assert.is_true(contains(contents, "\">&gt;SpecHtmlRunB</span><br>"), "the text after a colour change did not start the next span")
+        end)
+
+        it("logs an echo left open below a prompt once, between the lines around it", function()
+          local logPath
+          local htmlLogging = getConfig("logInHTML")
+          finally(function()
+            startLogging(false)
+            setConfig("logInHTML", htmlLogging)
+            if logPath then
+              os.remove(logPath)
+            end
+          end)
+          setConfig("logInHTML", true)
+
+          local started, _, startPath = startLogging(true)
+          assert.is_true(started, "logging was already on, so the log file is not this spec's to delete")
+          logPath = startPath
+          feedTelnet("SpecHtmlOpenEchoPrompt>\255\249")
+          echo("\nSpecHtmlOpenEcho")
+          feedTelnet("SpecHtmlOpenEchoAfter\nSpecHtmlOpenEchoFlush\n")
+          startLogging(false)
+
+          local contents = readFile(logPath)
+          assert.is_string(contents, "the HTML log file that was closed is not readable")
+          local _, echoes = contents:gsub(">SpecHtmlOpenEcho<", "")
+          assert.equals(1, echoes, "the echo is not in the HTML log exactly once:\n" .. contents)
+          local prompt = contents:find("SpecHtmlOpenEchoPrompt&gt;", 1, true)
+          local echoed = contents:find(">SpecHtmlOpenEcho<", 1, true)
+          local after = contents:find("SpecHtmlOpenEchoAfter", 1, true)
+          assert.is_truthy(prompt and after, "the received lines are not in the HTML log:\n" .. contents)
+          assert.is_true(prompt < echoed and echoed < after, "the echo is out of order in the HTML log:\n" .. contents)
         end)
 
         it("gives text with a transparent background the console's colour (#10592)", function()
@@ -3771,7 +3874,8 @@ describe("Tests C++ functions in the Miscallaneous category", function()
       -- answers through report(), which raises mudletSpecTornDownResult. The
       -- marker file turns a reset's re-run of the script into rerunCode and the
       -- global event mudletSpecTornDownRerun instead of starting it all over again.
-      local function runInProfileBeingTornDown(code, rerunCode)
+      -- variablePackage is the profile's saved variables, as a save writes them.
+      local function runInProfileBeingTornDown(code, rerunCode, variablePackage)
         for _, name in ipairs({closing, target}) do
           local path = profilesDirectory .. "/" .. name
           assert.is_true(lfs.attributes(path) == nil or ownedByUs(name),
@@ -3830,6 +3934,7 @@ end]], rerunCode or "", code)
           '<Script isActive="yes" isFolder="no"><name>mudletSpecTornDown</name><packageName></packageName>',
           '<script>' .. script .. '</script><eventHandlerList/></Script>',
           '</ScriptPackage>',
+          variablePackage or '',
           '</MudletPackage>',
         }, "\n"))
         file:close()
@@ -3922,6 +4027,126 @@ raiseGlobalEvent("mudletSpecHttpIdAfterReset", id)]])
         assert.is_number(run.result[1])
         assert.is_true(waitUntil(function() return idAfterReset end), "the profile was not reset")
         assert.is_true(idAfterReset > run.result[1])
+      end)
+
+      it("keeps the saved variables through resetProfile(), with the values they had", function()
+        if needsTestMode() then
+          return
+        end
+        local afterReset = {}
+        local handler = registerAnonymousEventHandler("mudletSpecSavedAfterReset", function(_, which, saved, member, added, notSaved)
+          afterReset[which] = {saved, member, added, notSaved}
+        end)
+        finally(function() killAnonymousEventHandler(handler) end)
+        -- The first re-run saves and resets again: a member a script added to a saved
+        -- table has to stay saved after the reset that kept it, as after a reload
+        local run = runInProfileBeingTornDown([[
+mudletSpecSaved = mudletSpecSaved + 1
+mudletSpecSavedTable.member = "changed"
+mudletSpecSavedTable.added = true
+mudletSpecNotSaved = "gone"
+resetProfile()
+report("reset")]], [[
+local again = getMudletHomeDir() .. "/mudlet-spec-reset-again"
+raiseGlobalEvent("mudletSpecSavedAfterReset", io.exists(again) and "second" or "first", tostring(mudletSpecSaved),
+  tostring(mudletSpecSavedTable and mudletSpecSavedTable.member), tostring(mudletSpecSavedTable and mudletSpecSavedTable.added),
+  tostring(mudletSpecNotSaved))
+if not io.exists(again) then
+  io.open(again, "w"):close()
+  tempTimer(0, function()
+    saveProfile(getMudletHomeDir(), "mudlet-spec-after-reset")
+    resetProfile()
+  end)
+end]], table.concat({
+          '<VariablePackage>',
+          '<Variable><name>mudletSpecSaved</name><keyType>4</keyType><value>41</value><valueType>3</valueType></Variable>',
+          '<VariableGroup><name>mudletSpecSavedTable</name><keyType>4</keyType><value></value><valueType>5</valueType>',
+          '<Variable><name>member</name><keyType>4</keyType><value>original</value><valueType>4</valueType></Variable>',
+          '</VariableGroup>',
+          '</VariablePackage>',
+        }, "\n"))
+        assert.equals("reset", run.result[1])
+        assert.is_true(waitUntil(function() return afterReset.second end), "the profile was not reset twice")
+        assert.are.same({"42", "changed", "true", "nil"}, afterReset.first)
+        assert.are.same({"42", "changed", "true", "nil"}, afterReset.second)
+        local saved
+        assert.is_true(waitUntil(function()
+          local file = io.open(profilesDirectory .. "/" .. closing .. "/mudlet-spec-after-reset.xml")
+          saved = file and file:read("*a")
+          if file then
+            file:close()
+          end
+          return saved and saved:find("</MudletPackage>", 1, true)
+        end), "the profile was not saved after the reset")
+        assert.truthy(saved:find("<name>added</name>", 1, true), "the save after the reset left out a member added to a saved table")
+      end)
+
+      it("keeps saved lists and nested tables through resetProfile()", function()
+        if needsTestMode() then
+          return
+        end
+        local afterReset
+        local handler = registerAnonymousEventHandler("mudletSpecShapesAfterReset", function(_, length, first, second, nested, added)
+          afterReset = {length, first, second, nested, added}
+        end)
+        finally(function() killAnonymousEventHandler(handler) end)
+        local run = runInProfileBeingTornDown([[
+mudletSpecList[2] = "goblin"
+mudletSpecNested.colours.fg = "red"
+mudletSpecNested.added = {inner = {leaf = "deep"}}
+resetProfile()
+report("reset")]], [[
+local list, nested = mudletSpecList or {}, mudletSpecNested or {}
+raiseGlobalEvent("mudletSpecShapesAfterReset", #list, tostring(list[1]), tostring(list[2]),
+  tostring(nested.colours and nested.colours.fg), tostring(nested.added and nested.added.inner and nested.added.inner.leaf))]], table.concat({
+          '<VariablePackage>',
+          '<VariableGroup><name>mudletSpecList</name><keyType>4</keyType><value></value><valueType>5</valueType>',
+          '<Variable><name>1</name><keyType>3</keyType><value>orc</value><valueType>4</valueType></Variable>',
+          '</VariableGroup>',
+          '<VariableGroup><name>mudletSpecNested</name><keyType>4</keyType><value></value><valueType>5</valueType>',
+          '<VariableGroup><name>colours</name><keyType>4</keyType><value></value><valueType>5</valueType>',
+          '<Variable><name>fg</name><keyType>4</keyType><value>blue</value><valueType>4</valueType></Variable>',
+          '</VariableGroup>',
+          '</VariableGroup>',
+          '</VariablePackage>',
+        }, "\n"))
+        assert.equals("reset", run.result[1])
+        assert.is_true(waitUntil(function() return afterReset end), "the profile was not reset")
+        assert.are.same({2, "orc", "goblin", "red", "deep"}, afterReset)
+      end)
+
+      -- A reset keeps what a save and reload would, so it leaves out what a save leaves out
+      it("keeps a left-out member and a saved table holding a function out through resetProfile()", function()
+        if needsTestMode() then
+          return
+        end
+        local afterReset
+        local handler = registerAnonymousEventHandler("mudletSpecLeftOutAfterReset", function(_, kept, skip, fenced)
+          afterReset = {kept, skip, fenced}
+        end)
+        finally(function() killAnonymousEventHandler(handler) end)
+        local run = runInProfileBeingTornDown([[
+mudletSpecWithSkip.kept = "changed"
+mudletSpecWithSkip.skip = "x"
+mudletSpecFenced.cmd = "look"
+mudletSpecFenced.fn = function() end
+resetProfile()
+report("reset")]], [[
+local withSkip = mudletSpecWithSkip or {}
+raiseGlobalEvent("mudletSpecLeftOutAfterReset", tostring(withSkip.kept), tostring(withSkip.skip),
+  mudletSpecFenced and tostring(next(mudletSpecFenced)) or "no table")]], table.concat({
+          '<VariablePackage>',
+          '<VariableGroup><name>mudletSpecWithSkip</name><keyType>4</keyType><value></value><valueType>5</valueType>',
+          '<Variable><name>kept</name><keyType>4</keyType><value>original</value><valueType>4</valueType></Variable>',
+          '</VariableGroup>',
+          '<VariableGroup><name>mudletSpecFenced</name><keyType>4</keyType><value></value><valueType>5</valueType>',
+          '</VariableGroup>',
+          '<LeftOutVariables><name>mudletSpecWithSkip.skip</name></LeftOutVariables>',
+          '</VariablePackage>',
+        }, "\n"))
+        assert.equals("reset", run.result[1])
+        assert.is_true(waitUntil(function() return afterReset end), "the profile was not reset")
+        assert.are.same({"changed", "nil", "nil"}, afterReset)
       end)
 
       it("closes after resetProfile() then closeProfile()", function()

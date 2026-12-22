@@ -79,10 +79,16 @@
 #include <QWidget>
 
 #include <algorithm>
-#include <functional>
 #include <cmath>
+#include <functional>
 #include <tuple>
 #include <utility>
+
+#if defined(MUDLET_HAS_XCB) && QT_CONFIG(xcb)
+#include <QGuiApplication>
+#include <cstdlib>
+#include <xcb/xcb.h>
+#endif
 
 namespace uiDesign {
 
@@ -650,6 +656,13 @@ QColor readableOn(const QColor& background, const QColor& wanted, const QColor& 
     return fallback;
 }
 
+void setReadablePlaceholder(QPalette& palette)
+{
+    const QColor base = palette.color(QPalette::Base);
+    const QColor text = palette.color(QPalette::Text);
+    palette.setColor(QPalette::PlaceholderText, readableOn(base, blend(base, text, 0.5), text, scmQuietMinimumRatio));
+}
+
 ThemeTokens themeTokens()
 {
     // The application palette, not a widget's: a stylesheet freezes its widget's palette, and a PaletteChange is still
@@ -703,10 +716,13 @@ ThemeTokens themeTokens(const QPalette& themePalette)
     {
         const QColor limit = lightnessLimit(tokens.darkPage);
         const QColor started = blend(tokens.accent, limit, tokens.darkPage ? scmAccentTextLiftOnDark : scmAccentTextDropOnLight);
-        tokens.accentText = walkedToReadOn(
-                {blend(tokens.page, tokens.accent, scmAccentWashStrength), blend(tokens.pane, tokens.accent, scmAccentWashStrength), blend(tokens.card, tokens.accent, scmAccentWashStrength)},
-                started,
-                limit);
+        QList<QColor> washes;
+        for (const QColor& surface : {tokens.page, tokens.pane, tokens.card, tokens.field}) {
+            washes << blend(surface, tokens.accent, scmAccentWashStrength);
+        }
+        // A dropped list highlights its row with the soft wash, which over a pale accent can be the darker one
+        washes << blend(tokens.field, tokens.accent, scmSoftWashStrength);
+        tokens.accentText = walkedToReadOn(washes, started, limit);
     }
     // Against every surface a focused control stands on or is filled with, since a frame is read against both
     tokens.focus = walkedToReadOn({tokens.page, tokens.pane, tokens.card, tokens.field}, tokens.accent, lightnessLimit(tokens.darkPage), scmQuietMinimumRatio);
@@ -1162,7 +1178,7 @@ QString inputStyleSheet(const ThemeTokens& tokens, const int contentHeight, cons
                   " selection-background-color: %8; selection-color: %9; }")
                       .arg(tokens.field.name(), tokens.text.name(), tokens.border.name(), QString::number(scmRadiusInput))
                       .arg(QString::number(scmInputPaddingVertical), QString::number(scmInputPaddingHorizontal), QString::number(scmInputContentHeight))
-                      .arg(tokens.accent.name(), tokens.accentText.name(), QString::number(scmInputBorderWidth))
+                      .arg(tokens.accentSoft, tokens.accentText.name(), QString::number(scmInputBorderWidth))
             // Qt makes a rule's max-height the widget's maximum at every polish, as it does min-height, and caps the
             // size hint with it, which for a spin box is a few pixels taller than a field's. A multi-line field grows.
             + scoped(singleLineTypes)
@@ -1177,15 +1193,16 @@ QString inputStyleSheet(const ThemeTokens& tokens, const int contentHeight, cons
             // window's square corner is opened by letPopupsTakeTheFieldsCorner(). The 2px padding keeps the viewport inside
             // the arc.
             + scoped({qsl("QComboBox QFrame")}) + qsl(" { border: none; margin: 0px; padding: 0px; background: transparent; }") + scoped({qsl("QComboBox QAbstractItemView")})
-            + qsl(" { background-color: %1; color: %2; border: %6px solid %3; border-radius: %7px; padding: 2px;"
-                  " selection-background-color: %4; selection-color: %5; outline: none; }")
-                      .arg(tokens.field.name(), tokens.text.name(), tokens.border.name(), tokens.accent.name(), tokens.accentText.name(), QString::number(scmInputBorderWidth))
-                      .arg(QString::number(scmRadiusInput))
+            + qsl(" { background-color: %1; color: %2; border: %4px solid %3; border-radius: %5px; padding: 2px; outline: none; }")
+                      .arg(tokens.field.name(), tokens.text.name(), tokens.border.name(), QString::number(scmInputBorderWidth), QString::number(scmRadiusInput))
             // Both of those hold a QLineEdit of their own, which the rules above
             // would otherwise draw as a second field inside the first, and hold to a field's height inside a box held
             // taller than one
             + scoped({qsl("QComboBox QLineEdit"), qsl("QAbstractSpinBox QLineEdit")})
-            + qsl(" { background: transparent; border: none; border-radius: 0px; padding: 0px; min-height: 0px; max-height: %1px; }").arg(QString::number(QWIDGETSIZE_MAX));
+            + qsl(" { background: transparent; border: none; border-radius: 0px; padding: 0px; min-height: 0px; max-height: %1px; }").arg(QString::number(QWIDGETSIZE_MAX))
+            // Where the style drops a box's rows as menu items, they are painted from the box's ::item rule rather than the
+            // list's; one on the box itself would reach the text selection of an editable box's own field
+            + scoped({qsl("QComboBox QAbstractItemView"), qsl("QComboBox::item")}) + qsl(" { selection-background-color: %1; selection-color: %2; }").arg(tokens.accentSoft, tokens.accentText.name());
 
     if (arrowsAvailable) {
         rules += scoped({qsl("QComboBox::drop-down")})
@@ -2012,9 +2029,13 @@ QString tabBarStyleSheet(const QString& tabWidgetSelector, const ThemeTokens& to
     const QString quietCross = themedGlyphFile(qsl(":/icons/editor-clear.svg"), tokens.mutedText, scmTabCloseBoxSize, scmTabCloseGlyphSize);
     const QString litCross = themedGlyphFile(qsl(":/icons/editor-clear.svg"), tokens.accentText, scmTabCloseBoxSize, scmTabCloseGlyphSize);
     if (!quietCross.isEmpty()) {
-        rules += bar + qsl("::close-button { image: url(\"%1\"); subcontrol-position: right; width: %2px; height: %2px; }").arg(quietCross, QString::number(scmTabCloseBoxSize));
+        // Washed under the pointer as a flat toolbar button is
+        rules += bar
+                 + qsl("::close-button { image: url(\"%1\"); subcontrol-position: right; width: %2px; height: %2px; border-radius: %3px; }")
+                           .arg(quietCross, QString::number(scmTabCloseBoxSize), QString::number(scmToolBarButtonRadius));
         if (!litCross.isEmpty()) {
-            rules += bar + qsl("::close-button:hover { image: url(\"%1\"); width: %2px; height: %2px; }").arg(litCross, QString::number(scmTabCloseBoxSize));
+            rules += bar + qsl("::close-button:hover { image: url(\"%1\"); width: %2px; height: %2px; background-color: %3; }").arg(litCross, QString::number(scmTabCloseBoxSize), tokens.hoverSoft);
+            rules += bar + qsl("::close-button:pressed { background-color: %1; }").arg(tokens.accentSoft);
         }
     }
     return rules;
@@ -2475,6 +2496,10 @@ namespace {
 // field's brushes, so Window and Base are cleared; the words' ink still follows the appearance.
 void namePopupSurfaceAsNothing(QWidget* pPopup)
 {
+    // An opaque window painted with nothing shows black where nothing composites
+    if (!pPopup->testAttribute(Qt::WA_TranslucentBackground)) {
+        return;
+    }
     QPalette unpainted = pPopup->palette();
     unpainted.setBrush(QPalette::Window, Qt::transparent);
     unpainted.setBrush(QPalette::Base, Qt::transparent);
@@ -2507,14 +2532,94 @@ protected:
         return QObject::eventFilter(pWatched, pEvent);
     }
 };
+
+// Qt sizes a list dropped as menu items with the box's top padding as PM_MenuVMargin, which the focus frame thins, but its
+// updateTopBottomMargin() reads it when the popup is built or restyled, never on a focus change: a list dropped with the
+// focus would lose a row to a scroller
+void matchPopupMarginsToTheBox(QWidget* pPopup)
+{
+    // An open popup has moved the focus off the box, and keeps the margins it was sized with
+    if (!pPopup->isVisible()) {
+        QEvent styleChange(QEvent::StyleChange);
+        QCoreApplication::sendEvent(pPopup, &styleChange);
+    }
+}
+
+class PopupMarginKeeper : public QObject
+{
+public:
+    static constexpr char scmName[] = "uiDesignPopupMarginKeeper";
+
+    PopupMarginKeeper(QComboBox* pComboBox, QWidget* pPopup)
+    : QObject(pComboBox)
+    , mpPopup(pPopup)
+    {
+        setObjectName(QLatin1StringView(scmName));
+        pComboBox->installEventFilter(this);
+        pPopup->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject* pWatched, QEvent* pEvent) override
+    {
+        switch (pEvent->type()) {
+        case QEvent::FocusIn:
+        case QEvent::FocusOut:
+        // The popup's: closing hands the box its focus back while the popup still counts as visible
+        case QEvent::Hide:
+            if (mpPopup) {
+                matchPopupMarginsToTheBox(mpPopup);
+            }
+            break;
+        default:
+            break;
+        }
+        return QObject::eventFilter(pWatched, pEvent);
+    }
+
+private:
+    // ~QComboBox deletes the popup before ~QWidget's clearFocus() sends a FocusOut
+    QPointer<QWidget> mpPopup;
+};
 } // namespace
+
+bool seeThroughWindowsShow()
+{
+#if defined(MUDLET_HAS_XCB) && QT_CONFIG(xcb)
+    const auto* pX11 = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QX11Application>() : nullptr;
+    xcb_connection_t* pConnection = pX11 ? pX11->connection() : nullptr;
+    if (!pConnection) {
+        return true;
+    }
+    // A compositing manager owns the _NET_WM_CM_S<screen> selection of each screen it composites
+    const int screens = xcb_setup_roots_length(xcb_get_setup(pConnection));
+    for (int screen = 0; screen < screens; ++screen) {
+        const QByteArray name = QByteArrayLiteral("_NET_WM_CM_S") + QByteArray::number(screen);
+        xcb_intern_atom_reply_t* pAtom = xcb_intern_atom_reply(pConnection, xcb_intern_atom(pConnection, 0, static_cast<uint16_t>(name.size()), name.constData()), nullptr);
+        if (!pAtom) {
+            continue;
+        }
+        xcb_get_selection_owner_reply_t* pOwner = xcb_get_selection_owner_reply(pConnection, xcb_get_selection_owner(pConnection, pAtom->atom), nullptr);
+        std::free(pAtom);
+        const bool composited = pOwner && pOwner->owner != XCB_NONE;
+        std::free(pOwner);
+        if (composited) {
+            return true;
+        }
+    }
+    return false;
+#else
+    return true;
+#endif
+}
 
 void letPopupsTakeTheFieldsCorner(QWidget* pRoot)
 {
     if (!pRoot) {
         return;
     }
-    const auto openTheCorner = [](QComboBox* pComboBox) {
+    const bool seeThrough = seeThroughWindowsShow();
+    const auto openTheCorner = [seeThrough](QComboBox* pComboBox) {
         // view() makes the container on the first call, which is what lets this
         // run before the box has ever been dropped down
         QAbstractItemView* pList = pComboBox->view();
@@ -2526,14 +2631,19 @@ void letPopupsTakeTheFieldsCorner(QWidget* pRoot)
         if (!pPopup || pPopup == pComboBox->window()) {
             return;
         }
-        pPopup->setAttribute(Qt::WA_TranslucentBackground);
+        pPopup->setAttribute(Qt::WA_TranslucentBackground, seeThrough);
         namePopupSurfaceAsNothing(pPopup);
         if (!pPopup->findChild<QObject*>(QLatin1StringView(PopupSurfaceKeeper::scmName), Qt::FindDirectChildrenOnly)) {
             pPopup->installEventFilter(new PopupSurfaceKeeper(pPopup));
         }
+        if (!pComboBox->findChild<QObject*>(QLatin1StringView(PopupMarginKeeper::scmName), Qt::FindDirectChildrenOnly)) {
+            new PopupMarginKeeper(pComboBox, pPopup);
+        }
+        // The box may hold the focus already, with no focus change to come before it drops
+        matchPopupMarginsToTheBox(pPopup);
     };
-    const auto openTheMenusCorner = [](QMenu* pMenu) {
-        pMenu->setAttribute(Qt::WA_TranslucentBackground);
+    const auto openTheMenusCorner = [seeThrough](QMenu* pMenu) {
+        pMenu->setAttribute(Qt::WA_TranslucentBackground, seeThrough);
         namePopupSurfaceAsNothing(pMenu);
         if (!pMenu->findChild<QObject*>(QLatin1StringView(PopupSurfaceKeeper::scmName), Qt::FindDirectChildrenOnly)) {
             pMenu->installEventFilter(new PopupSurfaceKeeper(pMenu));
@@ -2731,7 +2841,7 @@ void addPaintDots(QPixmap& glyph, const QString& file, const ThemeTokens& tokens
 QPixmap identityGlyph(const QString& file, const IdentityColour& identity, const ThemeTokens& tokens)
 {
     QPixmap glyph = tintedGlyph(glyphPixmap(file), identityInk(identity, tokens));
-    const QPixmap fill = glyphFillPixmap(file);
+    const QPixmap fill = identity.filled ? glyphFillPixmap(file) : QPixmap();
     if (!fill.isNull()) {
         QPixmap washed = tintedGlyph(fill, identityFill(identity, tokens));
         QPainter painter(&washed);

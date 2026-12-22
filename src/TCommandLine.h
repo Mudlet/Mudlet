@@ -5,7 +5,7 @@
  *   Copyright (C) 2008-2011 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2018-2019, 2022-2023, 2026 by Stephen Lyons             *
- *                                               - slysven@virginmedia.com *
+ *                                                        - slysven1@pm.me *
  *   Copyright (C) 2023 by Lecker Kebap - Leris@mudlet.org                 *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
@@ -84,9 +84,6 @@ public:
     bool claimsShortcutOverride(const QKeyEvent*) const;
     // Called after claiming a ShortcutOverride: macOS sends no key press for a claimed Ctrl+Tab, so this posts one
     static void pressClaimedControlTab(QObject* receiver, const QKeyEvent* override);
-    // Qt leaves a palette's placeholder at the application's, or the text at half its alpha, which is unreadable on
-    // the dim pairs a profile can pick, the default grey on black among them
-    static void setReadablePlaceholder(QPalette& palette);
     // For a key pressed in another window of the profile's, such as a floating map, that nothing there used
     bool takeKeyPress(QKeyEvent*);
 
