@@ -894,6 +894,7 @@ private:
     int calculateWrapPosition(int lineNumber, int begin, int end);
     void handleNewLine();
     void translateToPlainTextInner(std::string& incoming, bool isFromServer);
+    void translateWholeText(std::string& incoming, bool isFromServer);
     // Also runs on the ingest worker: read Host only through the mpParseConfig accessors, and call speculationStops() before any effect, logging included
     void parseChunk(std::string& localBuffer, bool isFromServer, const QVector<QChar>& encodingLookupTable, size_t localBufferDecodableLength, TIngestJob* speculation, size_t startPosition = 0);
     bool speculationEligible() const;

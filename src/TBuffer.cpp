@@ -73,6 +73,7 @@
 #include <iterator>
 #include <limits>
 #include <optional>
+#include <tuple>
 #include <utility>
 #include <chrono>
 
@@ -1573,26 +1574,8 @@ void TBuffer::translateToPlainText(std::string& incoming, const bool isFromServe
 
     if (mProcessingLocalFeed) {
         // Text a trigger or an MXP tag feeds while the enclosing feed is still
-        // being read is whole too, so it gets a clean state and leaves the
-        // enclosing feed's own as it found it:
-        const bool enclosingGotESC = std::exchange(mGotESC, false);
-        const bool enclosingGotEscCharset = std::exchange(mGotEscCharset, false);
-        const bool enclosingGotCSI = std::exchange(mGotCSI, false);
-        const bool enclosingGotOSC = std::exchange(mGotOSC, false);
-        const bool enclosingGotString = std::exchange(mGotString, false);
-        std::string enclosingIncompleteSequenceBytes = std::exchange(mIncompleteSequenceBytes, {});
-        const char enclosingPendingLead = std::exchange(mPendingLead, 0);
-        const TChar enclosingPendingLeadFormat = mPendingLeadFormat;
-        translateToPlainTextInner(incoming, false);
-        endLocalFeedSequences();
-        mGotESC = enclosingGotESC;
-        mGotEscCharset = enclosingGotEscCharset;
-        mGotCSI = enclosingGotCSI;
-        mGotOSC = enclosingGotOSC;
-        mGotString = enclosingGotString;
-        mIncompleteSequenceBytes = std::move(enclosingIncompleteSequenceBytes);
-        mPendingLead = enclosingPendingLead;
-        mPendingLeadFormat = enclosingPendingLeadFormat;
+        // being read is whole too
+        translateWholeText(incoming, false);
         return;
     }
 
@@ -1602,6 +1585,29 @@ void TBuffer::translateToPlainText(std::string& incoming, const bool isFromServe
     endLocalFeedSequences();
     swapParserSequenceState();
     mProcessingLocalFeed = false;
+}
+
+// Text that arrives whole gets a clean parser state, and leaves the one it found as it was
+void TBuffer::translateWholeText(std::string& incoming, const bool isFromServer)
+{
+    const bool enclosingGotESC = std::exchange(mGotESC, false);
+    const bool enclosingGotEscCharset = std::exchange(mGotEscCharset, false);
+    const bool enclosingGotCSI = std::exchange(mGotCSI, false);
+    const bool enclosingGotOSC = std::exchange(mGotOSC, false);
+    const bool enclosingGotString = std::exchange(mGotString, false);
+    std::string enclosingIncompleteSequenceBytes = std::exchange(mIncompleteSequenceBytes, {});
+    const char enclosingPendingLead = std::exchange(mPendingLead, 0);
+    const TChar enclosingPendingLeadFormat = mPendingLeadFormat;
+    translateToPlainTextInner(incoming, isFromServer);
+    endLocalFeedSequences();
+    mGotESC = enclosingGotESC;
+    mGotEscCharset = enclosingGotEscCharset;
+    mGotCSI = enclosingGotCSI;
+    mGotOSC = enclosingGotOSC;
+    mGotString = enclosingGotString;
+    mIncompleteSequenceBytes = std::move(enclosingIncompleteSequenceBytes);
+    mPendingLead = enclosingPendingLead;
+    mPendingLeadFormat = enclosingPendingLeadFormat;
 }
 
 #if defined(MUDLET_REUSE_ARRIVAL_CLOCK)
@@ -10454,8 +10460,8 @@ void TBuffer::injectMarkdownDemo()
     const QString showing = QString::number(mMarkdownDemoChores.size());
     const bool wasOn = mpMarkdown && mpMarkdown->mOn;
 
-    // A sequence part way through a line waits for the next one, so the line under way is ended first
-    QString output = "\n";
+    // In the profile's colors, whichever the game left on, and set apart from the game's text above it
+    QString output = "\x1b[0m\n";
     output += "\x1b]67;1\x1b\\";
     output += "# Markdown Text Examples\n";
     output += "A game sends `ESC ] 67 ; 1 ST` before Markdown text and `ESC ] 67 ; 0 ST` after it.\n";
@@ -10632,10 +10638,45 @@ void TBuffer::injectMarkdownDemo()
     // A game that leaves Markdown on for a whole session has it on again, in a message of its own
     output += wasOn ? "\x1b]67;1\x1b\\" : "\x1b]67;0\x1b\\";
 
+    // The game's text still waiting for the rest of it is its own, so it is committed with its triggers, as the
+    // timers that would have committed it do
+    const bool wasParsingServerText = std::exchange(mParsingServerText, true);
+    const bool wasInTriggerEngineMode = std::exchange(mpModel->mTriggerEngineMode, true);
+    size_t unusedBufferPosition = 0;
+    commitLine('\r', unusedBufferPosition, true);
+    flushMarkdownHeldLines();
+    mpModel->mTriggerEngineMode = wasInTriggerEngineMode;
+    mParsingServerText = wasParsingServerText;
+
+    const auto textStyle = [this] {
+        return std::tie(mIsDefaultColor,
+                        mForeGroundColor,
+                        mForeGroundColorLight,
+                        mBackGroundColor,
+                        mForeGroundAnsiIndex,
+                        mBackGroundAnsiIndex,
+                        mBold,
+                        mBoldAsked,
+                        mItalics,
+                        mOverline,
+                        mReverse,
+                        mStrikeOut,
+                        mUnderline,
+                        mUnderlineWavy,
+                        mUnderlineDotted,
+                        mUnderlineDashed,
+                        mBlink,
+                        mFastBlink,
+                        mConcealed,
+                        mAltFont);
+    };
+    const std::tuple<bool, QColor, QColor, QColor, qint8, qint8, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, quint8> gameTextStyle = textStyle();
     std::string outputBytes = output.toStdString();
     mSkipTriggerProcessing = true;
-    translateToPlainText(outputBytes, true);
+    // Read as the game's, which alone turns Markdown on, but not inside a sequence a game packet cut short
+    translateWholeText(outputBytes, true);
     mSkipTriggerProcessing = false;
+    textStyle() = gameTextStyle;
 
     const std::pair<int, QString> changes[] = {{3000, qsl("brew%1:mark=ok")}, {5000, qsl("lock%1:mark=error")}, {7000, qsl("forge%1:mark=ok")}};
     for (const auto& [delay, change] : changes) {
