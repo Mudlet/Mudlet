@@ -2,7 +2,7 @@
  *   Copyright (C) 2008-2012 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2014, 2016-2018, 2020-2023, 2025-2026 by Stephen Lyons  *
- *                                               - slysven@virginmedia.com *
+ *                                                        - slysven1@pm.me *
  *   Copyright (C) 2016 by Ian Adkins - ieadkins@gmail.com                 *
  *   Copyright (C) 2025 by Lecker Kebap - Leris@mudlet.org                 *
  *                                                                         *
@@ -2556,6 +2556,8 @@ void dlgProfilePreferences::reflowWideCards()
     // Both show runtime text (a profile name, a file path) that can exceed any column; wrapping stops them
     // setting the column's minimum width
     label_mapFileActionResult->setWordWrap(true);
+    // Left to guess, the label takes text holding "&lt;" as markup, so no escaping of a path or profile name suits every one
+    label_mapFileActionResult->setTextFormat(Qt::PlainText);
     label_password_migration_notification->setWordWrap(true);
 }
 
@@ -3499,11 +3501,9 @@ void dlgProfilePreferences::updateSidebarToggle()
     // screen reader is given rather than anything on show
     mpToggle_sidebar->setText(wording);
     mpToggle_sidebar->setAccessibleName(wording);
-    // A window with no room for the names cannot be talked into them, so rather
-    // than doing nothing when it is pressed the control says why it will not
-    mpToggle_sidebar->setEnabled(mSidebarNamesFit);
-    //: Tooltip on that same chevron when the settings window is too narrow to fit the category names, which is why pressing it is not offered.
-    mpToggle_sidebar->setToolTip(utils::richText(mSidebarNamesFit ? wording : tr("The window is too narrow for the sidebar's labels")));
+    mpToggle_sidebar->setToolTip(utils::richText(wording));
+    // A window with no room for the names cannot be talked into them
+    mpToggle_sidebar->setVisible(mSidebarNamesFit);
     // The sidebar's width is what the seam is, and this is called from every
     // path that can have moved it
     mpToggle_sidebar->reposition();
@@ -4632,8 +4632,8 @@ void dlgProfilePreferences::setupPasswordsMigration()
         comboBox_store_passwords_in->setEnabled(true);
         const QStringList notMigrated = mudlet::self()->passwordsNotMigratedToProfiles();
         if (!notMigrated.isEmpty()) {
-            //: Shown in the preferences when some passwords could not be saved into their profiles while switching to profile storage; %1 is a list of profile names
-            label_password_migration_notification->setText(tr("Could not save the passwords of these profiles into them, so they are still in secure storage: %1").arg(notMigrated.join(qsl(", "))));
+            //: Shown in the preferences when some passwords could not be moved out of secure storage - read there, saved into their profiles, or removed there - while switching to profile storage; %1 is a list of profile names
+            label_password_migration_notification->setText(tr("Could not move the passwords of these profiles out of secure storage: %1").arg(notMigrated.join(qsl(", "))));
             return;
         }
         label_password_migration_notification->setText(tr("Migrated all passwords to profile storage."));
@@ -7307,9 +7307,9 @@ void dlgProfilePreferences::loadMap(const QString& fileName)
     }
 
     if (success) {
-        label_mapFileActionResult->setText(tr("Loaded map from %1.").arg(fileName.toHtmlEscaped()));
+        label_mapFileActionResult->setText(tr("Loaded map from %1.").arg(fileName));
     } else {
-        label_mapFileActionResult->setText(tr("Could not load map from %1.").arg(fileName.toHtmlEscaped()));
+        label_mapFileActionResult->setText(tr("Could not load map from %1.").arg(fileName));
     }
 
     QTimer::singleShot(10s, this, &dlgProfilePreferences::slot_hideActionLabel);
@@ -7425,9 +7425,9 @@ void dlgProfilePreferences::slot_saveMap()
         }
 
         if (success) {
-            label_mapFileActionResult->setText(tr("Saved map to %1.").arg(fileName.toHtmlEscaped()));
+            label_mapFileActionResult->setText(tr("Saved map to %1.").arg(fileName));
         } else {
-            label_mapFileActionResult->setText(tr("Could not save map to %1.").arg(fileName.toHtmlEscaped()));
+            label_mapFileActionResult->setText(tr("Could not save map to %1.").arg(fileName));
         }
         mudlet::self()->setShowMapAuditErrors(showAuditErrors);
 

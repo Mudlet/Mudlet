@@ -345,6 +345,30 @@ private slots:
         qInfo().noquote() << qsl("  the fit costs %1us a call at a width it settles at").arg(QString::number(static_cast<double>(timer.nsecsElapsed()) / (runs * 1000.0), 'f', 1));
     }
 
+    // The fit writes the names out to measure them and takes them back, and Activate is held to a minimum width while
+    // they are out. Read before the event loop runs, as the next layout pass puts a moved button back.
+    void test_aFitThatChangesNothingMovesNoButton()
+    {
+        const Sweep sweep = sweepNarrowing();
+        QVERIFY2(sweep.bothGaveUp > 0, "The bar never came down to pictures, so no name is written out to be measured");
+        const auto restore = qScopeGuard([this]() {
+            resizeTo(scmSweepWidest);
+        });
+        resizeTo(sweep.bothGaveUp - scmSweepStep);
+        QVERIFY2(!groupIsNamed(scmProfileGroup) && !groupIsNamed(scmItemGroup), qPrintable(stateAt(mpEditor->width())));
+
+        const auto places = [this]() {
+            QList<QRect> found;
+            for (QAction* pAction : mpEditor->mEditorToolBarGroups.at(scmItemGroup).actions) {
+                found.append(mpEditor->toolBar->widgetForAction(pAction)->geometry());
+            }
+            return found;
+        };
+        const QList<QRect> before = places();
+        mpEditor->fitEditorToolBarToItsLength();
+        QCOMPARE(places(), before);
+    }
+
     void test_switchingViewRemeasuresForTheNewWording()
     {
         mpEditor->slot_showTriggers();

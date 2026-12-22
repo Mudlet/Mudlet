@@ -388,6 +388,27 @@ private slots:
         QCOMPARE(map()->getSymbolFont().family(), chosen);
     }
 
+    // An earlier Qt 6 load left maps at Black (900), and the combo-box
+    // hands every family picked after it over at the weight it was set to
+    void test_pickingAFamilyInPreferencesPutsTheWeightBackToNormal()
+    {
+        map()->mMapSymbolFont.setWeight(QFont::Black);
+        openPreferences();
+
+        // Picked by index, as a player does: setCurrentFont() would hand over
+        // the weight of the font it is given instead
+        QFontComboBox* pComboBox = mpPreferences->fontComboBox_mapSymbols;
+        const int index = pComboBox->currentIndex() ? 0 : 1;
+        QVERIFY2(index < pComboBox->count(), "this machine offers only the font already in use, so choosing another proves nothing");
+        const QString chosen = pComboBox->itemText(index);
+        pComboBox->setCurrentIndex(index);
+
+        closePreferences();
+
+        QCOMPARE(map()->getSymbolFont().family(), chosen);
+        QCOMPARE(map()->getSymbolFont().weight(), QFont::Normal);
+    }
+
     // The half of that which actually reverts a script's change: Save writes the
     // controls back to the map, so a stale control silently undoes it.
     void test_savingPreferencesKeepsMapSymbolSettingsSetElsewhere()
