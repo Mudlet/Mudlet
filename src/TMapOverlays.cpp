@@ -1,4 +1,6 @@
 /***************************************************************************
+ *   Copyright (C) 2026 by Mudlet Developers - mudlet@mudlet.org           *
+ *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
  *   the Free Software Foundation; either version 2 of the License, or     *
@@ -29,7 +31,20 @@ static bool takesClicks(const TMapOverlays::Shape& shape)
 bool TMapOverlays::Overlay::contains(const QPointF& mapPoint) const
 {
     return std::any_of(shapes.cbegin(), shapes.cend(), [&mapPoint](const Shape& shape) {
-        return takesClicks(shape) && shape.points.containsPoint(mapPoint, Qt::OddEvenFill);
+        if (!takesClicks(shape) || !shape.points.boundingRect().contains(mapPoint)) {
+            return false;
+        }
+        // A rounded corner's cut-off point is outside what is drawn
+        if (shape.radius > 0.0) {
+            return outline(
+                           shape,
+                           [](const QPointF& point) {
+                               return point;
+                           },
+                           1.0)
+                    .contains(mapPoint);
+        }
+        return shape.points.containsPoint(mapPoint, Qt::OddEvenFill);
     });
 }
 
@@ -41,6 +56,7 @@ bool TMapOverlays::Overlay::canBeClicked() const
 void TMapOverlays::set(const int areaId, const Overlay& overlay)
 {
     static quint64 nextRevision = 0;
+    ++mChanges;
     QList<Overlay>& list = mOverlays[areaId];
     for (Overlay& existing : list) {
         if (existing.id == overlay.id) {
@@ -59,13 +75,20 @@ bool TMapOverlays::remove(const int areaId, const QString& id)
     if (it == mOverlays.end()) {
         return false;
     }
-    return it->removeIf([&id](const Overlay& overlay) {
+    const bool removed = it->removeIf([&id](const Overlay& overlay) {
         return overlay.id == id;
     }) > 0;
+    if (removed) {
+        ++mChanges;
+    }
+    return removed;
 }
 
 void TMapOverlays::clear(const std::optional<int> areaId)
 {
+    if (areaId ? !overlays(*areaId).isEmpty() : !mOverlays.isEmpty()) {
+        ++mChanges;
+    }
     if (areaId) {
         mOverlays.remove(*areaId);
     } else {

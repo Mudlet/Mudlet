@@ -2,6 +2,8 @@
 #define MUDLET_TMAPOVERLAYS_H
 
 /***************************************************************************
+ *   Copyright (C) 2026 by Mudlet Developers - mudlet@mudlet.org           *
+ *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
  *   the Free Software Foundation; either version 2 of the License, or     *
@@ -85,12 +87,15 @@ public:
     const Overlay* clickableAt(int areaId, int z, const QPointF& mapPoint) const;
     // Whether an overlay that can be clicked opens that menu, which then stays out of the map's own right-click menu
     bool opensMenu(const QString& menu) const;
+    // Counts every set, removal and clear, so a view can tell its overlays changed since it last looked
+    quint64 changes() const { return mChanges; }
 
     // A closed shape's outline, its corners rounded, through the point transform given
     static QPainterPath outline(const Shape& shape, const std::function<QPointF(const QPointF&)>& toWidget, qreal radiusScale);
 
 private:
     QHash<int, QList<Overlay>> mOverlays;
+    quint64 mChanges = 0;
 };
 
 #endif // MUDLET_TMAPOVERLAYS_H

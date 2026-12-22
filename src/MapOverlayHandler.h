@@ -1,4 +1,6 @@
 /***************************************************************************
+ *   Copyright (C) 2026 by Mudlet Developers - mudlet@mudlet.org           *
+ *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
  *   the Free Software Foundation; either version 2 of the License, or     *
@@ -47,6 +49,9 @@ public:
     // tooltip
     void hover(const QPoint& widgetPosition);
     void leave();
+    // After a paint: once the overlays changed, the one lit under a pointer that has not moved may be gone, moved or
+    // replaced
+    void checkHover();
     // The id of the overlay lit in this view's area, empty for none
     QString hoveredId() const;
 
@@ -58,6 +63,7 @@ private:
     // The button whose press this handler took, so it takes that release and no other
     Qt::MouseButton mPressedButton = Qt::NoButton;
     QString mPressedId;
+    int mPressedArea = -1;
     bool mPressOnOverlay = false;
     // The overlay a left press began a click on, also when the press began a pan
     QString mClickId;
@@ -66,4 +72,8 @@ private:
     // Per view, as two views may show the same area; by id, as a script may rebuild its overlays at any time
     QString mHoveredId;
     int mHoveredArea = -1;
+    quint64 mHoveredRevision = 0;
+    QString mHoveredTooltip;
+    QPoint mHoverPosition;
+    quint64 mHoverChanges = 0;
 };

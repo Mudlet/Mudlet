@@ -1297,6 +1297,9 @@ void T2DMap::paintEvent(QPaintEvent* e)
         settled = frame;
     });
     applyPaintResult(settled, result);
+    if (mMapOverlayHandler) {
+        mMapOverlayHandler->checkHover();
+    }
     if (result.pendingSpeedWalk) {
         initiateSpeedWalk(result.pendingSpeedWalk->first, result.pendingSpeedWalk->second);
     }

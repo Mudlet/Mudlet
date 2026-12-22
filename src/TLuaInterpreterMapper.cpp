@@ -5298,11 +5298,15 @@ static TMapOverlays::Shape overlayShape(lua_State* L)
 int TLuaInterpreter::addMapOverlay(lua_State* L)
 {
     const int areaId = getVerifiedInt(L, __func__, 1, "areaID");
-    const QString id = getVerifiedString(L, __func__, 2, "overlay id");
+    // Both checked before the id is built, as lua_error() would leak it
+    if (!checkStringArg(L, __func__, 2, "overlay id")) {
+        return lua_error(L);
+    }
     if (!lua_istable(L, 3)) {
         lua_pushfstring(L, "addMapOverlay: bad argument #3 type (overlay table expected, got %s!)", luaL_typename(L, 3));
         return lua_error(L);
     }
+    const QString id = lua_tostring(L, 2);
     if (id.isEmpty()) {
         return warnArgumentValue(L, __func__, "the overlay id must not be empty");
     }

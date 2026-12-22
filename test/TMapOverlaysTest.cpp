@@ -1,4 +1,6 @@
 /***************************************************************************
+ *   Copyright (C) 2026 by Mudlet Developers - mudlet@mudlet.org           *
+ *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
  *   the Free Software Foundation; either version 2 of the License, or     *
@@ -168,6 +170,35 @@ private slots:
         // A radius larger than the shape is cut back to half its shorter side
         shape.radius = 10.0;
         QCOMPARE(TMapOverlays::outline(shape, identity, 1.0).boundingRect(), QRectF(0, 0, 4, 2));
+    }
+
+    // A click in the corner a rounding cut off is not on the overlay, which is drawn without it
+    void aRoundedCornerTakesNoClick()
+    {
+        TMapOverlays::Overlay overlay = box(QStringLiteral("rounded"), QRectF(0, 0, 4, 2));
+        QVERIFY(overlay.contains(QPointF(0.05, 0.05)));
+        overlay.shapes[0].radius = 0.5;
+        QVERIFY(!overlay.contains(QPointF(0.05, 0.05)));
+        QVERIFY(overlay.contains(QPointF(0.5, 0.5)));
+        QVERIFY(overlay.contains(QPointF(2, 1)));
+    }
+
+    // Every set, removal and clear counts, and a removal of nothing does not
+    void changesCountWhatAltersTheOverlays()
+    {
+        TMapOverlays overlays;
+        const quint64 before = overlays.changes();
+        overlays.set(1, box(QStringLiteral("a"), QRectF(0, 0, 1, 1)));
+        QCOMPARE(overlays.changes(), before + 1);
+        QVERIFY(!overlays.remove(1, QStringLiteral("nothing")));
+        QCOMPARE(overlays.changes(), before + 1);
+        QVERIFY(overlays.remove(1, QStringLiteral("a")));
+        QCOMPARE(overlays.changes(), before + 2);
+        overlays.set(1, box(QStringLiteral("b"), QRectF(0, 0, 1, 1)));
+        overlays.clear(2);
+        QCOMPARE(overlays.changes(), before + 3);
+        overlays.clear();
+        QCOMPARE(overlays.changes(), before + 4);
     }
 };
 

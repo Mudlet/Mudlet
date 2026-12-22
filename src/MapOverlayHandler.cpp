@@ -1,4 +1,6 @@
 /***************************************************************************
+ *   Copyright (C) 2026 by Mudlet Developers - mudlet@mudlet.org           *
+ *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
  *   the Free Software Foundation; either version 2 of the License, or     *
@@ -25,6 +27,7 @@
 #include <QApplication>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QTimer>
 #include <QToolTip>
 
 MapOverlayHandler::MapOverlayHandler(T2DMap& mapWidget)
@@ -126,12 +129,13 @@ bool MapOverlayHandler::handle(T2DMap::MapInteractionContext& context)
         }
         mPressedButton = context.button;
         mPressedId = overlay ? overlay->id : QString();
+        mPressedArea = mMapWidget.mAreaID;
         return true;
     }
     const QString pressedId = std::exchange(mPressedId, QString());
     mPressedButton = Qt::NoButton;
-    // Only the menu of the overlay both pressed and let go on
-    if (overlay && overlay->id == pressedId && context.button == Qt::RightButton && !overlay->menu.isEmpty()) {
+    // Only the menu of the overlay both pressed and let go on, in the same area, as ids are only an area's own
+    if (overlay && overlay->id == pressedId && mPressedArea == mMapWidget.mAreaID && context.button == Qt::RightButton && !overlay->menu.isEmpty()) {
         showMenu(*overlay, context.widgetPosition);
     }
     return true;
@@ -146,17 +150,27 @@ void MapOverlayHandler::hover(const QPoint& widgetPosition)
         leave();
         return;
     }
-    if (overlay->id == mHoveredId && mMapWidget.mAreaID == mHoveredArea) {
+    mHoverPosition = widgetPosition;
+    mHoverChanges = mMapWidget.mpMap->mapOverlays()->changes();
+    const bool sameOverlay = overlay->id == mHoveredId && mMapWidget.mAreaID == mHoveredArea;
+    if (sameOverlay && overlay->revision == mHoveredRevision) {
         return;
     }
-    mHoveredId = overlay->id;
-    mHoveredArea = mMapWidget.mAreaID;
-    mMapWidget.setCursor(Qt::PointingHandCursor);
-    mCursorSet = true;
-    if (overlay->tooltip.isEmpty()) {
-        QToolTip::hideText();
-    } else {
-        QToolTip::showText(mMapWidget.mapToGlobal(widgetPosition), overlay->tooltip, &mMapWidget);
+    mHoveredRevision = overlay->revision;
+    if (!sameOverlay) {
+        mHoveredId = overlay->id;
+        mHoveredArea = mMapWidget.mAreaID;
+        mMapWidget.setCursor(Qt::PointingHandCursor);
+        mCursorSet = true;
+    }
+    // A script that sets the same overlay again on every prompt must not bring back a tooltip that timed out
+    if (!sameOverlay || overlay->tooltip != mHoveredTooltip) {
+        mHoveredTooltip = overlay->tooltip;
+        if (overlay->tooltip.isEmpty()) {
+            QToolTip::hideText();
+        } else {
+            QToolTip::showText(mMapWidget.mapToGlobal(widgetPosition), overlay->tooltip, &mMapWidget);
+        }
     }
     mMapWidget.update();
 }
@@ -174,7 +188,24 @@ void MapOverlayHandler::leave()
     QToolTip::hideText();
     mHoveredId.clear();
     mHoveredArea = -1;
+    mHoveredRevision = 0;
+    mHoveredTooltip.clear();
     mMapWidget.update();
+}
+
+void MapOverlayHandler::checkHover()
+{
+    const TMapOverlays* overlays = mMapWidget.mpMap ? mMapWidget.mpMap->mapOverlays() : nullptr;
+    if (mHoveredId.isEmpty() || !overlays || overlays->changes() == mHoverChanges) {
+        return;
+    }
+    mHoverChanges = overlays->changes();
+    // Not from within the paint, which hover() may ask for again
+    QTimer::singleShot(0, &mMapWidget, [this] {
+        if (!mHoveredId.isEmpty()) {
+            hover(mHoverPosition);
+        }
+    });
 }
 
 QString MapOverlayHandler::hoveredId() const

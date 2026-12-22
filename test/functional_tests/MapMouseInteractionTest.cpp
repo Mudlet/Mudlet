@@ -49,6 +49,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QToolTip>
 #include <QTreeWidgetItem>
 #include <QWheelEvent>
 #include <QtTest/QtTest>
@@ -3172,6 +3173,64 @@ private slots:
 
         QVERIFY(!contextMenuItem(qsl("Walk there")));
         QVERIFY(!contextMenuItem(qsl("Map wide")));
+    }
+
+    // Ids are only an area's own, so one of the same id where the press's handler moved to is another overlay
+    void test_aRightClickLetGoInAnotherAreaOpensNoMenu()
+    {
+        buildMap();
+        showMapper(false);
+        QVERIFY(runLua(qsl("addMapMenu('overlayMenu', '', 'Overlay')\n"
+                           "addMapEvent('walkThere', 'overlayWalk', 'overlayMenu', 'Walk there')")));
+        const int otherArea = map()->mpRoomDB->addArea(qsl("Overlay menu elsewhere"));
+        QVERIFY(otherArea > 0);
+        const QString overlay = qsl("{clickable = true, menu = 'overlayMenu', shapes = {{closed = true, points = {0.6, -0.3, 1.4, -0.3, 1.4, 0.3, 0.6, 0.3}}}}");
+        QVERIFY(runLua(qsl("addMapOverlay(%1, 'east', %3) addMapOverlay(%2, 'east', %3)").arg(mAreaId).arg(otherArea).arg(overlay)));
+
+        sendMouse(QEvent::MouseButtonPress, pointUnitsFromCentre(1, 0), Qt::RightButton, Qt::RightButton, Qt::NoModifier);
+        mp2dMap->mAreaID = otherArea;
+        sendMouse(QEvent::MouseButtonRelease, pointUnitsFromCentre(1, 0), Qt::RightButton, Qt::NoButton, Qt::NoModifier);
+
+        QVERIFY2(!contextMenuItem(qsl("Walk there")), "the menu of the other area's overlay opened");
+    }
+
+    // Replaced, moved or removed under a pointer that stays put, the lit overlay and its tooltip follow
+    void test_aChangedOverlayUnderAStillPointerIsLitAsItIsNow()
+    {
+        buildMap();
+        showMapper(false);
+        QVERIFY(addOverlayOverTheEastRoom(qsl(", tooltip = 'first'")));
+        QHoverEvent event(QEvent::HoverMove, QPointF(pointUnitsFromCentre(1, 0)), QPointF(mp2dMap->mapToGlobal(pointUnitsFromCentre(1, 0))), QPointF(-1, -1));
+        QApplication::sendEvent(mp2dMap, &event);
+        QCOMPARE(mp2dMap->painterView().mHoveredOverlayId, qsl("east"));
+
+        // The same place and id, a new tooltip: lit still, and the hover reads the new overlay
+        QVERIFY(addOverlayOverTheEastRoom(qsl(", tooltip = 'second'")));
+        renderFrame();
+        QTRY_COMPARE(QToolTip::text(), qsl("second"));
+        QCOMPARE(mp2dMap->painterView().mHoveredOverlayId, qsl("east"));
+        QCOMPARE(mp2dMap->cursor().shape(), Qt::PointingHandCursor);
+
+        // Set again unchanged, as a script redrawing on every prompt does: a tooltip that went away stays away
+        QToolTip::hideText();
+        QTRY_VERIFY(QToolTip::text().isEmpty());
+        QVERIFY(addOverlayOverTheEastRoom(qsl(", tooltip = 'second'")));
+        renderFrame();
+        QTest::qWait(50);
+        QVERIFY2(QToolTip::text().isEmpty(), "an overlay set again unchanged brought its tooltip back");
+        QCOMPARE(mp2dMap->painterView().mHoveredOverlayId, qsl("east"));
+
+        QVERIFY(runLua(qsl("addMapOverlay(%1, 'east', {clickable = true, shapes = {{closed = true, points = {2.6, 2.6, 3.4, 2.6, 3.4, 3.4, 2.6, 3.4}}}})").arg(mAreaId)));
+        renderFrame();
+        QTRY_VERIFY2(mp2dMap->painterView().mHoveredOverlayId.isEmpty(), "an overlay moved out from under the pointer stayed lit");
+        QVERIFY(mp2dMap->cursor().shape() != Qt::PointingHandCursor);
+
+        QVERIFY(addOverlayOverTheEastRoom());
+        QApplication::sendEvent(mp2dMap, &event);
+        QCOMPARE(mp2dMap->painterView().mHoveredOverlayId, qsl("east"));
+        QVERIFY(runLua(qsl("removeMapOverlay(%1, 'east')").arg(mAreaId)));
+        renderFrame();
+        QTRY_VERIFY2(mp2dMap->painterView().mHoveredOverlayId.isEmpty(), "a removed overlay stayed lit");
     }
 
     // A script may open a dialog on the press, which then gets the release
