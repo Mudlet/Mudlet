@@ -597,8 +597,17 @@ void TNullMapView::press(const QPoint& position, const Qt::MouseButton button, c
     }
     if (mRaisesEvents) {
         TMapPainter::raiseMousePressEvent(mpHost, place);
-        // The app reports no release or drag, so a left press on an overlay is its click
-        if (mPressOnOverlay) {
+        // The app reports no release or drag, so a left press on an overlay is its click, unless the press's handler
+        // took the overlay away or showed another area
+        TMap* pMap = mpHost->mpMap.data();
+        const TMapOverlays* overlays = pMap->mapOverlays();
+        const TMapOverlays::Overlay* stillThere = mPressOnOverlay && place.point && overlays ? overlays->clickableAt(place.areaId, place.z, *place.point) : nullptr;
+        // A move of the player, as centerview() makes, is followed at the next paint, as is a room already being followed
+        const TRoom* pMovedTo = pMap->mNewMove || mNewMovesTaken != pMap->mNewMoves ? pMap->mpRoomDB->getRoom(playerRoomId()) : nullptr;
+        const TRoom* pNext = pMovedTo ? pMovedTo : (mRecentre ? pMap->mpRoomDB->getRoom(mFollowedRoomId) : nullptr);
+        const int nextAreaId = pNext ? pNext->getArea() : mView.mAreaID;
+        const int nextZ = pNext ? pNext->z() : mView.mMapCenterZ;
+        if (stillThere && stillThere->id == place.overlayId && nextAreaId == place.areaId && nextZ == place.z) {
             TMapPainter::raiseOverlayClickEvent(mpHost, place);
         }
     }

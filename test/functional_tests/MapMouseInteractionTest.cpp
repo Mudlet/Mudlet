@@ -3097,6 +3097,66 @@ private slots:
         QVERIFY(overlayClickLog().isEmpty());
     }
 
+    // Each within the drag distance, so only where it was let go of tells it from a click
+    void test_anOverlayLetGoOfOffItWithoutADragIsNoClick()
+    {
+        buildMap();
+        showMapper(false);
+        QVERIFY(addOverlayOverTheEastRoom());
+        QVERIFY(recordOverlayClicks());
+        const QPoint nearItsEdge = pointUnitsFromCentre(1.3, 0);
+        const QPoint justPast = pointUnitsFromCentre(1.5, 0);
+        QVERIFY((justPast - nearItsEdge).manhattanLength() < QApplication::startDragDistance());
+
+        pressAt(nearItsEdge);
+        releaseAt(justPast);
+        QVERIFY2(overlayClickLog().isEmpty(), "let go just off the overlay");
+
+        QVERIFY(runLua(qsl("addMapOverlay(%1, 'beside', {clickable = true, shapes = {{closed = true, points = {1.45, -0.3, 2, -0.3, 2, 0.3, 1.45, 0.3}}}})").arg(mAreaId)));
+        pressAt(nearItsEdge);
+        releaseAt(justPast);
+        QVERIFY2(overlayClickLog().isEmpty(), "let go on another overlay");
+    }
+
+    void test_anOverlayRemovedOrAnAreaShownBeforeTheReleaseIsNoClick()
+    {
+        buildMap();
+        showMapper(false);
+        QVERIFY(addOverlayOverTheEastRoom());
+        QVERIFY(recordOverlayClicks());
+        const QPoint overEast = pointUnitsFromCentre(1, 0);
+
+        pressAt(overEast);
+        QVERIFY(runLua(qsl("removeMapOverlay(%1, 'east')").arg(mAreaId)));
+        releaseAt(overEast);
+        QVERIFY2(overlayClickLog().isEmpty(), "the overlay was gone when let go of");
+
+        // One of the same id at the same place in the area shown leaves only the change of area to refuse it
+        const int otherArea = map()->mpRoomDB->addArea(qsl("Overlay elsewhere"));
+        QVERIFY(otherArea > 0);
+        const QString overlay = qsl("{clickable = true, shapes = {{closed = true, points = {0.6, -0.3, 1.4, -0.3, 1.4, 0.3, 0.6, 0.3}}}}");
+        QVERIFY(runLua(qsl("addMapOverlay(%1, 'east', %3) addMapOverlay(%2, 'east', %3)").arg(mAreaId).arg(otherArea).arg(overlay)));
+        pressAt(overEast);
+        mp2dMap->mAreaID = otherArea;
+        releaseAt(overEast);
+        QVERIFY2(overlayClickLog().isEmpty(), "another area was shown when let go of");
+    }
+
+    void test_anAltDragFromAnOverlayWhileEditingIsNoClick()
+    {
+        buildMap();
+        showMapper(false);
+        QVERIFY(addOverlayOverTheEastRoom());
+        QVERIFY(recordOverlayClicks());
+
+        const qreal centreBefore = mp2dMap->mMapCenterX;
+
+        dragFromTo(pointUnitsFromCentre(1, 0), pointUnitsFromCentre(-1, 0), Qt::AltModifier);
+
+        QVERIFY2(mp2dMap->mMapCenterX != centreBefore, "the Alt-drag did not pan");
+        QVERIFY(overlayClickLog().isEmpty());
+    }
+
     void test_aRightClickLetGoOnAnotherOverlayOpensNoMenu()
     {
         buildMap();

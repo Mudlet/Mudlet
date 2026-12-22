@@ -731,6 +731,57 @@ end
         QVERIFY(session.shutdown(false));
     }
 
+    // The app's press is also its click, so a press handler that takes the overlay away or shows another area leaves no click
+    void test_anAppsPressThatRemovesTheOverlayOrLeavesTheAreaIsNoClick()
+    {
+        const QString name = qsl("Headless Map Overlay Gone");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        const THeadlessSession::MapPointerEvent onRoom8{.position = QPointF(scmWidth / 2 + 60, scmHeight / 2)};
+        QVERIFY(session.runLua(qsl("openMapWidget()") + twoRoomsLua(qsl("Headless Overlay Gone")) + qsl(R"lua(
+local otherArea = addAreaName("Headless Elsewhere")
+addRoom(9)
+setRoomArea(9, otherArea)
+setRoomCoordinates(9, 0, 0, 0)
+addRoom(10)
+setRoomArea(10, headlessArea)
+setRoomCoordinates(10, 2, 0, 1)
+function headlessAddOverlay()
+  local x, y, z = getRoomCoordinates(8)
+  addMapOverlay(getRoomArea(8), 'over8', {clickable = true, z = z, shapes = {{closed = true, points = {x - 0.4, y - 0.4, x + 0.4, y - 0.4, x + 0.4, y + 0.4, x - 0.4, y + 0.4}}}})
+end
+headlessAddOverlay()
+headlessOnPress = nil
+headlessOverlayEvents = {}
+for _, name in ipairs({'sysMapWindowMousePressed', 'sysMapWindowOverlayClicked'}) do
+  registerAnonymousEventHandler(name, function(event, button, area, x, y, z, room, overlay)
+    headlessOverlayEvents[#headlessOverlayEvents + 1] = event .. ':' .. tostring(overlay)
+    if event == 'sysMapWindowMousePressed' and headlessOnPress then headlessOnPress() end
+  end)
+end
+)lua")));
+        QTest::qWait(50);
+        QVERIFY(rendered(session));
+
+        QVERIFY(session.runLua(qsl("headlessOnPress = function() removeMapOverlay(getRoomArea(8), 'over8') end")));
+        QVERIFY(session.mapPointer(onRoom8));
+        QVERIFY(session.runLua(qsl("headlessOverlayLog = table.concat(headlessOverlayEvents, ',')")));
+        QCOMPARE(luaGlobalString(session.host(), "headlessOverlayLog"), qsl("sysMapWindowMousePressed:over8"));
+
+        // Showing another area at once, moving the player there for the next paint to follow, and showing another level
+        for (const QString& centring : {qsl("centerview(9, false)"), qsl("centerview(9)"), qsl("centerview(10, false)")}) {
+            QVERIFY(session.runLua(qsl("headlessAddOverlay() centerview(7) headlessOverlayEvents = {} headlessOnPress = function() %1 end").arg(centring)));
+            QTest::qWait(50);
+            QVERIFY(rendered(session));
+            QVERIFY(session.mapPointer(onRoom8));
+            QVERIFY(session.runLua(qsl("headlessOverlayLog = table.concat(headlessOverlayEvents, ',')")));
+            QVERIFY2(luaGlobalString(session.host(), "headlessOverlayLog") == qsl("sysMapWindowMousePressed:over8"), qPrintable(centring));
+        }
+
+        QVERIFY(session.shutdown(false));
+    }
+
     // No script hears the app's own map, so an overlay there leaves the room under it to the click
     void test_theAppsOwnMapWalksUnderAnOverlay()
     {
