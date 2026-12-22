@@ -170,6 +170,17 @@ private slots:
         TestProfile::removeProfileDirectory(mpHostname);
     }
 
+    // The demo is fed as Markdown from the game, which a profile with Markdown turned off shows as typed
+    void test_theMarkdownDemoSaysWhenMarkdownIsTurnedOff()
+    {
+        mpHost->mEnableMarkdown = false;
+        mpHost->send(qsl("!markdown-demo"));
+        const QString shown = mpConsole->buffer.lineBuffer.join(QChar::LineFeed);
+        QVERIFY2(shown.contains(qsl("The Markdown demo needs")), qPrintable(shown.right(400)));
+        QVERIFY(!shown.contains(qsl("Markdown Text Examples")));
+        QVERIFY(!shown.contains(qsl("!markdown-demo")));
+    }
+
     // In the view's own style, made from the console's colours: the heading's loudest pixel is no louder than the
     // quiet colour, where a fifth level heading reaches the text's
     void test_aSixthLevelHeadingIsDrawnQuietly()

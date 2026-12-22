@@ -807,6 +807,10 @@ public:
 
     // OSC 8 hyperlink documentation examples - triggered by secret phrase
     void injectOSC8DocumentationExamples();
+    // The Markdown Text for MUDs demo, written by its own command
+    bool answerMarkdownDemoCommand(const QString& command);
+    void injectMarkdownDemo();
+    void changeMarkdownDemo(const QString& change);
     // For specs: how many lines the ingest worker parsed that this buffer committed without parsing them again
     quint64 linesParsedAhead() const;
 
@@ -1458,6 +1462,9 @@ private:
 
     // Timestamp to prevent duplicate OSC 8 documentation injection
     qint64 mLastOSC8DocsInjectionTime = 0;
+    // The chores done in each showing of the Markdown demo, a bit for each, as the game that sent them would keep.
+    // Each showing names its messages afresh, by its place here: an id means the most recent message to use it
+    QList<quint8> mMarkdownDemoChores;
 
     // Track links that need selection styling applied after buffer commit
     QSet<int> mPendingSelectionStyling;
