@@ -49,6 +49,7 @@
 #include <QRadialGradient>
 #include <QSettings>
 #include <QSetIterator>
+#include <QSvgRenderer>
 #include <QVarLengthArray>
 #include <QVector3D>
 
@@ -378,8 +379,13 @@ const TMapPainter::LabelPixmap* TMapPainter::addTextLabelToCache(const LabelPixm
     QRectF targetRect(0, 0, targetSize.width(), targetSize.height());
     if (label.text.isEmpty() || label.font.family().isEmpty() || !sizeFontToFitTextInRect(scaledFont, targetRect, label.text, 5, 4.0)) {
         // An image label, a text label with no font, or a font too small to be
-        // legible - smooth-scaled original pixmap
-        entry->pixmap = label.pix.scaled(pixelSize, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        // legible - its SVG at this size, or smooth-scaled original pixmap
+        if (!label.svg.isEmpty()) {
+            entry->pixmap = TMapLabel::renderSvg(label.svg, pixelSize);
+        }
+        if (entry->pixmap.isNull()) {
+            entry->pixmap = label.pix.scaled(pixelSize, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        }
         entry->pixmap.setDevicePixelRatio(devicePixelRatio);
         return insert(std::move(entry));
     }
@@ -437,6 +443,26 @@ void TMapPainter::drawPixmapScaledTo(QPainter& painter, const QRectF& target, co
     painter.restore();
 }
 
+// An SVG may draw past its own viewBox, which its label ends at
+static void renderSvgWithin(QPainter& painter, const QRectF& target, QSvgRenderer& renderer)
+{
+    painter.save();
+    painter.setClipRect(target.toAlignedRect(), Qt::IntersectClip);
+    renderer.render(&painter, target);
+    painter.restore();
+}
+
+void TMapPainter::drawLabelPictureTo(QPainter& painter, const QRectF& target, const TMapLabel& label)
+{
+    if (!label.svg.isEmpty()) {
+        if (QSvgRenderer renderer(label.svg); renderer.isValid()) {
+            renderSvgWithin(painter, target, renderer);
+            return;
+        }
+    }
+    drawPixmapScaledTo(painter, target, label.pix);
+}
+
 void TMapPainter::startTextLabelFrame()
 {
     mTextLabelPixmapLastFrameKiB = mTextLabelPixmapFrameKiB;
@@ -471,10 +497,10 @@ void TMapPainter::drawScaledLabel(QPainter& painter, const QPointF& position, TM
             mTextLabelPixmapFrameKiB += cached->costKiB;
             painter.drawPixmap(position, cached->pixmap);
         } else {
-            drawPixmapScaledTo(painter, QRectF(position, QSizeF(targetSize)), label.pix);
+            drawLabelPictureTo(painter, QRectF(position, QSizeF(targetSize)), label);
         }
     } else {
-        drawPixmapScaledTo(painter, QRectF(position, QSizeF(targetSize)), label.pix);
+        drawLabelPictureTo(painter, QRectF(position, QSizeF(targetSize)), label);
     }
     label.clickSize = QSizeF(paintRect.width(), paintRect.height());
 }
@@ -3965,7 +3991,7 @@ std::pair<bool, QString> TMapPainter::exportArea(int areaId, const QString& file
         QRectF labelPaintRectangle = QRect(labelX, labelY, labelWidth, labelHeight);
         if (!mapLabel.showOnTop) {
             if (!mapLabel.noScaling) {
-                drawPixmapScaledTo(painter, QRectF(labelPosition, labelPaintRectangle.size()), mapLabel.pix);
+                drawLabelPictureTo(painter, QRectF(labelPosition, labelPaintRectangle.size()), mapLabel);
                 mapLabel.clickSize = QSizeF(labelPaintRectangle.width(), labelPaintRectangle.height());
             } else {
                 painter.drawPixmap(labelPosition, mapLabel.pix);
@@ -4555,7 +4581,7 @@ std::pair<bool, QString> TMapPainter::exportArea(int areaId, const QString& file
         if (mapLabel.showOnTop) {
             QPointF labelPosition(labelX, labelY);
             if (!mapLabel.noScaling) {
-                drawPixmapScaledTo(painter, QRectF(labelPosition, labelPaintRectangle.size()), mapLabel.pix);
+                drawLabelPictureTo(painter, QRectF(labelPosition, labelPaintRectangle.size()), mapLabel);
                 mapLabel.clickSize = QSizeF(labelPaintRectangle.width(), labelPaintRectangle.height());
             } else {
                 painter.drawPixmap(labelPosition, mapLabel.pix);

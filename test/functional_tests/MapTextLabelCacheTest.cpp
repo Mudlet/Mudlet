@@ -28,6 +28,8 @@
  * Run with: ctest -R MapTextLabelCacheTest -V
  */
 
+#include <QBuffer>
+#include <QFile>
 #include <QPainter>
 #include <QPixmap>
 #include <QTemporaryDir>
@@ -39,8 +41,11 @@
 #include "MudletApp.h"
 #include "PortableModeTestHelper.h"
 #include "T2DMap.h"
+#include "TArea.h"
 #include "TMap.h"
 #include "TMapLabel.h"
+#include "TRoom.h"
+#include "TRoomDB.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
@@ -457,6 +462,161 @@ private slots:
         }
         painter.end();
         QCOMPARE(mp2dMap->textLabelPixmapCacheCount(), labelCount);
+    }
+
+    // Left half red, right half blue
+    static QByteArray splitSvg()
+    {
+        return QByteArrayLiteral(R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">)"
+                                 R"(<rect width="5" height="10" fill="#f00"/><rect x="5" width="5" height="10" fill="#00f"/></svg>)");
+    }
+
+    // An SVG label is drawn from its SVG at the size it is drawn at, cached or too large for the cache, rather
+    // than from the small picture made of it when it was created, which would blur the edge between its halves.
+    void anSvgLabelIsDrawnSharpAtEverySize()
+    {
+        TMapLabel label;
+        label.svg = splitSvg();
+        label.pix = TMapLabel::renderSvg(label.svg, QSize(4, 4));
+        QVERIFY(!label.pix.isNull());
+
+        QPixmap target(100, 100);
+        target.fill(Qt::black);
+        QPainter painter(&target);
+        mp2dMap->flushTextLabelPixmapCache();
+        mp2dMap->drawScaledLabel(painter, QPointF(0, 0), label, 6, QRectF(0, 0, 100, 100));
+        painter.end();
+        QImage image = target.toImage();
+        QCOMPARE(image.pixelColor(49, 50), QColor(Qt::red));
+        QCOMPARE(image.pixelColor(50, 50), QColor(Qt::blue));
+
+        // Past the cache's pixel limit, drawn straight onto the map: the edge is then at x = 2500
+        target.fill(Qt::black);
+        painter.begin(&target);
+        mp2dMap->drawScaledLabel(painter, QPointF(-2450, 0), label, 7, QRectF(0, 0, 5000, 5000));
+        painter.end();
+        image = target.toImage();
+        QCOMPARE(image.pixelColor(49, 50), QColor(Qt::red));
+        QCOMPARE(image.pixelColor(50, 50), QColor(Qt::blue));
+    }
+
+    // createMapImageLabel() keeps an SVG file's document, which a save in either format and a load bring back
+    void anSvgImageLabelKeepsItsSvgThroughSaveAndLoad()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString svgPath = dir.filePath(qsl("split.svg"));
+        QFile svgFile(svgPath);
+        QVERIFY(svgFile.open(QIODevice::WriteOnly));
+        svgFile.write(splitSvg());
+        svgFile.close();
+
+        TMap* map = mpHost->mpMap.data();
+        const int areaId = map->mpRoomDB->addArea(qsl("svg labels"));
+        QVERIFY(areaId > 0);
+        // A room, or a save leaves the area out
+        const int roomId = map->createNewRoomID();
+        QVERIFY(map->addRoom(roomId));
+        QVERIFY(map->mpRoomDB->getRoom(roomId)->setArea(areaId));
+        const int labelId = map->createMapImageLabel(areaId, svgPath, 0, 0, 0, 2, 2, 10, false, false);
+        QVERIFY(labelId >= 0);
+        QCOMPARE(map->mpRoomDB->getArea(areaId)->mMapLabels.value(labelId).svg, splitSvg());
+
+        const QString datPath = dir.filePath(qsl("map.dat"));
+        QVERIFY(mpHost->saveMapFile(datPath));
+        const QString jsonPath = dir.filePath(qsl("map.json"));
+        QVERIFY(map->writeJsonMapFile(jsonPath).first);
+
+        QVERIFY(map->restore(datPath));
+        QCOMPARE(map->mpRoomDB->getArea(areaId)->mMapLabels.value(labelId).svg, splitSvg());
+        QVERIFY2(!map->mpRoomDB->getArea(areaId)->mUserData.contains(qsl("system.labelSvg_%1").arg(labelId)), "the saved SVG was left in the area's user data");
+
+        QVERIFY(map->readJsonMapFile(jsonPath).first);
+        QCOMPARE(map->mpRoomDB->getArea(areaId)->mMapLabels.value(labelId).svg, splitSvg());
+    }
+
+    // A picture an SVG links to is found next to the file, so such a label is drawn from the file as it was read
+    void anSvgImageLabelShowsAPictureItLinksTo()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QPixmap tile(8, 8);
+        tile.fill(Qt::red);
+        QVERIFY(tile.save(dir.filePath(qsl("tile.png"))));
+        const QString svgPath = dir.filePath(qsl("linked.svg"));
+        QFile svgFile(svgPath);
+        QVERIFY(svgFile.open(QIODevice::WriteOnly));
+        svgFile.write("<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='8' height='8'><image width='8' height='8' xlink:href='tile.png'/></svg>");
+        svgFile.close();
+
+        TMap* map = mpHost->mpMap.data();
+        const int areaId = map->mpRoomDB->addArea(qsl("linked svg labels"));
+        QVERIFY(areaId > 0);
+        const int labelId = map->createMapImageLabel(areaId, svgPath, 0, 0, 0, 2, 2, 10, false, true);
+        QVERIFY(labelId >= 0);
+        const TMapLabel label = map->mpRoomDB->getArea(areaId)->mMapLabels.value(labelId);
+        QVERIFY(label.svg.isEmpty());
+        QCOMPARE(label.pix.toImage().pixelColor(10, 10), QColor(Qt::red));
+    }
+
+    // The renderer opens any file a document names, so one in a map from elsewhere must not name any
+    void onlyAnSvgThatNamesNoFileIsKept_data()
+    {
+        QTest::addColumn<QByteArray>("svg");
+        QTest::addColumn<bool>("kept");
+        QByteArray png;
+        QBuffer buffer(&png);
+        QPixmap dot(2, 2);
+        dot.fill(Qt::red);
+        QVERIFY(dot.save(&buffer, "PNG"));
+        const QByteArray linked = "<svg xmlns='http://www.w3.org/2000/svg'><image href='C:/x.png'/></svg>";
+        QTest::newRow("shapes") << splitSvg() << true;
+        QTest::newRow("a hyperlink") << QByteArray("<svg><a href='http://x'><rect/></a><use href='#r'/></svg>") << true;
+        QTest::newRow("an embedded picture") << QByteArray("<svg><image href='data:image/png;base64," + png.toBase64() + "'/></svg>") << true;
+        QTest::newRow("a full path") << linked << false;
+        QTest::newRow("after a > in another attribute") << QByteArray("<svg><image id='a>b' xlink:href='//host/x.png'/></svg>") << false;
+        QTest::newRow("through an entity") << QByteArray("<!DOCTYPE svg [<!ENTITY e \"<&#105;mage href='C:/x.png'/>\">]><svg>&e;</svg>") << false;
+        QTest::newRow("in an embedded SVG") << QByteArray("<svg><image href='data:image/png;base64," + linked.toBase64() + "'/></svg>") << false;
+        QTest::newRow("a stylesheet") << QByteArray("<?xml version='1.0'?><?xml-stylesheet href='C:/x.css'?><svg><rect/></svg>") << false;
+        QTest::newRow("another instruction") << QByteArray("<?xpacket begin='x'?><svg><rect/></svg>") << true;
+        QTest::newRow("gzipped") << QByteArray("\x1f\x8b\x08") << false;
+    }
+
+    void onlyAnSvgThatNamesNoFileIsKept()
+    {
+        QFETCH(QByteArray, svg);
+        QFETCH(bool, kept);
+        QCOMPARE(TMapLabel::standsAlone(svg), kept);
+    }
+
+    // Both ways a map is loaded leave such a document out and keep the picture saved with the label
+    void aLoadedLabelsSvgMayNotNameAFile()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        TMap* map = mpHost->mpMap.data();
+        const int areaId = map->mpRoomDB->addArea(qsl("linking labels"));
+        QVERIFY(areaId > 0);
+        const int roomId = map->createNewRoomID();
+        QVERIFY(map->addRoom(roomId));
+        QVERIFY(map->mpRoomDB->getRoom(roomId)->setArea(areaId));
+        TMapLabel label;
+        label.size = QSizeF(2, 2);
+        label.pix = QPixmap(4, 4);
+        label.pix.fill(Qt::red);
+        label.svg = "<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><image width='8' height='8' href='C:/x.png'/></svg>";
+        map->mpRoomDB->getArea(areaId)->mMapLabels.insert(0, label);
+        const QString datPath = dir.filePath(qsl("map.dat"));
+        QVERIFY(mpHost->saveMapFile(datPath));
+        const QString jsonPath = dir.filePath(qsl("map.json"));
+        QVERIFY(map->writeJsonMapFile(jsonPath).first);
+
+        QVERIFY(map->restore(datPath));
+        QVERIFY(map->mpRoomDB->getArea(areaId)->mMapLabels.value(0).svg.isEmpty());
+        QVERIFY(!map->mpRoomDB->getArea(areaId)->mMapLabels.value(0).pix.isNull());
+        QVERIFY(map->readJsonMapFile(jsonPath).first);
+        QVERIFY(map->mpRoomDB->getArea(areaId)->mMapLabels.value(0).svg.isEmpty());
+        QVERIFY(!map->mpRoomDB->getArea(areaId)->mMapLabels.value(0).pix.isNull());
     }
 
     // Zoomed in, a few labels on screen can together outgrow the cache's

@@ -35,6 +35,11 @@ class TMapLabel
 {
 public:
     QByteArray base64EncodePixmap() const;
+    // svg rendered to a transparent pixmap of pixelSize, or a null pixmap for a document the renderer refuses
+    static QPixmap renderSvg(const QByteArray& svg, const QSize& pixelSize);
+    // Whether the document names no file: one in a map from elsewhere could have any file opened, and one linked to by
+    // a relative path is found only when the document is read by its own path. A gzipped one is not looked into.
+    static bool standsAlone(const QByteArray& svg);
 
     QVector3D pos;
     QSizeF size;
@@ -45,6 +50,8 @@ public:
     QColor outlineColor = QColorConstants::Black;
     QFont font;
     QPixmap pix;
+    // An SVG document the label is drawn from at every size; pix is then its rendering at the size it was made
+    QByteArray svg;
     bool highlight = false;
     bool showOnTop = false;
     bool noScaling = false;

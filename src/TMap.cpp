@@ -30,6 +30,7 @@
 #include "TArea.h"
 #include "TAreaGraph.h"
 #include "TEvent.h"
+#include "TLabelModel.h"
 #include "TMapLabel.h"
 #include "TMapViewFrontend.h"
 #include "TMapViewsFrontend.h"
@@ -42,6 +43,7 @@
 #include <QBuffer>
 #include <QDataStream>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QFileInfo>
 #include <QFontMetrics>
 #include <QImageWriter>
@@ -55,6 +57,7 @@
 #include <QPixmap>
 #include <QSaveFile>
 #include <QScopeGuard>
+#include <QSvgRenderer>
 #include <QSizeF>
 #include <QTimer>
 #include <QtEndian>
@@ -241,6 +244,21 @@ void TMap::restoreLabelOutlineColorFromUserData(TMapLabel& label, int labelId, Q
             label.outlineColor = QColor(colorParts.at(0).toInt(), colorParts.at(1).toInt(), colorParts.at(2).toInt(), colorParts.at(3).toInt());
         } else {
             qWarning("TMap: Failed to parse outline color data for label %d, expected 4 parts but got %lld", labelId, colorParts.size());
+        }
+    }
+}
+
+// The SVG a label is drawn from is stored base64-encoded, as it may be gzipped, to avoid binary format version changes.
+void TMap::restoreLabelSvgFromUserData(TMapLabel& label, int labelId, QMap<QString, QString>& userData)
+{
+    const QString svgKey = qsl("system.labelSvg_%1").arg(labelId);
+    if (userData.contains(svgKey)) {
+        const QByteArray svg = QByteArray::fromBase64(userData.take(svgKey).toLatin1());
+        // Checked first, as the renderer opens the files a document names
+        if (TMapLabel::standsAlone(svg) && QSvgRenderer(svg).isValid()) {
+            label.svg = svg;
+        } else {
+            qWarning("TMap: Failed to read the SVG of label %d, it keeps the picture saved with it", labelId);
         }
     }
 }
@@ -1623,6 +1641,9 @@ bool TMap::serialize(QDataStream& ofs, int saveVersion)
                 const QString fontValue = qsl("%1|%2|%3|%4").arg(label.font.family()).arg(label.font.pointSize()).arg(label.font.weight()).arg(label.font.italic() ? 1 : 0);
                 userData.insert(fontKey, fontValue);
             }
+            if (!label.svg.isEmpty()) {
+                userData.insert(qsl("system.labelSvg_%1").arg(labelID), QString::fromLatin1(label.svg.toBase64()));
+            }
             const QString outlineColorKey = qsl("system.labelOutlineColor_%1").arg(labelID);
             const QString outlineColorValue = qsl("%1|%2|%3|%4").arg(label.outlineColor.red()).arg(label.outlineColor.green()).arg(label.outlineColor.blue()).arg(label.outlineColor.alpha());
             userData.insert(outlineColorKey, outlineColorValue);
@@ -2262,6 +2283,7 @@ bool TMap::restore(QString location)
                         ifs >> label.showOnTop;
                         restoreLabelFontFromUserData(label, labelId, pA->mUserData);
                         restoreLabelOutlineColorFromUserData(label, labelId, pA->mUserData);
+                        restoreLabelSvgFromUserData(label, labelId, pA->mUserData);
                         pA->mMapLabels.insert(labelId, label);
                     }
                 }
@@ -2332,6 +2354,7 @@ bool TMap::restore(QString location)
                     if (pA) {
                         restoreLabelFontFromUserData(label, labelID, pA->mUserData);
                         restoreLabelOutlineColorFromUserData(label, labelID, pA->mUserData);
+                        restoreLabelSvgFromUserData(label, labelID, pA->mUserData);
                         pA->mMapLabels.insert(labelID, label);
                     }
                     ++areaLabelCounter;
@@ -2811,16 +2834,29 @@ int TMap::createMapImageLabel(int area, QString imagePath, float x, float y, flo
     if (qIsFinite(pixels) && pixels > cMaxImageLabelPixels) {
         pixSize *= std::sqrt(cMaxImageLabelPixels / pixels);
     }
-    const QPixmap imagePixmap = QPixmap(imagePath);
-    if (imagePixmap.isNull()) {
-        return scmUnreadableImageLabel;
+    if (TLabelModel::svgCandidate(imagePath)) {
+        if (QFile file(imagePath); file.open(QIODevice::ReadOnly)) {
+            const QByteArray svg = file.readAll();
+            if (TMapLabel::standsAlone(svg)) {
+                label.pix = TMapLabel::renderSvg(svg, pixSize.toSize());
+            }
+            if (!label.pix.isNull()) {
+                label.svg = svg;
+            }
+        }
     }
-    QPixmap pix = QPixmap(pixSize.toSize());
-    pix.fill(Qt::transparent);
-    QPainter lp(&pix);
-    lp.drawPixmap(QPoint(0, 0), imagePixmap.scaled(pixSize.toSize()));
+    if (label.svg.isEmpty()) {
+        const QPixmap imagePixmap = QPixmap(imagePath);
+        if (imagePixmap.isNull()) {
+            return scmUnreadableImageLabel;
+        }
+        QPixmap pix = QPixmap(pixSize.toSize());
+        pix.fill(Qt::transparent);
+        QPainter lp(&pix);
+        lp.drawPixmap(QPoint(0, 0), imagePixmap.scaled(pixSize.toSize()));
+        label.pix = pix;
+    }
     label.size = QSizeF(width, height);
-    label.pix = pix;
 
     const int labelId = pA->createLabelId();
     if (Q_LIKELY(labelId >= 0)) {

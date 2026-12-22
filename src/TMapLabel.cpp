@@ -22,8 +22,67 @@
 
 #include "TMapLabel.h"
 
+#include "utils.h"
+
 #include <QBuffer>
 #include <QDebug>
+#include <QPainter>
+#include <QImageReader>
+#include <QSvgRenderer>
+#include <QXmlStreamReader>
+
+QPixmap TMapLabel::renderSvg(const QByteArray& svg, const QSize& pixelSize)
+{
+    QSvgRenderer renderer(svg);
+    if (!renderer.isValid() || pixelSize.isEmpty()) {
+        return {};
+    }
+    QPixmap pixmap(pixelSize);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    renderer.render(&painter, QRectF(QPointF(), QSizeF(pixelSize)));
+    return pixmap;
+}
+
+// An embedded picture counts only as a raster image, since an embedded SVG could name a file in turn
+static bool isEmbeddedImage(const QString& href)
+{
+    const qsizetype start = href.lastIndexOf(QLatin1String("base64,"));
+    if (!href.startsWith(QLatin1String("data:")) || start < 0) {
+        return false;
+    }
+    QByteArray data = QByteArray::fromBase64(href.mid(start + 7).toLatin1());
+    QBuffer buffer(&data);
+    buffer.open(QIODevice::ReadOnly);
+    const QByteArray format = QImageReader::imageFormat(&buffer);
+    return !format.isEmpty() && !format.startsWith("svg");
+}
+
+bool TMapLabel::standsAlone(const QByteArray& svg)
+{
+    // Read as the renderer reads it, so that entities and encodings hide nothing
+    QXmlStreamReader reader(svg);
+    reader.setNamespaceProcessing(false);
+    while (!reader.atEnd()) {
+        const QXmlStreamReader::TokenType token = reader.readNext();
+        // The renderer opens the file a stylesheet instruction names
+        if (token == QXmlStreamReader::ProcessingInstruction && reader.processingInstructionTarget() == QLatin1String("xml-stylesheet")) {
+            return false;
+        }
+        if (token != QXmlStreamReader::StartElement || reader.name() == QLatin1String("a")) {
+            continue;
+        }
+        for (const QXmlStreamAttribute& attribute : reader.attributes()) {
+            if (attribute.qualifiedName().endsWith(QLatin1String("href"), Qt::CaseInsensitive)) {
+                const QString href = attribute.value().toString();
+                if (!href.startsWith(QLatin1Char('#')) && !isEmbeddedImage(href)) {
+                    return false;
+                }
+            }
+        }
+    }
+    return !reader.hasError();
+}
 
 QByteArray TMapLabel::base64EncodePixmap() const
 {

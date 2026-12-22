@@ -36,6 +36,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QSvgRenderer>
 #include <vector>
 
 // Previous direction #defines here did not match the DIR_ defines in TRoom.h,
@@ -919,7 +920,7 @@ void TArea::writeJsonUserData(QJsonObject& obj) const
 }
 
 // The binary format keeps an area's zoom (below format 21) and its labels'
-// fonts and outline colors as user data under these keys. They mean nothing in
+// fonts, outline colors and SVGs as user data under these keys. They mean nothing in
 // the live map, and a map file can hold them for labels that no longer exist.
 void TArea::dropFileOnlyUserData(QMap<QString, QString>& userData)
 {
@@ -934,7 +935,8 @@ void TArea::dropFileOnlyUserData(QMap<QString, QString>& userData)
         return isNumber && suffix == QString::number(labelId);
     };
     userData.removeIf([&labelKey](const QMap<QString, QString>::iterator& it) {
-        return it.key() == QLatin1String("system.fallback_map2DZoom") || labelKey(it.key(), QLatin1String("system.labelFont_")) || labelKey(it.key(), QLatin1String("system.labelOutlineColor_"));
+        return it.key() == QLatin1String("system.fallback_map2DZoom") || labelKey(it.key(), QLatin1String("system.labelFont_")) || labelKey(it.key(), QLatin1String("system.labelOutlineColor_"))
+               || labelKey(it.key(), QLatin1String("system.labelSvg_"));
     });
 }
 
@@ -1041,6 +1043,9 @@ void TArea::writeJsonLabel(QJsonArray& array, const int id, const TMapLabel* pLa
     }
     const QJsonValue imageValue{imageArray};
     labelObj.insert(QLatin1String("image"), imageValue);
+    if (!pLabel->svg.isEmpty()) {
+        labelObj.insert(QLatin1String("svg"), QString::fromLatin1(pLabel->svg.toBase64()));
+    }
 
     // (bool) pLabel->highlight is not saved as it is only used during editing
     labelObj.insert(QLatin1String("showOnTop"), pLabel->showOnTop);
@@ -1097,6 +1102,9 @@ void TArea::readJsonLabel(const QJsonObject& labelObj)
         pixmapData.append(image.toString().toLatin1());
     }
     label.pix = convertBase64DataToImage(pixmapData);
+    if (const QByteArray svg = QByteArray::fromBase64(labelObj.value(QLatin1String("svg")).toString().toLatin1()); TMapLabel::standsAlone(svg) && QSvgRenderer(svg).isValid()) {
+        label.svg = svg;
+    }
 
     label.showOnTop = labelObj.value(QLatin1String("showOnTop")).toBool();
 

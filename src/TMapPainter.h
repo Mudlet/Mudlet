@@ -257,6 +257,7 @@ public:
     static QRect viewportRoomBounds(float rx0, float ry0, float roomWidth, float roomHeight, float widgetWidth, float widgetHeight);
     static bool sizeFontToFitTextInRect(QFont&, const QRectF&, const QString&, const quint8 percentageMargin = 10, const qreal minFontSize = 7.0);
     static void drawPixmapScaledTo(QPainter& painter, const QRectF& target, const QPixmap& pixmap);
+    static void drawLabelPictureTo(QPainter& painter, const QRectF& target, const TMapLabel& label);
     static void paintLabelHighlight(QPainter& painter, QRectF labelPaintRectangle, const QSizeF& clickSize);
     static int customLineDestination(const TRoom& room, const QString& key);
     // Whether room gets the dot for its special exits: for any of them in grid mode, where the 2D map draws no exit
