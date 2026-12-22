@@ -54,6 +54,8 @@ struct TDocumentStyle
     QColor tableLine;
     // Behind every second row of a table the game asked to have striped
     QColor tableBand;
+    // Code's panel on a striped row, as far from the band as codePanel is from the page
+    QColor bandCodePanel;
     // Behind the caret's character, and the block drawn where it has none
     QColor caret;
     // The line joining the marks of messages that follow one another, walked to the 3:1 a graphic needs to be seen

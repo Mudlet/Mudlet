@@ -73,8 +73,11 @@ TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& prose
     // The 3:1 a graphic needs to be seen
     style.quoteBar = uiDesign::blend(background, foreground, shareReaching(background, background, foreground, uiDesign::scmQuietMinimumRatio, 0.35));
     style.rule = style.quoteBar;
-    // Never louder than the panel, so a row's text keeps what code's does
-    style.tableBand = uiDesign::blend(background, foreground, std::min(0.08, panelShare));
+    // A contrast with the page, not a fixed share of the text's colour, which shows less on a dark background than on a
+    // light one; less, down to none, where that would take a row's text below what text needs
+    const qreal bandShare = shareKeeping(background, foreground, uiDesign::scmTextMinimumRatio, shareReaching(background, background, foreground, 1.3, 0.08));
+    style.tableBand = uiDesign::blend(background, foreground, bandShare);
+    style.bandCodePanel = uiDesign::blend(style.tableBand, foreground, shareKeeping(style.tableBand, foreground, uiDesign::scmTextMinimumRatio, 0.14));
     // Against the band, which a striped row puts behind the lines
     const qreal lineShare = shareReaching(style.tableBand, background, foreground, uiDesign::scmQuietMinimumRatio, 0.3);
     style.tableLine = uiDesign::blend(background, foreground, lineShare);

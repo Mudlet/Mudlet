@@ -198,7 +198,12 @@ TParagraphLayout::TParagraphLayout(const TBuffer& buffer, const int head, const 
         if (!columns->widths.isEmpty()) {
             mLeft = leftEdgeFor(mKind, block, style, showTimeStamps, mMarked);
             if (mKind != Kind::TableDelimiter && !block->emptyTableHeader()) {
-                mpRow = std::make_unique<TTableRowLayout>(*this, buffer, head, mCells, *columns, TTableRowLook::of(*block, *columns), mLeft);
+                const TTableRowLook look = TTableRowLook::of(*block, *columns);
+                if (look.shaded) {
+                    // The page's own panel can be darker than the band, and code would show as a hole in the stripe
+                    mStyle.codePanel = mStyle.bandCodePanel;
+                }
+                mpRow = std::make_unique<TTableRowLayout>(*this, buffer, head, mCells, *columns, look, mLeft);
                 mHeight = mpRow->height();
             }
             return;

@@ -678,6 +678,22 @@ private slots:
         QCOMPARE(pixelAt(image, x, rowTop(bow) + 1), style.background.rgb());
     }
 
+    // On the default colours the band is lighter than the panel code has on the page
+    void test_aCodeSpanOnAStripedRowStandsOffTheBand()
+    {
+        QVERIFY(connected());
+        feed({qsl("| SpecStripedCode | b |"), qsl("|---|---|"), qsl("| `sword` | 1 |"), qsl("| `shield` | 2 |")}, qsl("stripes=rows"));
+        const int sword = nextHead(nextHead(lastHeader()));
+        const int shield = nextHead(sword);
+        paintSettled();
+        const QImage image = upper()->grab().toImage();
+        const TDocumentStyle& style = upper()->style();
+        QVERIFY(style.bandCodePanel != style.tableBand && style.bandCodePanel != style.codePanel);
+        QVERIFY(shareOf(image, shield, style.bandCodePanel) > 0.0);
+        QCOMPARE(shareOf(image, shield, style.codePanel), 0.0);
+        QVERIFY(shareOf(image, sword, style.codePanel) > 0.0);
+    }
+
     void test_columnLinesAreDrawnBetweenColumns()
     {
         QVERIFY(connected());
