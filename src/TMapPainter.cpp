@@ -3942,6 +3942,15 @@ void TMapPainter::raiseMouseDoubleClickEvent(Host* pHost, const MousePlace& plac
     pHost->raiseEvent(doubleClickEvent);
 }
 
+void TMapPainter::raiseOverlayClickEvent(Host* pHost, const MousePlace& place)
+{
+    TEvent clickEvent{};
+    clickEvent.mArgumentList.append(QLatin1String("sysMapWindowOverlayClicked"));
+    clickEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    appendMousePlace(clickEvent, place);
+    pHost->raiseEvent(clickEvent);
+}
+
 std::pair<bool, QString> TMapPainter::exportArea(int areaId, const QString& filePath, std::optional<int> zLevel, qreal zoom, bool exportAllZLevels, QObject* saveOwner)
 {
     QList<std::pair<int, QString>> levelExports;

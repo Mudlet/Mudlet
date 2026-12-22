@@ -61,6 +61,27 @@ void MapOverlayHandler::forgetPress()
     mPressedButton = Qt::NoButton;
     mPressedId.clear();
     mPressOnOverlay = false;
+    mClickId.clear();
+}
+
+void MapOverlayHandler::pointerMoved(const QPoint& widgetPosition)
+{
+    if (!mClickId.isEmpty() && (widgetPosition - mClickStart).manhattanLength() >= QApplication::startDragDistance()) {
+        mClickId.clear();
+    }
+}
+
+QString MapOverlayHandler::takeClick(const Qt::MouseButton button, const QPoint& widgetPosition)
+{
+    if (button != Qt::LeftButton) {
+        return {};
+    }
+    const QString id = std::exchange(mClickId, QString());
+    if (id.isEmpty() || mClickArea != mMapWidget.mAreaID || (widgetPosition - mClickStart).manhattanLength() >= QApplication::startDragDistance()) {
+        return {};
+    }
+    const TMapOverlays::Overlay* overlay = overlayAt(widgetPosition);
+    return overlay && overlay->id == id ? id : QString();
 }
 
 bool MapOverlayHandler::matches(const T2DMap::MapInteractionContext& context) const
@@ -92,6 +113,11 @@ bool MapOverlayHandler::handle(T2DMap::MapInteractionContext& context)
     const TMapOverlays::Overlay* overlay = overlayAt(context.widgetPosition);
     if (context.event->type() == QEvent::MouseButtonPress) {
         mPressOnOverlay = context.button == Qt::LeftButton;
+        if (mPressOnOverlay && overlay) {
+            mClickId = overlay->id;
+            mClickArea = mMapWidget.mAreaID;
+            mClickStart = context.widgetPosition;
+        }
         // A drag from an overlay pans where a drag pans the map, as PanInteractionHandler's press starts it
         if (context.button == Qt::LeftButton && (context.modifiers.testFlag(Qt::AltModifier) || context.isMapViewOnly)) {
             mMapWidget.setCursor(Qt::ClosedHandCursor);

@@ -597,6 +597,10 @@ void TNullMapView::press(const QPoint& position, const Qt::MouseButton button, c
     }
     if (mRaisesEvents) {
         TMapPainter::raiseMousePressEvent(mpHost, place);
+        // The app reports no release or drag, so a left press on an overlay is its click
+        if (mPressOnOverlay) {
+            TMapPainter::raiseOverlayClickEvent(mpHost, place);
+        }
     }
     requestRepaint();
 }

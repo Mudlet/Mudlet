@@ -24,7 +24,8 @@
 
 // Clickable TMapOverlays overlays, through their shapes drawn over the rooms: a press on one selects no room and starts
 // no selection box, a right-click on one with a menu opens that menu, and the one under the pointer is lit. Which
-// overlay was clicked reaches scripts through the map's own mouse events.
+// overlay was pressed reaches scripts through the map's own mouse events, and a click without a drag through
+// sysMapWindowOverlayClicked.
 class MapOverlayHandler : public T2DMap::IInteractionHandler
 {
 public:
@@ -38,6 +39,10 @@ public:
     void forgetPress();
     // Whether the last left press went to an overlay, so its double click walks nowhere even if the press moved the view
     bool pressWasOnOverlay() const;
+    // A move past the drag distance makes the press a drag, even if it comes back
+    void pointerMoved(const QPoint& widgetPosition);
+    // At a release: the overlay a left click was on, pressed and let go on it without a drag, else empty
+    QString takeClick(Qt::MouseButton button, const QPoint& widgetPosition);
     // From hover events, which need no mouse tracking: lights the overlay under the pointer, a hand cursor and its
     // tooltip
     void hover(const QPoint& widgetPosition);
@@ -54,6 +59,10 @@ private:
     Qt::MouseButton mPressedButton = Qt::NoButton;
     QString mPressedId;
     bool mPressOnOverlay = false;
+    // The overlay a left press began a click on, also when the press began a pan
+    QString mClickId;
+    int mClickArea = -1;
+    QPoint mClickStart;
     // Per view, as two views may show the same area; by id, as a script may rebuild its overlays at any time
     QString mHoveredId;
     int mHoveredArea = -1;

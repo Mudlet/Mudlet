@@ -705,7 +705,7 @@ centerview(1)
 local x, y, z = getRoomCoordinates(8)
 addMapOverlay(getRoomArea(8), 'over8', {clickable = true, z = z, shapes = {{closed = true, points = {x - 0.4, y - 0.4, x + 0.4, y - 0.4, x + 0.4, y + 0.4, x - 0.4, y + 0.4}}}})
 headlessOverlayEvents = {}
-for _, name in ipairs({'sysMapWindowMousePressed', 'sysMapWindowMouseDoubleClicked'}) do
+for _, name in ipairs({'sysMapWindowMousePressed', 'sysMapWindowOverlayClicked', 'sysMapWindowMouseDoubleClicked'}) do
   registerAnonymousEventHandler(name, function(event, button, area, x, y, z, room, overlay)
     headlessOverlayEvents[#headlessOverlayEvents + 1] = event .. ':' .. tostring(room) .. ':' .. tostring(overlay)
   end)
@@ -714,13 +714,14 @@ end
         QTest::qWait(50);
         QVERIFY(rendered(session));
 
+        // The app reports no release, so its press on an overlay is also the overlay's click
         QVERIFY(session.mapPointer(onRoom8));
         QVERIFY(session.runLua(qsl("headlessSelected = headlessSelection()")));
         QCOMPARE(luaGlobalString(session.host(), "headlessSelected"), qsl(" centre nil"));
         QVERIFY(session.mapPointer({.type = THeadlessSession::MapPointerEvent::Type::doubleClick, .position = onRoom8.position}));
         QCOMPARE(luaGlobalString(session.host(), "headlessWalk"), QString());
         QVERIFY(session.runLua(qsl("headlessOverlayLog = table.concat(headlessOverlayEvents, ',')")));
-        QCOMPARE(luaGlobalString(session.host(), "headlessOverlayLog"), qsl("sysMapWindowMousePressed:8:over8,sysMapWindowMouseDoubleClicked:8:over8"));
+        QCOMPARE(luaGlobalString(session.host(), "headlessOverlayLog"), qsl("sysMapWindowMousePressed:8:over8,sysMapWindowOverlayClicked:8:over8,sysMapWindowMouseDoubleClicked:8:over8"));
 
         // That double click is spent, so one on the room with the overlay gone walks there
         QVERIFY(session.runLua(qsl("removeMapOverlay(getRoomArea(8), 'over8')")));
@@ -741,6 +742,8 @@ end
 local x, y, z = getRoomCoordinates(8)
 addMapOverlay(getRoomArea(8), 'over8', {clickable = true, z = z, shapes = {{closed = true, points = {x - 0.4, y - 0.4, x + 0.4, y - 0.4, x + 0.4, y + 0.4, x - 0.4, y + 0.4}}}})
 )lua")));
+        // The walk starts here: with no player room the painter takes whichever room the hash gives first
+        session.host()->mpMap->mRoomIdHash[session.host()->getName()] = 7;
         QImage image = blankImage();
         QPainter painter(&image);
         QVERIFY2(session.renderAppMap(painter, image.size()), qPrintable(session.errorString()));
@@ -748,7 +751,14 @@ addMapOverlay(getRoomArea(8), 'over8', {clickable = true, z = z, shapes = {{clos
         QVERIFY2(session.renderAppMap(painter, image.size()), qPrintable(session.errorString()));
         painter.end();
 
-        const QPointF onRoom8(image.width() / 2.0, image.height() / 2.0);
+        // Where that frame drew room 8
+        const auto view = session.mapView(THeadlessSession::MapTarget::app);
+        QVERIFY(view);
+        const auto room8 = std::find_if(view->rooms.cbegin(), view->rooms.cend(), [](const THeadlessSession::MapRoom& room) {
+            return room.id == 8;
+        });
+        QVERIFY2(room8 != view->rooms.cend(), "the app's map drew no room 8");
+        const QPointF onRoom8 = room8->position;
         QVERIFY2(session.appMapPointer({.position = onRoom8}), qPrintable(session.errorString()));
         QVERIFY2(session.appMapPointer({.type = THeadlessSession::MapPointerEvent::Type::doubleClick, .position = onRoom8}), qPrintable(session.errorString()));
         QCOMPARE(luaGlobalString(session.host(), "headlessWalk"), qsl("e to 8"));

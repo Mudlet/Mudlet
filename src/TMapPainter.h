@@ -245,6 +245,8 @@ public:
     // Without a place, only the event's name: the views that do not hit-test overlays
     static void raiseMousePressEvent(Host*, const std::optional<MousePlace>& place = std::nullopt);
     static void raiseMouseDoubleClickEvent(Host*, const MousePlace& place);
+    // A left click on a clickable overlay, pressed and let go on it without a drag
+    static void raiseOverlayClickEvent(Host*, const MousePlace& place);
 
     // A highlight reaches over the rooms around it but stays under their symbols, ids, names and exit markers, so
     // with one in view every room's body is drawn first, then the highlights, then everything else.

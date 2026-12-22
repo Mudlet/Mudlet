@@ -99,6 +99,7 @@ QStringList systemEvents()
                                    qsl("sysMapWindowMousePressed"),
                                    qsl("sysMapWindowMousePressEvent"),
                                    qsl("sysMapWindowOpened"),
+                                   qsl("sysMapWindowOverlayClicked"),
                                    qsl("sysMediaFinished"),
                                    qsl("sysMediaPaused"),
                                    qsl("sysMediaStarted"),

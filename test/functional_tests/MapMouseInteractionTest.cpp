@@ -892,6 +892,19 @@ private:
 
     QString mouseEventLog() const { return luaText(qsl("table.concat(mouseEvents, ',')")); }
 
+    // A record of overlay clicks alone, emptied each time
+    bool recordOverlayClicks() const
+    {
+        return runLua(qsl("overlayClicks = {}\n"
+                          "if not overlayClickHandler then\n"
+                          "  overlayClickHandler = registerAnonymousEventHandler('sysMapWindowOverlayClicked', function(_, button, area, x, y, z, room, overlay)\n"
+                          "    overlayClicks[#overlayClicks + 1] = table.concat({button, tostring(area), tostring(room), tostring(overlay)}, ':')\n"
+                          "  end)\n"
+                          "end"));
+    }
+
+    QString overlayClickLog() const { return luaText(qsl("table.concat(overlayClicks, ',')")); }
+
     // The pointer moving over the map with no button down, which is all the
     // map sees of a move started from the context menu.
     void hoverTo(const QPoint& position) const { sendMouse(QEvent::MouseMove, position, Qt::NoButton, Qt::NoButton, Qt::NoModifier); }
@@ -3001,6 +3014,55 @@ private slots:
         dragFromTo(pointUnitsFromCentre(1, 0), pointUnitsFromCentre(-1, 0), Qt::AltModifier);
         QVERIFY2(mp2dMap->mMapCenterX != editX, "an Alt-drag from an overlay did not pan");
         QVERIFY(mp2dMap->mMultiSelectionSet.isEmpty());
+    }
+
+    // A click is a press and release on one overlay with no drag between, viewing or editing
+    void test_anOverlayIsClickedOnlyWithoutADrag()
+    {
+        const QString clicked = qsl("LeftButton:%1:%2:east").arg(mAreaId).arg(kEastRoomId);
+        for (const bool viewOnly : {true, false}) {
+            buildMap();
+            showMapper(viewOnly);
+            QVERIFY(addOverlayOverTheEastRoom());
+            QVERIFY(recordOverlayClicks());
+            const QPoint overEast = pointUnitsFromCentre(1, 0);
+
+            clickAt(overEast);
+            QCOMPARE(overlayClickLog(), clicked);
+
+            QVERIFY(recordOverlayClicks());
+            pressAt(overEast);
+            releaseAt(pointUnitsFromCentre(3, 3));
+            QVERIFY2(overlayClickLog().isEmpty(), "let go off the overlay");
+
+            // Out past the drag distance and back is a drag, though it ends where it began
+            QVERIFY(recordOverlayClicks());
+            pressAt(overEast);
+            moveTo(overEast);
+            moveTo(overEast + QPoint(QApplication::startDragDistance() * 2, 0));
+            moveTo(overEast);
+            releaseAt(overEast);
+            QVERIFY2(overlayClickLog().isEmpty(), "a drag that came back");
+
+            // The first press of a double click is the click; its second is the double click's
+            QVERIFY(recordOverlayClicks());
+            clickAt(overEast);
+            doubleClickAt(overEast);
+            releaseAt(overEast);
+            QCOMPARE(overlayClickLog(), clicked);
+        }
+    }
+
+    void test_aDragFromAnOverlayIsNoClick()
+    {
+        buildMap();
+        showMapper(true);
+        QVERIFY(addOverlayOverTheEastRoom());
+        QVERIFY(recordOverlayClicks());
+
+        dragFromTo(pointUnitsFromCentre(1, 0), pointUnitsFromCentre(-1, 0));
+
+        QVERIFY(overlayClickLog().isEmpty());
     }
 
     void test_aRightClickLetGoOnAnotherOverlayOpensNoMenu()

@@ -1504,8 +1504,19 @@ void T2DMap::mouseReleaseEvent(QMouseEvent* event)
         return;
     }
 
+    // Before the release acts, which may end a pan or a tool
+    TMapPainter::MousePlace place;
+    if (mMapOverlayHandler) {
+        if (const QString clicked = mMapOverlayHandler->takeClick(event->button(), event->pos()); !clicked.isEmpty()) {
+            place = mousePlaceAt(event->pos(), event->button());
+            place.overlayId = clicked;
+        }
+    }
     auto context = buildInteractionContext(event);
     mInteractionDispatcher.dispatch(context);
+    if (!place.overlayId.isEmpty() && !mDialogLock) {
+        TMapPainter::raiseOverlayClickEvent(mpHost, place);
+    }
     event->accept();
 }
 
@@ -3323,6 +3334,9 @@ void T2DMap::mouseMoveEvent(QMouseEvent* event)
         return;
     }
 
+    if (mMapOverlayHandler) {
+        mMapOverlayHandler->pointerMoved(event->pos());
+    }
     auto context = buildInteractionContext(event);
     mInteractionDispatcher.dispatch(context);
     event->accept();
