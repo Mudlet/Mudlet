@@ -947,6 +947,25 @@ private slots:
         }
     }
 
+    void test_aReplayCutShortByLagSyncsOnlyAsFarAsItWent()
+    {
+        feedLine("before the phone came back");
+        mpChannel->holdWrites(true);
+        mpChannel->buffered = TRemoteEngine::csmHighWaterBytes + 1;
+        hello();
+        const QList<QJsonObject> lines = mpChannel->ofType(qsl("line"));
+        QCOMPARE(lines.size(), 1);
+        const qint64 sent = lines.constFirst().value(qsl("seq")).toInteger();
+        QVERIFY(sent < mpEngine->lastSeq());
+        // A phone dropped now says in its next hello that it has had up to this, so the rest is sent then
+        QCOMPARE(mpChannel->ofType(qsl("synced")).constFirst().value(qsl("seq")).toInteger(), sent);
+
+        mpChannel->holdWrites(false);
+        mpChannel->drain();
+        mpEngine->channelDrained();
+        QCOMPARE(mpChannel->ofType(qsl("line")).constLast().value(qsl("seq")).toInteger(), mpEngine->lastSeq());
+    }
+
     void test_theConnectionStateFollowsTheGame()
     {
         hello();

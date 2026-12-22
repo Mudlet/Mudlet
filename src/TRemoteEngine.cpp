@@ -694,7 +694,9 @@ void TRemoteEngine::greet(const QJsonObject& hello)
     }
     sendTail();
     sendState();
-    mpChannel->sendFrame(frame({{qsl("t"), qsl("synced")}, {qsl("seq"), mNextSeq - 1}}));
+    // The last line sent, not the newest: when lag cut the replay short, a phone dropped before the rest reached it
+    // asks for the rest in its next hello
+    mpChannel->sendFrame(frame({{qsl("t"), qsl("synced")}, {qsl("seq"), mUiSeq}}));
     checkLag();
 }
 
