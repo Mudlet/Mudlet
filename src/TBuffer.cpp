@@ -73,6 +73,7 @@
 #include <iterator>
 #include <limits>
 #include <optional>
+#include <tuple>
 #include <utility>
 #include <chrono>
 
@@ -1573,26 +1574,8 @@ void TBuffer::translateToPlainText(std::string& incoming, const bool isFromServe
 
     if (mProcessingLocalFeed) {
         // Text a trigger or an MXP tag feeds while the enclosing feed is still
-        // being read is whole too, so it gets a clean state and leaves the
-        // enclosing feed's own as it found it:
-        const bool enclosingGotESC = std::exchange(mGotESC, false);
-        const bool enclosingGotEscCharset = std::exchange(mGotEscCharset, false);
-        const bool enclosingGotCSI = std::exchange(mGotCSI, false);
-        const bool enclosingGotOSC = std::exchange(mGotOSC, false);
-        const bool enclosingGotString = std::exchange(mGotString, false);
-        std::string enclosingIncompleteSequenceBytes = std::exchange(mIncompleteSequenceBytes, {});
-        const char enclosingPendingLead = std::exchange(mPendingLead, 0);
-        const TChar enclosingPendingLeadFormat = mPendingLeadFormat;
-        translateToPlainTextInner(incoming, false);
-        endLocalFeedSequences();
-        mGotESC = enclosingGotESC;
-        mGotEscCharset = enclosingGotEscCharset;
-        mGotCSI = enclosingGotCSI;
-        mGotOSC = enclosingGotOSC;
-        mGotString = enclosingGotString;
-        mIncompleteSequenceBytes = std::move(enclosingIncompleteSequenceBytes);
-        mPendingLead = enclosingPendingLead;
-        mPendingLeadFormat = enclosingPendingLeadFormat;
+        // being read is whole too
+        translateWholeText(incoming, false);
         return;
     }
 
@@ -1602,6 +1585,29 @@ void TBuffer::translateToPlainText(std::string& incoming, const bool isFromServe
     endLocalFeedSequences();
     swapParserSequenceState();
     mProcessingLocalFeed = false;
+}
+
+// Text that arrives whole gets a clean parser state, and leaves the one it found as it was
+void TBuffer::translateWholeText(std::string& incoming, const bool isFromServer)
+{
+    const bool enclosingGotESC = std::exchange(mGotESC, false);
+    const bool enclosingGotEscCharset = std::exchange(mGotEscCharset, false);
+    const bool enclosingGotCSI = std::exchange(mGotCSI, false);
+    const bool enclosingGotOSC = std::exchange(mGotOSC, false);
+    const bool enclosingGotString = std::exchange(mGotString, false);
+    std::string enclosingIncompleteSequenceBytes = std::exchange(mIncompleteSequenceBytes, {});
+    const char enclosingPendingLead = std::exchange(mPendingLead, 0);
+    const TChar enclosingPendingLeadFormat = mPendingLeadFormat;
+    translateToPlainTextInner(incoming, isFromServer);
+    endLocalFeedSequences();
+    mGotESC = enclosingGotESC;
+    mGotEscCharset = enclosingGotEscCharset;
+    mGotCSI = enclosingGotCSI;
+    mGotOSC = enclosingGotOSC;
+    mGotString = enclosingGotString;
+    mIncompleteSequenceBytes = std::move(enclosingIncompleteSequenceBytes);
+    mPendingLead = enclosingPendingLead;
+    mPendingLeadFormat = enclosingPendingLeadFormat;
 }
 
 #if defined(MUDLET_REUSE_ARRIVAL_CLOCK)
@@ -10407,6 +10413,287 @@ void TBuffer::injectOSC8DocumentationExamples()
     mSkipTriggerProcessing = true;
     translateToPlainText(outputBytes, true); // Mark as from server
     mSkipTriggerProcessing = false;
+}
+
+// True for a command of the Markdown demo, which the client answers in the game's place
+bool TBuffer::answerMarkdownDemoCommand(const QString& command)
+{
+    const QLatin1String phrase("!markdown-demo");
+    const QStringView words = QStringView(command).trimmed();
+    if (!words.startsWith(phrase)) {
+        return false;
+    }
+    int showing = 0;
+    int chore = 0;
+    if (words.size() != phrase.size()) {
+        // " toggle 2 1", the first chore of the second showing
+        const QList<QStringView> arguments = words.sliced(phrase.size()).split(u' ');
+        if (arguments.size() != 4 || !arguments.at(0).isEmpty() || arguments.at(1) != u"toggle") {
+            return false;
+        }
+        showing = arguments.at(2).toInt();
+        chore = arguments.at(3).toInt();
+        if (showing < 1 || showing > mMarkdownDemoChores.size() || chore < 1 || chore > 3) {
+            return false;
+        }
+    }
+    if (!mpHost->mEnableMarkdown) {
+        //: Shown when the player types the Markdown demo's command while "Show formatted text (Markdown) from the game" is unchecked in the profile's settings; use that setting's own translation for its name
+        mpHost->postMessage(QCoreApplication::translate("TBuffer", "[ INFO ]  - The Markdown demo needs \"Show formatted text (Markdown) from the game\" checked in this profile's settings."));
+        return true;
+    }
+    if (!showing) {
+        injectMarkdownDemo();
+        return true;
+    }
+    quint8& done = mMarkdownDemoChores[showing - 1];
+    const quint8 bit = 1 << (chore - 1);
+    done ^= bit;
+    changeMarkdownDemo(qsl("tasks%1:%2=%3:mark=%4").arg(QString::number(showing), (done & bit) ? qsl("check") : qsl("uncheck"), QString::number(chore), done == 7 ? qsl("ok") : qsl("neutral")));
+    return true;
+}
+
+void TBuffer::injectMarkdownDemo()
+{
+    // The third chore is sent done
+    mMarkdownDemoChores.append(4);
+    const QString showing = QString::number(mMarkdownDemoChores.size());
+    const bool wasOn = mpMarkdown && mpMarkdown->mOn;
+
+    // In the profile's colors, whichever the game left on, and set apart from the game's text above it
+    QString output = "\x1b[0m\n";
+    output += "\x1b]67;1\x1b\\";
+    output += "# Markdown Text Examples\n";
+    output += "A game sends `ESC ] 67 ; 1 ST` before Markdown text and `ESC ] 67 ; 0 ST` after it.\n";
+    output += "\n";
+
+    output += "## Text\n";
+    output += "| Sent | Shown |\n";
+    output += "|:---|:---|\n";
+    output += "| `*italic*` | *italic* |\n";
+    output += "| `**bold**` | **bold** |\n";
+    output += "| `***both***` | ***both*** |\n";
+    output += "| `~~struck~~` | ~~struck~~ |\n";
+    output += "| `` `code` `` | `code` |\n";
+    output += "| `\\*a star\\*` | \\*a star\\* |\n";
+    output += "\n";
+    output += "> A quote.\n";
+    output += ">\n";
+    output += "> > A quote inside it.\n";
+    output += "\n";
+    output += "---\n";
+    output += "\n";
+
+    output += "## Lists\n";
+    output += "- A bulleted item\n";
+    output += "- Another, with a list inside it:\n";
+    output += "  1. First\n";
+    output += "  2. Second\n";
+    output += "- [x] A task done\n";
+    output += "- [ ] A task not yet done\n";
+    output += "\n";
+
+    output += "## Code\n";
+    output += "A span: `look north`. A block keeps its spacing:\n";
+    output += "```\n";
+    output += "    N\n";
+    output += "  W + E\n";
+    output += "    S\n";
+    output += "```\n";
+    output += "\n";
+
+    output += "## Links\n";
+    output += "- A command: [north](send:north)\n";
+    output += "- With a tooltip: [the quay](send:north \"Walk north\")\n";
+    output += "- For the command line: [cast a spell](<prompt:cast fireball>)\n";
+    output += "- A web address: [Mudlet](https://www.mudlet.org), <https://www.mudlet.org> or https://www.mudlet.org\n";
+    output += "- An image, as its alt text: ![a map of the quay](https://example.com/quay.png)\n";
+    output += "- A note with a tooltip: [the iron door](local: \"It needs a silver key\")\n";
+    output += "\n";
+
+    output += "## Shown as typed\n";
+    output += "- An HTML tag: <b>bold?</b>\n";
+    output += "- An entity: Fish &amp; chips\n";
+    output += "- Escaped: \\# not a heading, \\[not a link](x)\n";
+    output += "- Arithmetic: 5 * 3 * 2, and snake_case_name\n";
+    output += "\n";
+
+    output += "## Color\n";
+    output += "\x1b[31mRed\x1b[0m from an ANSI code, \x1b[38;2;255;136;0morange through **bold** and *italic*\x1b[0m, and an \x1b[4munderline\x1b[24m.\n";
+    output += "\n";
+
+    output += "## Tables\n";
+    output += "| Left | Center | Right |\n";
+    output += "|:---|:---:|---:|\n";
+    output += "| **Tam** | sells `ale` | 12 |\n";
+    output += "| Rowena | keeps the rolls | 7 |\n";
+    output += "\n";
+    output += "Hints on the sequence that turns Markdown on say how a message's tables are drawn.\n";
+
+    output += "\x1b]67;1;grid=all\x1b\\";
+    output += "`grid=all`, or `rows`, `cols` and `none`:\n";
+    output += "| Skill | Ranked |\n";
+    output += "|:---|---:|\n";
+    output += "| 1h edged | #1 |\n";
+    output += "| Archery | #4 |\n";
+    output += "\x1b]67;1;grid=none:stripes=rows\x1b\\";
+    output += "`stripes=rows`:\n";
+    output += "| Skill | Ranked |\n";
+    output += "|:---|---:|\n";
+    output += "| 1h edged | #1 |\n";
+    output += "| Archery | #4 |\n";
+    output += "| Tumbling | #9 |\n";
+    output += "| Lockpicking | #12 |\n";
+    output += "| Herbalism | #15 |\n";
+    output += "| Swimming | #21 |\n";
+    output += "\x1b]67;1;rowheaders=1\x1b\\";
+    output += "`rowheaders=1`, under a header row of empty cells, which gives a table no header:\n";
+    output += "| | |\n";
+    output += "|:---|---:|\n";
+    output += "| Strength | 18 |\n";
+    output += "| Agility | 14 |\n";
+
+    output += "\x1b]67;1\x1b\\";
+    output += "\n";
+    output += "## Sections\n";
+    output += "<details>\n";
+    output += "<summary>A folded section</summary>\n";
+    output += "Folded at first.\n";
+    output += "</details>\n";
+    output += "<details open>\n";
+    output += "<summary>An open section</summary>\n";
+    output += "Open at first.\n";
+    output += "</details>\n";
+    output += "<details>\n";
+    output += "<summary>Outer</summary>\n";
+    output += "Outer text.\n";
+    output += "<details>\n";
+    output += "<summary>Inner, with **bold**</summary>\n";
+    output += "Inner text.\n";
+    output += "</details>\n";
+    output += "</details>\n";
+    output += "\n";
+
+    output += "## Marks\n";
+    output += "A mark is a dot beside a message, in a color that says how it went. The marks of messages that follow one "
+              "another join into a line, and a game can change a mark after it has sent the message.\n";
+    output += "\n";
+    output += "Each line below is a message of its own, sent with `mark=` and a value.\n";
+    for (const char* mark : {"neutral", "info", "ok", "warn", "error"}) {
+        output += qsl("\x1b]67;1;mark=%1\x1b\\A message marked `%1`.\n").arg(QLatin1String(mark));
+    }
+    output += "\x1b]67;1;mark=ff8800\x1b\\A mark in a color the game chooses, `ff8800`.\n";
+    output += "\x1b]67;0\x1b\\";
+    output += "A line of ordinary text has no mark, and breaks the line that joins them.\n";
+
+    output += "\x1b]67;1\x1b\\";
+    output += "### A fight, read at a glance\n";
+    const std::pair<const char*, const char*> fight[] = {{"ok", "You slash the troll for 14."},
+                                                         {"error", "The troll clubs you for 22."},
+                                                         {"ok", "You slash the troll for 17."},
+                                                         {"neutral", "The troll swings wide and misses."},
+                                                         {"warn", "You are bleeding."},
+                                                         {"error", "The troll clubs you for 19."},
+                                                         {"info", "The troll staggers. One more blow will fell it."},
+                                                         {"ok", "The troll falls. You gain 420 experience."}};
+    for (const auto& [mark, text] : fight) {
+        output += qsl("\x1b]67;1;mark=%1\x1b\\%2\n").arg(QLatin1String(mark), QLatin1String(text));
+    }
+
+    output += "\x1b]67;1\x1b\\";
+    output += "### Work that takes time\n";
+    output += "Each job is `busy` until the game changes its mark, three, five and seven seconds from now. The draught and "
+              "the blade turn out well, and the lock holds.\n";
+    output += qsl("\x1b]67;1;id=demobrew%1:mark=busy\x1b\\You set a healing draught to simmer.\n").arg(showing);
+    output += qsl("\x1b]67;1;id=demolock%1:mark=busy\x1b\\Tam works at the lock of the vault.\n").arg(showing);
+    output += qsl("\x1b]67;1;id=demoforge%1:mark=busy\x1b\\The smith tempers your blade.\n").arg(showing);
+
+    output += "\x1b]67;1\x1b\\";
+    output += "### Who is talking\n";
+    output += "A game picks its own colors too, here one for each channel.\n";
+    output += "\x1b]67;1;mark=c084fc\x1b\\**Tam** tells you: meet me at the quay.\n";
+    output += "\x1b]67;1;mark=2dd4bf\x1b\\**Rina** says to the guild: the east gate is clear.\n";
+    output += "\x1b]67;1;mark=f59e0b\x1b\\**The auctioneer** calls: a silver ring, 40 gold, going once.\n";
+    output += "\x1b]67;1;mark=c084fc\x1b\\**Tam** tells you: and bring the key.\n";
+    output += "\x1b]67;1;mark=2dd4bf\x1b\\**Orin** says to the guild: on my way.\n";
+
+    output += "\x1b]67;1\x1b\\";
+    output += "\n";
+    output += "## Tasks\n";
+    output += "Click a box, or the link beside it, and the game ticks it. Click again and the game clears it. Once every chore "
+              "is done, the game marks the list `ok`.\n";
+    // Marked from the start, so the list does not move over when its mark comes
+    output += qsl("\x1b]67;1;id=demotasks%1:mark=neutral\x1b\\").arg(showing);
+    output += qsl("- [ ] [Feed the cat](<send:!markdown-demo toggle %1 1>)\n").arg(showing);
+    output += qsl("- [ ] [Water the plants](<send:!markdown-demo toggle %1 2>)\n").arg(showing);
+    output += qsl("- [x] [Sweep the hearth](<send:!markdown-demo toggle %1 3>)\n").arg(showing);
+    output += "- [x] Light the lamps, a task with no link: a click on its box does nothing\n";
+
+    output += "\x1b]67;1\x1b\\";
+    output += "\n";
+    output += "---\n";
+    output += "Now resize the window: the page lays its paragraphs, lists and tables out again to fit the new width.\n";
+    output += "\n";
+    output += "Standard: https://wiki.mudlet.org/w/Standards:Markdown_Text_for_MUDs\n";
+    // A game that leaves Markdown on for a whole session has it on again, in a message of its own
+    output += wasOn ? "\x1b]67;1\x1b\\" : "\x1b]67;0\x1b\\";
+
+    // The game's text still waiting for the rest of it is its own, so it is committed with its triggers, as the
+    // timers that would have committed it do
+    const bool wasParsingServerText = std::exchange(mParsingServerText, true);
+    const bool wasInTriggerEngineMode = std::exchange(mpModel->mTriggerEngineMode, true);
+    size_t unusedBufferPosition = 0;
+    commitLine('\r', unusedBufferPosition, true);
+    flushMarkdownHeldLines();
+    mpModel->mTriggerEngineMode = wasInTriggerEngineMode;
+    mParsingServerText = wasParsingServerText;
+
+    const auto textStyle = [this] {
+        return std::tie(mIsDefaultColor,
+                        mForeGroundColor,
+                        mForeGroundColorLight,
+                        mBackGroundColor,
+                        mForeGroundAnsiIndex,
+                        mBackGroundAnsiIndex,
+                        mBold,
+                        mBoldAsked,
+                        mItalics,
+                        mOverline,
+                        mReverse,
+                        mStrikeOut,
+                        mUnderline,
+                        mUnderlineWavy,
+                        mUnderlineDotted,
+                        mUnderlineDashed,
+                        mBlink,
+                        mFastBlink,
+                        mConcealed,
+                        mAltFont);
+    };
+    const std::tuple<bool, QColor, QColor, QColor, qint8, qint8, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, quint8> gameTextStyle = textStyle();
+    std::string outputBytes = output.toStdString();
+    mSkipTriggerProcessing = true;
+    // Read as the game's, which alone turns Markdown on, but not inside a sequence a game packet cut short
+    translateWholeText(outputBytes, true);
+    mSkipTriggerProcessing = false;
+    textStyle() = gameTextStyle;
+
+    const std::pair<int, QString> changes[] = {{3000, qsl("brew%1:mark=ok")}, {5000, qsl("lock%1:mark=error")}, {7000, qsl("forge%1:mark=ok")}};
+    for (const auto& [delay, change] : changes) {
+        QTimer::singleShot(delay, mpHost, [pHost = mpHost.data(), change = change.arg(showing)] {
+            if (TConsoleModel* pMainModel = pHost->mainConsoleModelOrNull()) {
+                pMainModel->buffer.changeMarkdownDemo(change);
+            }
+        });
+    }
+}
+
+// Decoded directly: bytes fed between two of the game's packets could land inside a sequence one of them cut short
+void TBuffer::changeMarkdownDemo(const QString& change)
+{
+    const bool wasParsingServerText = std::exchange(mParsingServerText, true);
+    decodeMarkdownOSC(qsl(";2;id=demo") + change);
+    mParsingServerText = wasParsingServerText;
 }
 
 // ============================================================================

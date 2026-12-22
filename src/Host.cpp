@@ -2884,6 +2884,12 @@ QPair<QString, QString> Host::getSearchEngine()
 // cTelnet::sendData(...) call:
 void Host::send(QString cmd, bool wantPrint, bool dontExpandAliases)
 {
+    // The Markdown demo is the client's own, so its commands are neither echoed nor sent to the game
+    if (mpMainConsoleModel->buffer.answerMarkdownDemoCommand(cmd)) {
+        consoleFrontend()->showNewLines();
+        return;
+    }
+
     // Record that the player (or a script acting for them) has interacted this connection; a later
     // unsolicited GMCP Char.Login.URL may then auto-open the browser (see GMCPAuthenticator).
     mUserSentInputThisConnection = true;

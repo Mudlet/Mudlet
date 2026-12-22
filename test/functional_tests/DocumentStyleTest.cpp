@@ -104,8 +104,8 @@ private slots:
     void test_thePanelsAreSeen_data() { addProfiles(); }
 
     // Code's panel mixes 12 to 16 parts in a hundred of the text's colour into the background, which is what shows on
-    // black, wherever code's text stays readable on it, and fewer, down to none, elsewhere; a table's band mixes 6 to 8
-    // and is never the louder
+    // black, wherever code's text stays readable on it, and fewer, down to none, elsewhere; a table's band is told from
+    // the page by 1.3:1, on a light background as on a dark one, and by less where a row's text could not be read on that
     void test_thePanelsAreSeen()
     {
         QFETCH(QColor, foreground);
@@ -118,8 +118,11 @@ private slots:
         const qreal band = uiDesign::contrastRatio(background, style.tableBand);
         const bool affordsTheFullPanel = uiDesign::contrastRatio(uiDesign::blend(background, foreground, 0.14), foreground) >= uiDesign::scmTextMinimumRatio;
         QVERIFY2(panel >= (affordsTheFullPanel ? mixed(0.12) : 1.0) && panel <= mixed(0.16), qPrintable(qsl("the panel %1 is %2:1").arg(style.codePanel.name()).arg(panel)));
-        QVERIFY2(band >= (affordsTheFullPanel ? mixed(0.06) : 1.0) && band <= mixed(0.08), qPrintable(qsl("the band %1 is %2:1").arg(style.tableBand.name()).arg(band)));
-        QVERIFY2(band <= panel && (!affordsTheFullPanel || band > 1.0), qPrintable(qsl("the band is %1:1, the panel %2:1").arg(band).arg(panel)));
+        // A band takes from the text's contrast what it has against the page: text at 6.5:1 keeps the 4.5:1 it needs on
+        // the full band, and dimmer text gets the band it can spare, to within a step of the walk
+        const qreal text = uiDesign::contrastRatio(background, foreground);
+        const qreal least = text >= 6.5 ? 1.3 : std::max(1.0, text / uiDesign::scmTextMinimumRatio - 0.05);
+        QVERIFY2(band >= least && band <= 1.4, qPrintable(qsl("the band %1 is %2:1, the text %3:1").arg(style.tableBand.name()).arg(band).arg(text)));
         QVERIFY(style.codeSpanPadding >= 2);
         QVERIFY(style.codeSpanPadding < style.monoCellWidth);
     }
@@ -133,7 +136,7 @@ private slots:
         QFETCH(QColor, background);
         const TDocumentStyle style = TDocumentStyle::make(mono(12), prose(12), foreground, background);
         const qreal onPage = uiDesign::contrastRatio(background, foreground);
-        for (const QColor& surface : {style.codePanel, style.tableBand}) {
+        for (const QColor& surface : {style.codePanel, style.tableBand, style.bandCodePanel}) {
             const qreal onSurface = uiDesign::contrastRatio(surface, foreground);
             QVERIFY2(onSurface >= std::min(uiDesign::scmTextMinimumRatio, onPage) - 0.01, qPrintable(qsl("text is %1:1 on %2, %3:1 on the page").arg(onSurface).arg(surface.name()).arg(onPage)));
         }
@@ -275,7 +278,8 @@ private slots:
     {
         const TDocumentStyle style = TDocumentStyle::make(mono(12), prose(12), QColorConstants::LightGray, QColorConstants::Black);
         QVERIFY2(style.caret != style.background && style.caret != style.foreground, qPrintable(style.caret.name()));
-        QVERIFY(uiDesign::contrastRatio(style.background, style.caret) >= uiDesign::contrastRatio(style.background, style.tableLine));
+        // The 3:1 a graphic needs to be seen
+        QVERIFY(uiDesign::contrastRatio(style.background, style.caret) >= uiDesign::scmQuietMinimumRatio);
         const TDocumentStyle other = TDocumentStyle::make(mono(12), prose(12), QColorConstants::Black, QColorConstants::White);
         QVERIFY(other.caret != style.caret);
     }
