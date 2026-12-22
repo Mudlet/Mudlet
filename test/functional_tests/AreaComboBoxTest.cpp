@@ -397,6 +397,88 @@ private slots:
         comboBox.hidePopup();
     }
 
+    void theBoxShowsThePathOfTheAreaOnShowAndKeepsItsName()
+    {
+        AreaComboBox comboBox;
+        comboBox.setAreas(*roomDB(), false);
+        comboBox.setFixedWidth(600);
+        comboBox.setCurrentText(qsl("delta"));
+
+        const QString path = qsl("zeta › beta › delta");
+        QCOMPARE(comboBox.displayedText(), path);
+        QCOMPARE(comboBox.toolTip(), path);
+        QCOMPARE(comboBox.currentText(), qsl("delta"));
+
+        // An area at the top level has no path to show
+        comboBox.setCurrentText(qsl("Alpha"));
+        QCOMPARE(comboBox.displayedText(), qsl("Alpha"));
+        QVERIFY(comboBox.toolTip().isEmpty());
+    }
+
+    // Either the whole path or the name alone, with "… › " in front as the sign that it is nested; a name too long
+    // even for that is cut at its end, as its start is what tells it from the others
+    void aPathThatDoesNotFitShowsTheNameAfterAnEllipsis()
+    {
+        AreaComboBox comboBox;
+        comboBox.setAreas(*roomDB(), false);
+        comboBox.setCurrentText(qsl("delta"));
+        const QFontMetrics metrics = comboBox.fontMetrics();
+        const QString prefix = qsl("… › ");
+        // Room for all but the outermost area: still only the name
+        comboBox.setFixedWidth(comboBox.width() - comboBox.displayedTextWidth() + metrics.horizontalAdvance(qsl("… › beta › delta")) + 2);
+
+        QCOMPARE(comboBox.displayedText(), qsl("… › delta"));
+        QCOMPARE(comboBox.toolTip(), qsl("zeta › beta › delta"));
+
+        comboBox.setFixedWidth(comboBox.width() - comboBox.displayedTextWidth() + metrics.horizontalAdvance(qsl("… › delta")) - 1);
+        const int available = comboBox.displayedTextWidth();
+        QCOMPARE(comboBox.displayedText(), prefix + metrics.elidedText(qsl("delta"), Qt::ElideRight, available - metrics.horizontalAdvance(prefix)));
+        QVERIFY(comboBox.displayedText().startsWith(qsl("… › d")));
+    }
+
+    void aTopLevelNameTooLongIsCutAtItsEnd()
+    {
+        const QString name = qsl("A rather long name at the top level");
+        roomDB()->addArea(name);
+        AreaComboBox comboBox;
+        comboBox.setAreas(*roomDB(), false);
+        comboBox.setCurrentText(name);
+        comboBox.setFixedWidth(comboBox.width() - comboBox.displayedTextWidth() + comboBox.fontMetrics().horizontalAdvance(qsl("A rather long")));
+
+        QCOMPARE(comboBox.displayedText(), comboBox.fontMetrics().elidedText(name, Qt::ElideRight, comboBox.displayedTextWidth()));
+        QVERIFY(comboBox.displayedText().startsWith(qsl("A rather")));
+    }
+
+    void aNameWithTheSeparatorInItIsNotTakenForAPath()
+    {
+        const QString name = qsl("North › Gate");
+        QCOMPARE(roomDB()->setAreaParent(roomDB()->addArea(name), mZeta), TRoomDB::AreaParentResult::Changed);
+        AreaComboBox comboBox;
+        comboBox.setAreas(*roomDB(), false);
+        comboBox.setCurrentText(name);
+        const QFontMetrics metrics = comboBox.fontMetrics();
+        const QString prefix = qsl("… › ");
+        // Too narrow for "… › " and the name as a whole
+        comboBox.setFixedWidth(comboBox.width() - comboBox.displayedTextWidth() + metrics.horizontalAdvance(prefix + name) - 1);
+        const int available = comboBox.displayedTextWidth();
+
+        QCOMPARE(comboBox.displayedText(), prefix + metrics.elidedText(name, Qt::ElideRight, available - metrics.horizontalAdvance(prefix)));
+        QVERIFY(comboBox.displayedText().startsWith(qsl("… › North")));
+    }
+
+    void theTooltipFollowsTheNesting()
+    {
+        AreaComboBox comboBox;
+        comboBox.setAreas(*roomDB(), false);
+        comboBox.setCurrentText(qsl("beta"));
+        QCOMPARE(comboBox.toolTip(), qsl("zeta › beta"));
+
+        QCOMPARE(roomDB()->setAreaParent(mBeta, std::nullopt), TRoomDB::AreaParentResult::Changed);
+        comboBox.setAreas(*roomDB(), false);
+        comboBox.setCurrentText(qsl("beta"));
+        QVERIFY(comboBox.toolTip().isEmpty());
+    }
+
     void aLongNestedListShowsTwentyRowsAtTheBoxWithTheAreaOnShowInView()
     {
         QList<int> ids;

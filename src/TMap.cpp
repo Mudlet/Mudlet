@@ -1,8 +1,7 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014-2017 by Ahmed Charles - acharles@outlook.com       *
- *   Copyright (C) 2014-2024, 2026 by Stephen Lyons                        *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2014-2024, 2026 by Stephen Lyons - slysven1@pm.me       *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -468,6 +467,8 @@ bool TMap::setRoomCoordinates(int id, int x, int y, int z)
             // Atomically update both indices for any coordinate change.
             pA->moveRoom(id, oldZ, oldX, oldY, z, x, y);
         }
+        // The renderer culls the room's exits by these bounds, which include its custom lines' points
+        pR->calcRoomDimensions();
     }
 
     setUnsaved(__func__);
@@ -3615,11 +3616,14 @@ void TMap::setRoomNamesShown(bool shown)
 // owns. A font picked from a font combo-box or named from Lua has neither, so
 // carry the existing strategy (and size) over instead of taking the incoming
 // font wholesale.
+// Neither offers a weight either, so the one handed over was never chosen: it
+// can be the Black (900) that earlier Qt 6 builds wrongly saved into maps.
 bool TMap::setSymbolFont(const QFont& font)
 {
     QFont wantedFont = font;
     wantedFont.setPointSize(mMapSymbolFont.pointSize());
     wantedFont.setStyleStrategy(mMapSymbolFont.styleStrategy());
+    wantedFont.setWeight(QFont::Normal);
     if (mMapSymbolFont == wantedFont) {
         return false;
     }
@@ -4116,11 +4120,13 @@ std::pair<bool, QString> TMap::readJsonMapFile(const QString& source, const bool
     // Named once every other area is in, so that the name given cannot be one a later area has
     std::vector<std::pair<int, std::unique_ptr<TArea>>> unnamedAreas;
     QSet<int> namedAreaIds;
+    bool fileHasDefaultArea = false;
     // Held back until the new map replaces the old one, as an aborted import drops nothing:
     QStringList droppedRoomWarnings;
     for (int i = 0, total = mapObj.value(QLatin1String("areas")).toArray().count(); i < total; ++i) {
         std::unique_ptr<TArea> pArea = std::make_unique<TArea>(this, pNewRoomDB.get());
         auto [id, name] = pArea->readJsonArea(mapObj.value(QLatin1String("areas")).toArray(), i, droppedRoomWarnings);
+        fileHasDefaultArea = fileHasDefaultArea || id == -1;
         ++mProgressDialogAreasCount;
         if (incrementJsonProgressDialog(false, true, 0)) {
             abort = true;
@@ -4174,6 +4180,13 @@ std::pair<bool, QString> TMap::readJsonMapFile(const QString& source, const bool
             pArea.release();
         }
     }
+    QMap<int, QString> fileAreaNames = pNewRoomDB->getAreaNamesMap();
+    if (!fileHasDefaultArea) {
+        // The new TRoomDB's placeholder, which restoreAreaNames() only puts back afterwards, so no area of the file is renamed for it
+        fileAreaNames.remove(-1);
+    }
+    // Renames all but the lowest id of areas sharing a name, as a binary map load does
+    pNewRoomDB->restoreAreaNames(fileAreaNames);
 
     // Not before the abort check above, so a cancelled import leaves the live map alone:
     mCustomEnvColors.swap(customEnvColors);

@@ -142,7 +142,9 @@ Geyser.UserWindow.Parent = Geyser.Window
 function Geyser.UserWindow:new(cons)
   cons = cons or {}
   cons.type = cons.type or "userwindow"
-  cons.name = cons.name or Geyser.anonymousName(cons.type)
+  if cons.name == nil or cons.name == "" then
+    cons.name = Geyser.anonymousName(cons.type)
+  end
   cons.windowname = cons.name
   cons.width = cons.width or 435
   cons.height = cons.height or 375

@@ -1374,6 +1374,10 @@ function Geyser.Label:new (cons, container)
   -- Initiate and set label specific things
   cons = cons or {}
   cons.type = cons.type or "label"
+  -- the console functions read "" as the main console, so it is no name for a widget
+  if cons.name == "" then
+    cons.name = nil
+  end
   cons.nestParent = cons.nestParent or nil
   cons.format = cons.format or ""
   local taken = mudlet.nameTakenByOtherKind(cons.name, "label", cons.windowname or (container or Geyser).windowname)
