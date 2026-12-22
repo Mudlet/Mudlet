@@ -1,8 +1,7 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
- *   Copyright (C) 2014-2024, 2026 by Stephen Lyons                        *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2014-2024, 2026 by Stephen Lyons - slysven1@pm.me       *
  *   Copyright (C) 2016 by Owen Davison - odavison@cs.dal.ca               *
  *   Copyright (C) 2016-2020 by Ian Adkins - ieadkins@gmail.com            *
  *   Copyright (C) 2017 by Tom Scheper - scheper@gmail.com                 *
@@ -1311,9 +1310,10 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     //: This is the toolbar that is initially placed at the top of the editor.
     toolBar->setWindowTitle(tr("Editor Toolbar - %1 - Actions").arg(hostName));
 
+    // Save is at the bar's end, where a click aimed there by habit does not add an item instead
+    toolBar->addAction(mSaveItem);
     toolBar->addAction(mAddItem);
     toolBar->addAction(mAddGroup);
-    toolBar->addAction(mSaveItem);
     toolBar->addAction(mpAction_toggleActive);
     toolBar->addAction(mDeleteItem);
     // Add smart undo/redo toolbar buttons (route based on focus)
@@ -1332,8 +1332,8 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     toolBar->addAction(mProfileSaveAction);
 
     mEditorActionGlyphs = {{mAddItem, qsl(":/icons/editor-add.svg"), QString(), uiDesign::scmIdentity_add},
-                           {mAddGroup, qsl(":/icons/editor-add-group.svg"), QString(), uiDesign::scmIdentity_addGroup},
-                           {mSaveItem, qsl(":/icons/editor-save-item.svg")},
+                           {mAddGroup, qsl(":/icons/editor-add-group.svg"), QString(), uiDesign::scmIdentity_add},
+                           {mSaveItem, qsl(":/icons/editor-save-item.svg"), QString(), uiDesign::scmIdentity_save},
                            {mpAction_toggleActive, qsl(":/icons/editor-activate.svg"), QString(), uiDesign::scmIdentity_activate},
                            {mDeleteItem, qsl(":/icons/editor-delete.svg"), QString(), uiDesign::scmIdentity_delete},
                            {mpUndoAction, qsl(":/icons/editor-undo.svg")},
@@ -1375,7 +1375,7 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
 
     // In the order the groups give up their labels: profile actions first, item actions last
     mEditorToolBarGroups.append(EditorToolBarGroup{{importAction, mpExportAction, mpCreateModuleAction, mProfileSaveAction}, true});
-    mEditorToolBarGroups.append(EditorToolBarGroup{{mAddItem, mAddGroup, mSaveItem, mpAction_toggleActive, mDeleteItem}, true});
+    mEditorToolBarGroups.append(EditorToolBarGroup{{mSaveItem, mAddItem, mAddGroup, mpAction_toggleActive, mDeleteItem}, true});
     // The fit runs on the bar's own resize, the one event that reports its room changing
     toolBar->installEventFilter(this);
 
@@ -10015,20 +10015,22 @@ void dlgTriggerEditor::slot_treeSelectionChanged()
             item = items.first();
         }
 
+        // A click that only drops other rows from the selection leaves the form on the row it shows. Reloading that
+        // row would throw away edits only a save writes back, such as a trigger's patterns.
         if (item) {
-            if (sender == treeWidget_scripts) {
+            if (sender == treeWidget_scripts && item != mpCurrentScriptItem) {
                 slot_scriptsSelected(item);
-            } else if (sender == treeWidget_keys) {
+            } else if (sender == treeWidget_keys && item != mpCurrentKeyItem) {
                 slot_keySelected(item);
-            } else if (sender == treeWidget_timers) {
+            } else if (sender == treeWidget_timers && item != mpCurrentTimerItem) {
                 slot_timerSelected(item);
-            } else if (sender == treeWidget_aliases) {
+            } else if (sender == treeWidget_aliases && item != mpCurrentAliasItem) {
                 slot_aliasSelected(item);
-            } else if (sender == treeWidget_actions) {
+            } else if (sender == treeWidget_actions && item != mpCurrentActionItem) {
                 slot_actionSelected(item);
             } else if (sender == treeWidget_variables) {
                 slot_variableSelected(item);
-            } else if (sender == treeWidget_triggers) {
+            } else if (sender == treeWidget_triggers && item != mpCurrentTriggerItem) {
                 slot_triggerSelected(item);
             }
         }
@@ -17064,10 +17066,9 @@ void dlgTriggerEditor::updateEditorSidebarToggle()
     // The chevron is drawn, so its text is only what a screen reader is given
     mpToggle_editorSidebar->setText(wording);
     mpToggle_editorSidebar->setAccessibleName(wording);
-    // In a window too narrow for the names it is disabled with a reason, rather than doing nothing when pressed
-    mpToggle_editorSidebar->setEnabled(mEditorSidebarNamesFit);
-    //: Tooltip on that same chevron when the editor window is too narrow to fit the section names, which is why pressing it is not offered.
-    mpToggle_editorSidebar->setToolTip(utils::richText(mEditorSidebarNamesFit ? wording : tr("The window is too narrow for the sidebar's labels")));
+    mpToggle_editorSidebar->setToolTip(utils::richText(wording));
+    // A window too narrow for the names cannot be talked into them
+    mpToggle_editorSidebar->setVisible(mEditorSidebarNamesFit);
     // Every path that can move the seam comes through here
     mpToggle_editorSidebar->reposition();
 }
@@ -17760,9 +17761,19 @@ void dlgTriggerEditor::fitEditorToolBarToItsLength()
             if (it->labelsShown) {
                 continue;
             }
+            // Activate's minimum width widens the button as it is set, and taking it back does not narrow it again
+            QList<std::pair<QWidget*, QRect>> places;
+            for (QAction* pAction : std::as_const(it->actions)) {
+                if (QWidget* pButton = toolBar->widgetForAction(pAction)) {
+                    places.append({pButton, pButton->geometry()});
+                }
+            }
             setToolBarButtonLabelsShown(toolBar, it->actions, true);
             if (toolBarLengthWanted(toolBar) + scmEditorToolBarRestoreMargin > available) {
                 setToolBarButtonLabelsShown(toolBar, it->actions, false);
+                for (const auto& [pButton, place] : std::as_const(places)) {
+                    pButton->setGeometry(place);
+                }
                 break;
             }
             it->labelsShown = true;

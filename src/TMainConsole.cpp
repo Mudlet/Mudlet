@@ -1,6 +1,6 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
- *   Copyright (C) 2014-2023 by Stephen Lyons - slysven@virginmedia.com    *
+ *   Copyright (C) 2014-2023 by Stephen Lyons - slysven1@pm.me             *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2016 by Ian Adkins - ieadkins@gmail.com                 *
  *                                                                         *
@@ -1916,6 +1916,7 @@ std::pair<bool, QString> TMainConsole::createMapper(const QString& windowname, i
         }
         mpHost->mpMap->mpHost = mpHost;
         mpHost->mpMap->setMapper(mpMapper);
+        mudlet::self()->removeMainWindowMapDock(mpHost->getName());
 
         if (mpHost->mpMap->mpRoomDB->isEmpty()) {
             // Don't load a map if we already have one around!
@@ -1945,6 +1946,17 @@ std::pair<bool, QString> TMainConsole::createMapper(const QString& windowname, i
         mapOpenedEvent.mArgumentList.append(QLatin1String("sysMapWindowOpened"));
         mapOpenedEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
         mpHost->raiseEventWithOldName(mapOpenedEvent);
+    } else if (QDockWidget* mapDock = (width > 0 && height > 0) ? mudlet::self()->getMainWindowDockWidget(qsl("map_%1").arg(mpHost->getName())) : nullptr) {
+        // Shown again by its script, after the Map button opened a map dock while it was hidden at no size. The dock
+        // goes, and the map comes back here unless a detached window's dock has borrowed it since.
+        const dlgMapper* activeMapper = mpHost->mpMap->mapper();
+        const bool borrowed = activeMapper && activeMapper != mpMapper && activeMapper != mapDock->widget();
+        mudlet::self()->removeMainWindowMapDock(mpHost->getName());
+        if (!borrowed) {
+            mpHost->restoreOwnMapper();
+            // Map cues reach only the mapper drawing the map, so this one missed those the dock's mapper got
+            showLoadedMap();
+        }
     } else if (!mpHost->mpMap->mapper()) {
         // Nothing draws the map: the widget removed above did, or a borrower of TMap::mpMapper never gave it back.
         mpHost->restoreOwnMapper();
@@ -3557,6 +3569,14 @@ void TMainConsole::closeSubConsole(const QString& name)
     pC->close();
 }
 
+void TMainConsole::changeColors()
+{
+    TConsole::changeColors();
+    if (mpPasswordEntry) {
+        mpPasswordEntry->followCommandLineColours();
+    }
+}
+
 void TMainConsole::changeSubConsoleColors(const QString& name)
 {
     if (auto pC = mSubConsoleMap.value(name)) {
@@ -4470,7 +4490,8 @@ bool TMainConsole::mapperShown() const
         // button counts as not shown.
         return mapper->parentWidget()->isVisible();
     }
-    return mapper->isVisible();
+    // Geyser.Mapper hides an embedded mapper by giving it no size
+    return mapper->isVisible() && !mapper->size().isEmpty();
 }
 
 void TMainConsole::setMapperShown(const bool shown)
@@ -4578,6 +4599,12 @@ void TMainConsole::restoreOwnMapper()
 #if defined(DEBUG_WINDOW_HANDLING)
     qDebug() << "TMainConsole::restoreOwnMapper:" << mpHost->getName() << "- map is now drawn by" << mpHost->mpMap->mapper();
 #endif
+}
+
+// Not while its script has it hidden at no size, as Geyser.Mapper hides one, since showing that shows nothing
+bool TMainConsole::mapButtonTogglesEmbeddedMapper() const
+{
+    return mpMapper && !mpMapper->size().isEmpty();
 }
 
 dlgMapper* TMainConsole::dockedMapper() const
