@@ -271,7 +271,7 @@ private:
     void pressTheToggle(const Sidebar& sidebar)
     {
         QVERIFY2(sidebar.toggle() != nullptr, "the window has no sidebar toggle");
-        QVERIFY2(sidebar.toggle()->isEnabled(), "the sidebar toggle is not pressable at this width");
+        QVERIFY2(sidebar.toggle()->isVisible() && sidebar.toggle()->isEnabled(), "the sidebar toggle is not pressable at this width");
         QTest::mouseClick(sidebar.toggle(), Qt::LeftButton);
         QCoreApplication::sendPostedEvents();
     }
@@ -433,7 +433,7 @@ private:
     static void backToLeftToRightWithTheNames(const Sidebar& sidebar)
     {
         layOutFrom(Qt::LayoutDirectionAuto);
-        if (sidebar.railShowing() && sidebar.toggle() && sidebar.toggle()->isEnabled()) {
+        if (sidebar.railShowing() && sidebar.toggle() && sidebar.toggle()->isVisible()) {
             QTest::mouseClick(sidebar.toggle(), Qt::LeftButton);
             QCoreApplication::sendPostedEvents();
         }
@@ -506,7 +506,7 @@ private slots:
                  qPrintable(qsl("the sidebar is at the rail's %1px with its names showing: %2").arg(QString::number(uiDesign::scmSidebarRailWidth), sidebar.state())));
         QVERIFY2(!sidebar.anythingStored(), "opening the window wrote a sidebar preference nobody chose, so what a later run opens with is not the default this case reads");
         QVERIFY2(sidebar.toggle() != nullptr, "the window has no sidebar toggle");
-        QVERIFY2(sidebar.toggle()->isEnabled(), "the chevron cannot be pressed on a window with room for the names");
+        QVERIFY2(sidebar.toggle()->isVisible() && sidebar.toggle()->isEnabled(), "the chevron cannot be pressed on a window with room for the names");
         QVERIFY2(sidebar.toggle()->pointingAtPane(), "the names are showing and the chevron does not point at the sidebar");
     }
 
@@ -709,13 +709,12 @@ private slots:
         qInfo().noquote() << qsl("  %1").arg(sidebar.state());
         QVERIFY2(sidebar.railShowing(), qPrintable(qsl("a window too narrow for the names kept them: %1").arg(sidebar.state())));
         QVERIFY2(sidebar.preferenceSaysNames(), qPrintable(qsl("running out of room rewrote the user's preference: %1").arg(sidebar.state())));
-        QVERIFY2(!sidebar.toggle()->isEnabled(), "the toggle offers labels a window this narrow cannot draw");
-        QVERIFY2(sidebar.toggle()->toolTip() != sidebar.toggle()->accessibleName(), "the toggle a narrow window has disabled still offers to show the labels");
+        QVERIFY2(!sidebar.toggle()->isVisible(), "the toggle is still on show in a window too narrow for the labels it offers");
 
         sidebar.resizeWide();
         qInfo().noquote() << qsl("  %1").arg(sidebar.state());
         QVERIFY2(!sidebar.railShowing(), qPrintable(qsl("the names did not come back when the window had room again: %1").arg(sidebar.state())));
-        QVERIFY2(sidebar.toggle()->isEnabled(), "the toggle is still refusing on a window with room for the names");
+        QVERIFY2(sidebar.toggle()->isVisible() && sidebar.toggle()->isEnabled(), "the toggle did not come back on a window with room for the names");
     }
 
     void test_theToggleNamesWhatItDoesToTheLabels_data() { addBothWindows(); }
