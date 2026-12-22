@@ -236,7 +236,8 @@ void MapLabelScriptHandler::hover(const QPoint& widgetPosition)
         showToolTip(named ? named->toolTip : QString(), widgetPosition);
         return;
     }
-    auto script = labelAt(widgetPosition, Wanted::Hover);
+    int labelId = -1;
+    auto script = labelAt(widgetPosition, Wanted::Hover, &labelId);
     if (!script) {
         leave();
         return;
@@ -247,6 +248,7 @@ void MapLabelScriptHandler::hover(const QPoint& widgetPosition)
         const QEnterEvent enter(widgetPosition, widgetPosition, mMapWidget.mapToGlobal(widgetPosition));
         runCallback(script, &TMapLabelScript::onEnter, enter);
     }
+    setLit(script->hasHoverPicture() ? labelId : -1);
     if (script->cursor) {
         mMapWidget.setCursor(*script->cursor);
         mCursorSet = true;
@@ -271,6 +273,15 @@ void MapLabelScriptHandler::showToolTip(const QString& text, const QPoint& widge
     }
 }
 
+void MapLabelScriptHandler::setLit(const int labelId)
+{
+    if (labelId != mLitLabelId || mMapWidget.mAreaID != mLitAreaId) {
+        mLitLabelId = labelId;
+        mLitAreaId = mMapWidget.mAreaID;
+        mMapWidget.update();
+    }
+}
+
 void MapLabelScriptHandler::leave()
 {
     showToolTip(QString(), QPoint());
@@ -286,6 +297,7 @@ void MapLabelScriptHandler::forget()
 
 void MapLabelScriptHandler::dropHover()
 {
+    setLit(-1);
     if (mCursorSet) {
         // A pan has put its own in place, and takes it away itself
         if (!isPanning()) {

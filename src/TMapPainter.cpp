@@ -463,6 +463,19 @@ void TMapPainter::drawLabelPictureTo(QPainter& painter, const QRectF& target, co
     drawPixmapScaledTo(painter, target, label.pix);
 }
 
+// What a script gave the label to show while the pointer is over it, in place of its picture
+void TMapPainter::paintLabelLit(QPainter& painter, const QRectF& target, const TMapLabel& label)
+{
+    const TMapLabelScript& script = *label.script;
+    if (!script.hoverSvg.isEmpty()) {
+        if (QSvgRenderer renderer(script.hoverSvg); renderer.isValid()) {
+            renderSvgWithin(painter, target, renderer);
+            return;
+        }
+    }
+    drawPixmapScaledTo(painter, target, script.hoverPix);
+}
+
 void TMapPainter::startTextLabelFrame()
 {
     mTextLabelPixmapLastFrameKiB = mTextLabelPixmapFrameKiB;
@@ -3068,7 +3081,10 @@ void TMapPainter::paintFrame(QPainter& painter, PaintResult& result, const std::
 
         QRectF labelPaintRectangle = QRect(mapLabel.pos.x() * mRoomWidth + mRX, mapLabel.pos.y() * mRoomHeight * -1 + mRY, labelWidth, labelHeight);
         if (!mapLabel.showOnTop) {
-            if (!mapLabel.noScaling) {
+            if (itMapLabel.key() == mLitLabelId && mapLabel.script && mapLabel.script->hasHoverPicture()) {
+                mapLabel.clickSize = mapLabel.noScaling ? QSizeF(mapLabel.pix.size()) : labelPaintRectangle.size();
+                paintLabelLit(painter, QRectF(labelPosition, mapLabel.clickSize), mapLabel);
+            } else if (!mapLabel.noScaling) {
                 drawScaledLabel(painter, labelPosition, mapLabel, itMapLabel.key(), labelPaintRectangle);
             } else {
                 painter.drawPixmap(labelPosition, mapLabel.pix);
@@ -3287,7 +3303,10 @@ void TMapPainter::paintFrame(QPainter& painter, PaintResult& result, const std::
         }
         QRectF labelPaintRectangle = QRect(mapLabel.pos.x() * mRoomWidth + mRX, mapLabel.pos.y() * mRoomHeight * -1 + mRY, labelWidth, labelHeight);
         if (mapLabel.showOnTop) {
-            if (!mapLabel.noScaling) {
+            if (itMapLabel.key() == mLitLabelId && mapLabel.script && mapLabel.script->hasHoverPicture()) {
+                mapLabel.clickSize = mapLabel.noScaling ? QSizeF(mapLabel.pix.size()) : labelPaintRectangle.size();
+                paintLabelLit(painter, QRectF(labelPosition, mapLabel.clickSize), mapLabel);
+            } else if (!mapLabel.noScaling) {
                 drawScaledLabel(painter, labelPosition, mapLabel, itMapLabel.key(), labelPaintRectangle);
             } else {
                 painter.drawPixmap(labelPosition, mapLabel.pix);

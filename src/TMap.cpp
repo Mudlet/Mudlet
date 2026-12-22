@@ -249,6 +249,7 @@ void TMap::restoreLabelOutlineColorFromUserData(TMapLabel& label, int labelId, Q
 }
 
 // The SVG a label is drawn from is stored base64-encoded, as it may be gzipped, to avoid binary format version changes.
+// Its name is stored the same way.
 void TMap::restoreLabelSvgFromUserData(TMapLabel& label, int labelId, QMap<QString, QString>& userData)
 {
     const QString svgKey = qsl("system.labelSvg_%1").arg(labelId);
@@ -261,6 +262,7 @@ void TMap::restoreLabelSvgFromUserData(TMapLabel& label, int labelId, QMap<QStri
             qWarning("TMap: Failed to read the SVG of label %d, it keeps the picture saved with it", labelId);
         }
     }
+    label.name = userData.take(qsl("system.labelName_%1").arg(labelId));
 }
 
 TMapViewsFrontend* TMap::mapViewsFrontend() const
@@ -1643,6 +1645,9 @@ bool TMap::serialize(QDataStream& ofs, int saveVersion)
             }
             if (!label.svg.isEmpty()) {
                 userData.insert(qsl("system.labelSvg_%1").arg(labelID), QString::fromLatin1(label.svg.toBase64()));
+            }
+            if (!label.name.isEmpty()) {
+                userData.insert(qsl("system.labelName_%1").arg(labelID), label.name);
             }
             const QString outlineColorKey = qsl("system.labelOutlineColor_%1").arg(labelID);
             const QString outlineColorValue = qsl("%1|%2|%3|%4").arg(label.outlineColor.red()).arg(label.outlineColor.green()).arg(label.outlineColor.blue()).arg(label.outlineColor.alpha());

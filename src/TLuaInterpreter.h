@@ -291,6 +291,9 @@ public:
     static int setMapLabelToolTip(lua_State*);
     static int setMapLabelCursor(lua_State*);
     static int setMapLabelMenu(lua_State*);
+    static int setMapLabelHoverImage(lua_State*);
+    static int setMapLabelName(lua_State*);
+    static int getMapLabelId(lua_State*);
     static int installPackage(lua_State*);
     static int installModule(lua_State*);
     static int uninstallModule(lua_State*);

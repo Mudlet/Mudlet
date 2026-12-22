@@ -58,11 +58,14 @@ public:
     void forget();
     // After a paint: the label under a pointer that has not moved may have gone, moved or been given other callbacks
     void checkHover();
+    // The label under the pointer drawn with its hover picture, or -1
+    int litLabelId(int areaId) const { return areaId == mLitAreaId ? mLitLabelId : -1; }
 
 private:
     void showToolTip(const QString& text, const QPoint& widgetPosition);
-    // All of a hover but its tooltip: the cursor and the leave callback
+    // All of a hover but its tooltip: the hover picture, the cursor and the leave callback
     void dropHover();
+    void setLit(int labelId);
     bool opensMenu(const TMapLabelScript& script) const;
     bool isPanning() const;
     void showMenu(const std::shared_ptr<TMapLabelScript>& script, int labelId, const QPoint& widgetPosition);
@@ -77,4 +80,6 @@ private:
     bool mHoverCheckPending = false;
     bool mCursorSet = false;
     QString mToolTipShown;
+    int mLitLabelId = -1;
+    int mLitAreaId = -1;
 };

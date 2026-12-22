@@ -936,7 +936,7 @@ void TArea::dropFileOnlyUserData(QMap<QString, QString>& userData)
     };
     userData.removeIf([&labelKey](const QMap<QString, QString>::iterator& it) {
         return it.key() == QLatin1String("system.fallback_map2DZoom") || labelKey(it.key(), QLatin1String("system.labelFont_")) || labelKey(it.key(), QLatin1String("system.labelOutlineColor_"))
-               || labelKey(it.key(), QLatin1String("system.labelSvg_"));
+               || labelKey(it.key(), QLatin1String("system.labelSvg_")) || labelKey(it.key(), QLatin1String("system.labelName_"));
     });
 }
 
@@ -1046,6 +1046,9 @@ void TArea::writeJsonLabel(QJsonArray& array, const int id, const TMapLabel* pLa
     if (!pLabel->svg.isEmpty()) {
         labelObj.insert(QLatin1String("svg"), QString::fromLatin1(pLabel->svg.toBase64()));
     }
+    if (!pLabel->name.isEmpty()) {
+        labelObj.insert(QLatin1String("name"), pLabel->name);
+    }
 
     // (bool) pLabel->highlight is not saved as it is only used during editing
     labelObj.insert(QLatin1String("showOnTop"), pLabel->showOnTop);
@@ -1105,6 +1108,7 @@ void TArea::readJsonLabel(const QJsonObject& labelObj)
     if (const QByteArray svg = QByteArray::fromBase64(labelObj.value(QLatin1String("svg")).toString().toLatin1()); TMapLabel::standsAlone(svg) && QSvgRenderer(svg).isValid()) {
         label.svg = svg;
     }
+    label.name = labelObj.value(QLatin1String("name")).toString();
 
     label.showOnTop = labelObj.value(QLatin1String("showOnTop")).toBool();
 

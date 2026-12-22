@@ -148,7 +148,7 @@ public:
     // Returns the new label's id, -1 for an unknown area, or scmUnreadableImageLabel for an image that cannot be read.
     int createMapImageLabel(int area, QString filePath, float x, float y, float z, float width, float height, float zoom, bool showOnTop, bool temporary);
     static constexpr int scmUnreadableImageLabel = -2;
-    // The labels stay, without the callbacks, tooltips, cursors and menus scripts gave them
+    // The labels stay, without the callbacks, tooltips, cursors, menus and hover pictures scripts gave them
     void dropLabelScripts();
     bool hasLabelWithMenu(const QString& menu) const;
     int createMapLabel(int area,

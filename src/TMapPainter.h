@@ -143,6 +143,8 @@ struct TMapPainterView
     bool mPick = false;
     bool mStartSpeedWalk = false;
     QSet<int> mMultiSelectionSet;
+    // A label of the area shown that the pointer is over, drawn lit
+    int mLitLabelId = -1;
     // The custom line being drawn, or the one selected
     int mCustomLinesRoomTo = 0;
     int mCustomLineSelectedRoom = 0;
@@ -260,6 +262,7 @@ public:
     static QSize drawnLabelSize(const TMapLabel& label, qreal roomWidth, qreal roomHeight);
     static void drawPixmapScaledTo(QPainter& painter, const QRectF& target, const QPixmap& pixmap);
     static void drawLabelPictureTo(QPainter& painter, const QRectF& target, const TMapLabel& label);
+    static void paintLabelLit(QPainter& painter, const QRectF& target, const TMapLabel& label);
     static void paintLabelHighlight(QPainter& painter, QRectF labelPaintRectangle, const QSizeF& clickSize);
     static int customLineDestination(const TRoom& room, const QString& key);
     // Whether room gets the dot for its special exits: for any of them in grid mode, where the 2D map draws no exit

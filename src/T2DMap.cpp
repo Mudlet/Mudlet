@@ -1129,6 +1129,7 @@ TMapPainter::View T2DMap::painterView() const
     view.mPick = mPick;
     view.mStartSpeedWalk = mStartSpeedWalk;
     view.mMultiSelectionSet = mMultiSelectionSet;
+    view.mLitLabelId = mMapLabelScriptHandler ? mMapLabelScriptHandler->litLabelId(mAreaID) : -1;
     view.mCustomLinesRoomTo = mCustomLinesRoomTo;
     view.mCustomLineSelectedRoom = mCustomLineSelectedRoom;
     view.mCustomLineSelectedExit = mCustomLineSelectedExit;

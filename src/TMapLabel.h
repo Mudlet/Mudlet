@@ -51,7 +51,8 @@ public:
     // Takes func, a Lua registry reference or 0, in place of what slot held
     void setFunction(int& slot, int func);
     bool takesClicks() const { return click || doubleClick; }
-    bool answersHover() const { return takesClicks() || onEnter || onLeave || !toolTip.isEmpty() || cursor; }
+    bool answersHover() const { return takesClicks() || onEnter || onLeave || !toolTip.isEmpty() || cursor || hasHoverPicture(); }
+    bool hasHoverPicture() const { return !hoverSvg.isEmpty() || !hoverPix.isNull(); }
     // Whether the label is drawn at this point of it, given as a fraction of its size. One with text is all over.
     bool drawnAt(const TMapLabel& label, const QPointF& fraction);
 
@@ -63,6 +64,9 @@ public:
     std::optional<Qt::CursorShape> cursor;
     // An addMapMenu() menu that a right click opens
     QString menu;
+    // Drawn in place of the label's picture while the pointer is over it
+    QByteArray hoverSvg;
+    QPixmap hoverPix;
 
 private:
     QPointer<TLuaInterpreter> mpLua;
@@ -95,6 +99,8 @@ public:
     QPixmap pix;
     // An SVG document the label is drawn from at every size; pix is then its rendering at the size it was made
     QByteArray svg;
+    // A script's name for the label, unique within its area, which outlives the id being reused
+    QString name;
     bool highlight = false;
     bool showOnTop = false;
     bool noScaling = false;
