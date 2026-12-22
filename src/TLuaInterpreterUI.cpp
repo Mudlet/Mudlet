@@ -1,6 +1,6 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
- *   Copyright (C) 2013-2022 by Stephen Lyons - slysven@virginmedia.com    *
+ *   Copyright (C) 2013-2022 by Stephen Lyons - slysven1@pm.me             *
  *   Copyright (C) 2014-2017 by Ahmed Charles - acharles@outlook.com       *
  *   Copyright (C) 2016 by Eric Wallace - eewallace@gmail.com              *
  *   Copyright (C) 2016 by Chris Leacy - cleacy1972@gmail.com              *
@@ -6053,7 +6053,11 @@ int TLuaInterpreter::invokeFileDialog(lua_State* L)
     }
 
     auto* frontend = TAppFrontend::instance();
+    // The dialog's event loop would otherwise run a close of this profile under the script, e.g. its command line
+    TLuaInterpreter* interpreter = host.getLuaInterpreter();
+    interpreter->enterNestedEventLoop();
     const QString fileName = luaDir ? frontend->getOpenFileName(title, location) : frontend->getExistingDirectory(title, location);
+    interpreter->leaveNestedEventLoop();
     lua_pushstring(L, fileName.toUtf8().constData());
     return 1;
 }

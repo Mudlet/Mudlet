@@ -1,6 +1,6 @@
 /***************************************************************************
  *   Copyright (C) 2020 by Gustavo Sousa - gustavocms@gmail.com            *
- *   Copyright (C) 2020 by Stephen Lyons - slysven@virginmedia.com         *
+ *   Copyright (C) 2020 by Stephen Lyons - slysven1@pm.me                  *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -30,7 +30,9 @@ bool TMxpFormattingTagsHandler::supports(TMxpContext& ctx, TMxpClient& client, M
            || tag->isNamed(qsl("ITALIC")) || tag->isNamed(qsl("EM")) || tag->isNamed(qsl("U")) || tag->isNamed(qsl("UNDERLINE")) || tag->isNamed(qsl("S")) || tag->isNamed(qsl("STRIKEOUT")) ||
            // Additional HTML tags - recognized but not styled differently:
            tag->isNamed(qsl("H1")) || tag->isNamed(qsl("H2")) || tag->isNamed(qsl("H3")) || tag->isNamed(qsl("H4")) || tag->isNamed(qsl("H5")) || tag->isNamed(qsl("H6")) || tag->isNamed(qsl("SMALL"))
-           || tag->isNamed(qsl("TT"));
+           || tag->isNamed(qsl("TT")) ||
+           // Paragraph line joining is not implemented, so P is swallowed but not advertised in <SUPPORTS>
+           tag->isNamed(qsl("P"));
 }
 
 TMxpTagHandlerResult TMxpFormattingTagsHandler::handleStartTag(TMxpContext& ctx, TMxpClient& client, MxpStartTag* tag)
