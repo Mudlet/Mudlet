@@ -83,6 +83,12 @@ TRemoteAccess::TRemoteAccess(const QString& dir, QObject* parent)
         return true;
     }();
     Q_UNUSED(csmLoggerReady)
+    mpIntroducerPing = new QTimer(this);
+    mpIntroducerPing->setObjectName(qsl("introducerPing"));
+    mpIntroducerPing->setInterval(csmIntroducerPingMs);
+    connect(mpIntroducerPing, &QTimer::timeout, this, [this]() {
+        sendToIntroducer({{qsl("t"), qsl("ping")}});
+    });
 
     if (mudlet* pMudlet = mudlet::self()) {
         connect(pMudlet, &mudlet::signal_profileActivated, this, &TRemoteAccess::followActiveProfile);
@@ -324,6 +330,7 @@ QByteArray TRemoteAccess::certificateAuthorities()
 
 void TRemoteAccess::closeIntroducer()
 {
+    mpIntroducerPing->stop();
     if (mIntroducer) {
         mIntroducer->resetCallbacks();
         mIntroducer->close();
@@ -374,6 +381,10 @@ void TRemoteAccess::introducerMessage(const QJsonObject& message)
         mRetryMs = csmFirstRetryMs;
         setProblem({});
         setIntroducerState(State::Waiting);
+        mpIntroducerPing->start();
+        return;
+    }
+    if (type == qsl("pong")) {
         return;
     }
     if (type == qsl("offer")) {

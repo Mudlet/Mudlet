@@ -37,6 +37,7 @@
 #include <QRegularExpression>
 #include <QTcpServer>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QUdpSocket>
 #include <QtTest/QtTest>
 
@@ -198,7 +199,8 @@ public:
                 if (!socket || !std::holds_alternative<std::string>(message)) {
                     return;
                 }
-                handle(socket, QJsonDocument::fromJson(QByteArray::fromStdString(std::get<std::string>(message))).object());
+                const QByteArray raw = QByteArray::fromStdString(std::get<std::string>(message));
+                handle(socket, raw, QJsonDocument::fromJson(raw).object());
             });
             const QMutexLocker lock(&mMutex);
             mClients.push_back(client);
@@ -213,6 +215,12 @@ public:
         const QMutexLocker lock(&mMutex);
         return mPcs.contains(id) && !mPcs.value(id).expired();
     }
+    // The exact text, as a server matches it to answer without waking
+    int pings()
+    {
+        const QMutexLocker lock(&mMutex);
+        return mPings;
+    }
     // Sends a phone's last offer to its PC again, as anyone who saw it pass could
     void replayLastOffer()
     {
@@ -225,11 +233,14 @@ public:
     }
 
 private:
-    void handle(const std::shared_ptr<rtc::WebSocket>& socket, const QJsonObject& message)
+    void handle(const std::shared_ptr<rtc::WebSocket>& socket, const QByteArray& raw, const QJsonObject& message)
     {
         const QString type = message.value(qsl("t")).toString();
         const QMutexLocker lock(&mMutex);
-        if (type == qsl("register")) {
+        if (type == qsl("ping")) {
+            mPings += raw == "{\"t\":\"ping\"}" ? 1 : 0;
+            socket->send(json({{qsl("t"), qsl("pong")}}).toStdString());
+        } else if (type == qsl("register")) {
             mPcs.insert(message.value(qsl("id")).toString(), socket);
             socket->send(json({{qsl("t"), qsl("registered")}}).toStdString());
         } else if (type == qsl("offer")) {
@@ -258,6 +269,7 @@ private:
     QHash<QString, std::weak_ptr<rtc::WebSocket>> mPcs;
     QHash<QString, std::weak_ptr<rtc::WebSocket>> mPhones;
     int mLastSid = 0;
+    int mPings = 0;
     QByteArray mLastOffer;
 };
 
@@ -1002,6 +1014,30 @@ private slots:
         access.apply(settings);
         QCOMPARE(access.state(), TRemoteAccess::State::Failed);
         QVERIFY(access.pairingUrl().isEmpty());
+    }
+
+    void test_aRegisteredPcPingsSoTheServerCanTellItIsStillThere()
+    {
+        QTest::failOnWarning(QRegularExpression(qsl("unknown message type")));
+        Introducer introducer;
+        QTemporaryDir dir;
+        TRemoteAccess access(dir.path());
+        access.apply(enabledSettings(introducer.url()));
+        QVERIFY2(waitForState(access, TRemoteAccess::State::Waiting), qPrintable(access.error()));
+        auto* ping = access.findChild<QTimer*>(qsl("introducerPing"));
+        QVERIFY(ping && ping->isActive());
+        QCOMPARE(ping->interval(), TRemoteAccess::csmIntroducerPingMs);
+        ping->setInterval(10);
+        QVERIFY(QTest::qWaitFor(
+                [&introducer]() {
+                    return introducer.pings() >= 2;
+                },
+                5s));
+        // Answered with a pong, which is no problem to show
+        QCOMPARE(access.problem(), QString());
+
+        access.apply(TRemoteAccess::Settings{});
+        QVERIFY(!ping->isActive());
     }
 
     void test_aPairedPhonePlaysOverADirectChannel()

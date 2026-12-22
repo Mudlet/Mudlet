@@ -32,6 +32,7 @@
 class QJsonObject;
 class QLockFile;
 class QSettings;
+class QTimer;
 class TRemoteEngine;
 class TRemotePeer;
 namespace rtc {
@@ -98,6 +99,10 @@ public:
     // For the next phone to connect; none finds a route on the local network only
     void setIceServers(const QStringList& servers) { mIceServers = servers; }
 
+    // A message, not a WebSocket ping: a server can answer those without seeing them, and so cannot tell from them
+    // that a PC whose network dropped has gone
+    static constexpr int csmIntroducerPingMs = 30000;
+
     // The introducing server's WebSocket for a server address as the settings hold it, e.g. wss://example.org/ws;
     // empty unless the address is https://, or http:// for a server on this computer
     static QString webSocketUrl(const QString& server);
@@ -139,6 +144,7 @@ private:
     QPointer<TRemotePeer> mpPeer;
     QPointer<TRemotePeer> mpPendingPeer;
     std::shared_ptr<rtc::WebSocket> mIntroducer;
+    QTimer* mpIntroducerPing = nullptr;
     std::unique_ptr<QLockFile> mpRunningLock;
     bool mRetryQueued = false;
     int mRetryMs = 0;
