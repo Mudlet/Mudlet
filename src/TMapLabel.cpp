@@ -132,7 +132,7 @@ QImage TMapLabel::hitImage() const
 
 bool TMapLabel::isDrawnAt(const QImage& hitImage, const QPointF& fraction)
 {
-    const QPoint pixel(qBound(0, int(fraction.x() * hitImage.width()), hitImage.width() - 1), qBound(0, int(fraction.y() * hitImage.height()), hitImage.height() - 1));
+    const QPoint pixel(qBound(0, static_cast<int>(fraction.x() * hitImage.width()), hitImage.width() - 1), qBound(0, static_cast<int>(fraction.y() * hitImage.height()), hitImage.height() - 1));
     return qAlpha(hitImage.pixel(pixel)) > 0;
 }
 
