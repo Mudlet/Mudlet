@@ -5092,7 +5092,8 @@ private slots:
         rightClickAt(pointUnitsFromCentre(-1, 3.5));
         const bool lineMenu = contextMenuItem(qsl("Add point")) != nullptr;
         closeContextMenu();
-        QVERIFY2(!lineMenu || mp2dMap->mCustomLineSelectedRoom == kWestRoomId, "the menu is for the other line");
+        QVERIFY2(lineMenu, "the line menu did not open");
+        QCOMPARE(mp2dMap->mCustomLineSelectedRoom, kWestRoomId);
     }
 
     void test_aClickInAnotherViewLeavesAMoveAlone()
