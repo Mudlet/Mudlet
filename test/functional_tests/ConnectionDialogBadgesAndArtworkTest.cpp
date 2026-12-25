@@ -1450,7 +1450,6 @@ private slots:
 
         // Pure static helpers for Features 1, 2, 4, 5, and 7
         {
-
             QCOMPARE(dlgConnectionProfiles::suggestAltProfileName(qsl("Achaea"), qsl("Gandalf"), {}), qsl("Achaea - Gandalf"));
             QCOMPARE(dlgConnectionProfiles::suggestAltProfileName(qsl("Achaea"), qsl("Gandalf"), {qsl("Achaea - Gandalf")}), qsl("Achaea - Gandalf 2"));
 
@@ -1546,13 +1545,14 @@ private slots:
             QVERIFY(pStatusLbl->text().contains(qsl("ms")));
 
             // Close server so the same port refuses connections -> reports Unreachable
+            // Windows Winsock retries TCP SYN to a closed loopback port longer than 4s before ECONNREFUSED.
             localServer.close();
             pCheckBtn->click();
             QVERIFY2(QTest::qWaitFor(
                              [&]() {
                                  return pStatusLbl->isVisible() && pStatusLbl->property("serverCheckState").toString() == qsl("error");
                              },
-                             4000),
+                             10000),
                      qPrintable(qsl("Expected Unreachable status after closing local server; got '%1'").arg(pStatusLbl->text())));
             QVERIFY(pStatusLbl->text().contains(qsl("Unreachable")));
 
