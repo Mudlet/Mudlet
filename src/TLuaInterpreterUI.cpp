@@ -2373,12 +2373,25 @@ int TLuaInterpreter::getMarkdownBlock(lua_State* L)
     if (block.table) {
         setNumber("table", block.table);
     }
+    if (block.row) {
+        setNumber("row", block.row);
+    }
     if (const TMarkdown* pMarkdown = buffer.markdown()) {
         if (const QString mark = pMarkdown->mMessages.mark(block.message).name(); !mark.isEmpty()) {
             setString("mark", mark);
         }
         if (const QString id = pMarkdown->mMessages.id(block.message); !id.isEmpty()) {
             setString("id", id);
+        }
+        const TMarkdownTableHints hints = pMarkdown->mMessages.tableHints(block.message);
+        if (const QString grid = hints.gridName(); !grid.isEmpty()) {
+            setString("grid", grid);
+        }
+        if (const QString stripes = hints.stripesName(); !stripes.isEmpty()) {
+            setString("stripes", stripes);
+        }
+        if (hints.rowHeaders) {
+            setNumber("rowheaders", 1);
         }
     }
     if (!block.align.isEmpty()) {

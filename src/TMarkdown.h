@@ -62,6 +62,24 @@ struct TMarkdownMark
     QString name() const;
 };
 
+// How a game would like the tables of one message drawn and read out
+struct TMarkdownTableHints
+{
+    enum class Grid : quint8 { Unset, None, Rows, Cols, All };
+    enum class Stripes : quint8 { Unset, None, Rows };
+    Grid grid = Grid::Unset;
+    Stripes stripes = Stripes::Unset;
+    bool rowHeaders = false;
+
+    // A name that is not a hint, or a value the standard does not define for it, changes nothing
+    void set(QStringView name, QStringView value);
+    bool any() const { return grid != Grid::Unset || stripes != Stripes::Unset || rowHeaders; }
+    // Empty when unset, else the value as sent
+    QString gridName() const;
+    QString stripesName() const;
+    bool operator==(const TMarkdownTableHints&) const = default;
+};
+
 struct TMarkdownBlock
 {
     enum class Kind : quint8 { None, Blank, Paragraph, Heading, Item, Continuation, Code, TableHeader, TableDelimiter, TableRow, Rule, Summary };
@@ -83,12 +101,16 @@ struct TMarkdownBlock
     quint32 message = 0;
     quint32 sectionId = 0;
     quint32 table = 0;
+    // A table row's place below the header, from 1, as the game sent it, so a trim or a gag never moves a band
+    quint32 row = 0;
     QString language;
     QList<Align> align;
     QList<TMarkdownCell> cells;
     QList<TMarkdownLink> links;
 
     static QString kindName(Kind kind);
+    // A header row with no text in any cell, which gives the table no header
+    bool emptyTableHeader() const;
 };
 
 class TMarkdownMessages
@@ -96,12 +118,13 @@ class TMarkdownMessages
 public:
     // A new message, numbered from 1. The two named, which a line under way or held lines may still be committed in,
     // keep their records; any other message nothing can reach any more does not.
-    quint32 begin(const QString& id, TMarkdownMark mark, quint32 stillInUse, quint32 alsoStillInUse);
+    quint32 begin(const QString& id, TMarkdownMark mark, TMarkdownTableHints hints, quint32 stillInUse, quint32 alsoStillInUse);
     // The message whose mark changed, or 0 when no message has that id
     quint32 change(const QString& id, TMarkdownMark mark);
     quint32 current() const { return mLastMessage; }
     TMarkdownMark mark(quint32 message) const { return mRecords.value(message).mark; }
     QString id(quint32 message) const { return mRecords.value(message).id; }
+    TMarkdownTableHints tableHints(quint32 message) const { return mRecords.value(message).hints; }
     // A new connection: no id it sends names an earlier message
     void forgetIds();
     void lineStored(quint32 message) { ++mLines[message]; }
@@ -124,9 +147,10 @@ private:
     {
         QString id;
         TMarkdownMark mark;
+        TMarkdownTableHints hints;
     };
     quint32 mLastMessage = 0;
-    // Only messages with an id or a mark have a record
+    // Only messages with an id, a mark or table hints have a record
     QHash<quint32, Record> mRecords;
     QHash<QString, quint32> mMessageById;
     QQueue<QString> mIdsInOrder;
@@ -191,6 +215,7 @@ private:
     struct Row
     {
         TMarkdownBlock::Kind kind = TMarkdownBlock::Kind::TableRow;
+        quint32 number = 0;
         QList<Text> cells;
         // Of each cell, in the cell's own columns
         QList<QList<TMarkdownLink>> links;
@@ -223,6 +248,7 @@ private:
     // Set once rows have been shown, after which later rows are padded to them
     bool mWidthsFixed = false;
     quint32 mTable = 0;
+    quint32 mTableRows = 0;
     QList<TMarkdownBlock::Align> mAlign;
     QList<int> mWidths;
     QList<Row> mHeldRows;
