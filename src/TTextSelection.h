@@ -26,10 +26,12 @@
 #include <QPointer>
 #include <QRegion>
 #include <QString>
+#include <QStringList>
 
 #include <utility>
 
 class Host;
+class QColor;
 class TBuffer;
 
 // A selection in buffer terms, lines and columns, as the panes and the accessible text count them. The view that owns
@@ -47,6 +49,23 @@ public:
     // must be on a line of the buffer
     void anchorEndToNearestWord(bool anchorFirst);
     void selectAll();
+    // A press at a cell, the old marks already dropped. Counts it as a single, double or triple click (a press within
+    // 300 ms of the last counts on); a single or double click on the buffer's text sets the ends.
+    // armed: nothing to draw yet; highlight: draw the word; line: the view selects the line
+    enum class Press { armed, highlight, line };
+    Press pressAt(QPoint cell);
+    // Selects these rows whole; false for a range the buffer does not hold
+    bool selectLines(int firstRow, int lastRow);
+    // The pointer reached a cell with the button held. none: still on the cell it began on; ended: the line it began on
+    // is gone; moved: draw the highlight again
+    enum class Drag { none, ended, moved };
+    Drag dragTo(QPoint cell);
+    // Lowers the ends' row numbers by the rows trimmed off the buffer since they were set or last followed; what is left
+    // of a selection that lost its first rows, and a drag anchored on them, starts at the top. False when all of its rows
+    // are gone.
+    bool followTrim();
+    // The selection as an HTML document; false where a line of it is gone
+    bool htmlDocument(QString& html, const QString& title, const QStringList& fontFamilies, const QColor& background, bool showTimestamps, bool blinkEnabled) const;
     // Marks the selected characters on the buffer's lines, which is how they are drawn selected; unmarkLines() clears them
     void markLines();
     void unmarkLines();
@@ -86,7 +105,11 @@ public:
     QRegion mSelectedRegion;
 
 private:
+    void recordTrim();
+
     TBuffer& mBuffer;
+    // The buffer's linesTrimmedTotal() the ends' rows are counted against
+    qint64 mTrimmedAt = 0;
     QPointer<Host> mpHost;
 };
 

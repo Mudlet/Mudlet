@@ -189,6 +189,160 @@ private slots:
         QVERIFY2(!lines.contains(qsl("first")) && !lines.contains(qsl("second line")), qPrintable(lines));
     }
 
+    void test_aSecondPressSelectsTheWordAndAThirdTheLine()
+    {
+        Host* pHost = TestProfile::create(mpHostname, mpLocalhost, mpPort);
+        QVERIFY(pHost);
+        TBuffer buffer(pHost);
+        print(buffer, qsl("say hello now\n"));
+        TTextSelection selection(buffer, pHost);
+        QCOMPARE(selection.pressAt(QPoint(5, 0)), TTextSelection::Press::armed);
+        QCOMPARE(selection.pressAt(QPoint(5, 0)), TTextSelection::Press::highlight);
+        QCOMPARE(selection.text(), qsl("hello"));
+        QCOMPARE(selection.pressAt(QPoint(5, 0)), TTextSelection::Press::line);
+    }
+
+    void test_aPressAfterAPauseStartsAgain()
+    {
+        Host* pHost = TestProfile::create(mpHostname, mpLocalhost, mpPort);
+        QVERIFY(pHost);
+        TBuffer buffer(pHost);
+        print(buffer, qsl("say hello now\n"));
+        TTextSelection selection(buffer, pHost);
+        QCOMPARE(selection.pressAt(QPoint(5, 0)), TTextSelection::Press::armed);
+        QTest::qWait(350);
+        QCOMPARE(selection.pressAt(QPoint(5, 0)), TTextSelection::Press::armed);
+    }
+
+    void test_aDragOnItsOwnCellSelectsNothing()
+    {
+        Host* pHost = TestProfile::create(mpHostname, mpLocalhost, mpPort);
+        QVERIFY(pHost);
+        TBuffer buffer(pHost);
+        print(buffer, qsl("say hello now\n"));
+        TTextSelection selection(buffer, pHost);
+        QCOMPARE(selection.pressAt(QPoint(2, 0)), TTextSelection::Press::armed);
+        QCOMPARE(selection.dragTo(QPoint(2, 0)), TTextSelection::Drag::none);
+        QCOMPARE(selection.dragTo(QPoint(6, 0)), TTextSelection::Drag::moved);
+        QCOMPARE(selection.mPA, QPoint(2, 0));
+        QCOMPARE(selection.mPB, QPoint(6, 0));
+        QCOMPARE(selection.dragTo(QPoint(0, 0)), TTextSelection::Drag::moved);
+        QCOMPARE(selection.mPA, QPoint(0, 0));
+        QCOMPARE(selection.mPB, QPoint(2, 0));
+    }
+
+    // A script can delete lines while the button is held, taking the line the drag started on
+    void test_aDragWhoseLineWasDeletedEnds()
+    {
+        Host* pHost = TestProfile::create(mpHostname, mpLocalhost, mpPort);
+        QVERIFY(pHost);
+        TBuffer buffer(pHost);
+        print(buffer, qsl("first\nsecond\nthird\n"));
+        TTextSelection selection(buffer, pHost);
+        const int last = static_cast<int>(buffer.buffer.size()) - 1;
+        QCOMPARE(selection.pressAt(QPoint(0, last)), TTextSelection::Press::armed);
+        QVERIFY(buffer.deleteLine(last));
+        QCOMPARE(selection.dragTo(QPoint(1, 0)), TTextSelection::Drag::ended);
+    }
+
+    void test_followTrimMovesTheEnds()
+    {
+        Host* pHost = TestProfile::create(mpHostname, mpLocalhost, mpPort);
+        QVERIFY(pHost);
+        TBuffer buffer(pHost);
+        buffer.setBufferSize(100, 3);
+        for (int line = 0; line < 20; ++line) {
+            print(buffer, qsl("line %1\n").arg(line));
+        }
+        TTextSelection selection(buffer, pHost);
+        QVERIFY(selection.selectLines(5, 7));
+        QCOMPARE(selection.mPA.y(), 5);
+        QCOMPARE(selection.mPB.y(), 7);
+        auto trimBy = [&](const qint64 rows) {
+            const qint64 target = buffer.linesTrimmedTotal() + rows;
+            while (buffer.linesTrimmedTotal() < target) {
+                print(buffer, qsl("more\n"));
+            }
+            QCOMPARE(buffer.linesTrimmedTotal(), target);
+        };
+        trimBy(3);
+        QVERIFY(selection.followTrim());
+        QCOMPARE(selection.mPA.y(), 2);
+        QCOMPARE(selection.mPB.y(), 4);
+        QVERIFY(selection.followTrim());
+        QCOMPARE(selection.mPA.y(), 2);
+        trimBy(3);
+        trimBy(3);
+        QVERIFY(!selection.followTrim());
+    }
+
+    // A trim while the button is held takes the row a drag is anchored on
+    void test_followTrimKeepsTheDragAnchorsInTheBuffer()
+    {
+        Host* pHost = TestProfile::create(mpHostname, mpLocalhost, mpPort);
+        QVERIFY(pHost);
+        TBuffer buffer(pHost);
+        buffer.setBufferSize(100, 3);
+        for (int line = 0; line < 20; ++line) {
+            print(buffer, qsl("word %1 more words\n").arg(line));
+        }
+        TTextSelection selection(buffer, pHost);
+        QCOMPARE(selection.pressAt(QPoint(1, 1)), TTextSelection::Press::armed);
+        QCOMPARE(selection.pressAt(QPoint(1, 1)), TTextSelection::Press::highlight);
+        QCOMPARE(selection.dragTo(QPoint(2, 8)), TTextSelection::Drag::moved);
+        const qint64 target = buffer.linesTrimmedTotal() + 3;
+        while (buffer.linesTrimmedTotal() < target) {
+            print(buffer, qsl("more\n"));
+        }
+        QVERIFY(selection.followTrim());
+        QVERIFY(selection.mDragStart.y() >= 0);
+        QVERIFY(selection.mDragSelectionEnd.y() >= 0);
+        QCOMPARE(selection.dragTo(QPoint(2, 5)), TTextSelection::Drag::moved);
+        QVERIFY(selection.mPA.y() >= 0);
+    }
+
+    // A trim that takes every row of a double-click drag leaves its anchor above the buffer
+    void test_aDragWhoseRowsWereAllTrimmedEnds()
+    {
+        Host* pHost = TestProfile::create(mpHostname, mpLocalhost, mpPort);
+        QVERIFY(pHost);
+        TBuffer buffer(pHost);
+        buffer.setBufferSize(100, 3);
+        for (int line = 0; line < 20; ++line) {
+            print(buffer, qsl("word %1 more words\n").arg(line));
+        }
+        TTextSelection selection(buffer, pHost);
+        QCOMPARE(selection.pressAt(QPoint(1, 1)), TTextSelection::Press::armed);
+        QCOMPARE(selection.pressAt(QPoint(1, 1)), TTextSelection::Press::highlight);
+        QCOMPARE(selection.dragTo(QPoint(2, 2)), TTextSelection::Drag::moved);
+        const qint64 target = buffer.linesTrimmedTotal() + 6;
+        while (buffer.linesTrimmedTotal() < target) {
+            print(buffer, qsl("more\n"));
+        }
+        QVERIFY(!selection.followTrim());
+        QCOMPARE(selection.dragTo(QPoint(2, 5)), TTextSelection::Drag::ended);
+    }
+
+    void test_theHtmlDocumentWrapsTheSelection()
+    {
+        Host* pHost = TestProfile::create(mpHostname, mpLocalhost, mpPort);
+        QVERIFY(pHost);
+        TBuffer buffer(pHost);
+        print(buffer, qsl("say hello now\n"));
+        TTextSelection selection(buffer, pHost);
+        selection.mPA = QPoint(4, 0);
+        selection.mPB = QPoint(8, 0);
+        QString body;
+        QVERIFY(selection.appendHtml(body, false));
+        QString html;
+        QVERIFY(selection.htmlDocument(html, qsl("A title"), {qsl("Some Mono")}, QColorConstants::Black, false, false));
+        QVERIFY(html.startsWith(qsl("<!DOCTYPE HTML")));
+        QVERIFY(html.contains(qsl("<title>A title</title>")));
+        QVERIFY(html.contains(qsl("font-family: 'Some Mono'")));
+        QVERIFY(html.contains(body));
+        QVERIFY(html.endsWith(qsl("</html>")));
+    }
+
     void test_crossedEndpointsAreNoSelection()
     {
         Host* pHost = TestProfile::create(mpHostname, mpLocalhost, mpPort);
