@@ -23,6 +23,8 @@
 #include <QColor>
 #include <QFont>
 
+struct TMarkdownMark;
+
 // The fonts, tints and measures a document view draws with, worked out from the profile's display font, which prose
 // uses too, and its colours, and made again when any of them changes
 struct TDocumentStyle
@@ -30,6 +32,8 @@ struct TDocumentStyle
     static TDocumentStyle make(const QFont& displayFont, const QFont& proseFont, const QColor& foreground, const QColor& background);
     // Bold prose, scaled by the design language's type steps: level 1 Display, level 2 Title, 3 to 6 Body
     QFont heading(int level) const;
+    // Walked to the text's contrast on the background, so a mark stands out; a game's own colour is drawn as sent
+    QColor markColor(const TMarkdownMark& mark) const;
 
     QFont mono;
     QFont prose;
@@ -48,6 +52,9 @@ struct TDocumentStyle
     QColor tableBand;
     // Behind the caret's character, and the block drawn where it has none
     QColor caret;
+    // The line joining the marks of messages that follow one another, walked to the 3:1 a graphic needs to be seen
+    QColor markLine;
+    int markLineWidth = 2;
     int bodyLineHeight = 0;
     // One cell of the display font, as the grid measures it: what the console reports to the game and to scripts
     int monoCellWidth = 0;
@@ -63,6 +70,15 @@ struct TDocumentStyle
     // Left and right of the text
     int sideMargin = 0;
     int timeStampWidth = 0;
+    // The room a marked message leaves right of the timestamps, for the dot and a clear cell after it; other text
+    // keeps its place
+    int markGutterWidth = 0;
+    // Where the dot's middle falls, a pixel boundary counted from the gutter's left edge
+    int markColumn = 0;
+    // Even, so the dot and the joining line share a middle on a pixel boundary
+    int markDotSize = 0;
+    // The busy ring's stroke, which leaves a hole that reads as one at any size
+    int markRingWidth = 0;
     // Either side of a table cell's text, and above and below it
     int tableCellPadding = 0;
     int tableRowPadding = 0;

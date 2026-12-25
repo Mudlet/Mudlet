@@ -160,6 +160,7 @@ private:
     friend class DocumentCaretTest;
     friend class DocumentPanesTest;
     friend class DocumentLinksTest;
+    friend class DocumentMarksTest;
     friend class DocumentSelectionTest;
     friend class DocumentTableViewTest;
     friend class DocumentViewTest;
@@ -222,6 +223,11 @@ private:
     int estimateFor(int head) const;
     int layoutWidth() const;
     void setBlinkRegistered(bool registered);
+    void markChanged(quint32 message);
+    // A screen reader user whose caret is anywhere in a message that changes its mark is told the new one, or that it went
+    void announceChangedMarkAtCaret(quint32 message);
+    // Says a mark's name when the caret has just come to the paragraph its message starts at
+    void announceCaretParagraph();
 
     QPointer<TConsole> mpConsole;
     const bool mIsLowerPane;
@@ -247,6 +253,8 @@ private:
     QTimer* mpDragScrollTimer = nullptr;
     QPointF mDragScrollPos;
     bool mBlinkRegistered = false;
+    // The message the caret was last in, so a mark's name is said once on arriving in it
+    quint32 mCaretAnnouncedMessage = 0;
     // For tests: layouts made, and of those the ones remade because the buffer changed under them; whole rebuilds;
     // paragraphs given an estimated height
     int mLaidOutCount = 0;

@@ -24,9 +24,11 @@
 #include "TCaretNavigation.h"
 #include "TConsole.h"
 #include "TConsoleModel.h"
+#include "TDocumentMarks.h"
 #include "TEvent.h"
 #include "TPaintPacer.h"
 #include "TLinkInteraction.h"
+#include "TLuaInterpreter.h"
 #include "TMainConsole.h"
 #include "TParagraphLayout.h"
 #include "TTextEdit.h"
@@ -92,6 +94,7 @@ TDocumentView::TDocumentView(TConsole* pConsole, QWidget* parent, const bool isL
     connect(&notifier, &TConsoleModelNotifier::contentEdited, this, &TDocumentView::contentEdited);
     connect(&notifier, &TConsoleModelNotifier::bufferCleared, this, &TDocumentView::bufferCleared);
     connect(&notifier, &TConsoleModelNotifier::colorsChanged, this, &TDocumentView::restyle);
+    connect(&notifier, &TConsoleModelNotifier::markdownMarkChanged, this, &TDocumentView::markChanged);
     if (auto* pMudlet = mudlet::self()) {
         connect(pMudlet, &mudlet::signal_blinkStateChanged, this, [this]() {
             if (mBlinkRegistered && isVisible()) {
@@ -311,12 +314,41 @@ void TDocumentView::contentEdited()
     update();
 }
 
+void TDocumentView::markChanged(const quint32 message)
+{
+    // Marks are read from the buffer as each paragraph is drawn, and a layout whose message gained or lost its mark no
+    // longer matches, so a repaint lays out again whatever has moved
+    update();
+    announceChangedMarkAtCaret(message);
+}
+
+void TDocumentView::announceChangedMarkAtCaret(const quint32 message)
+{
+    const TBuffer& rows = buffer();
+    const int line = mpCaret->mCaretLine;
+    if (mIsLowerPane || !isVisible() || !QAccessible::isActive() || TLuaInterpreter::speechSilenced() || !mpConsole->mpHost || !mpConsole->mpHost->caretEnabled() || line < 0
+        || line >= rows.lineBuffer.size()) {
+        // Not said now, so it is said when the caret next comes into the message
+        if (message == mCaretAnnouncedMessage) {
+            mCaretAnnouncedMessage = 0;
+        }
+        return;
+    }
+    const TMarkdownBlock* block = rows.markdownBlock(rows.paragraphHead(line));
+    if (!block || block->message != message || !rows.markdown()) {
+        return;
+    }
+    const TMarkdownMark mark = rows.markdown()->mMessages.mark(message);
+    mudlet::self()->announce(mark.kind == TMarkdownMark::Kind::None ? documentMarks::spokenRemoval() : documentMarks::spokenName(mark), QString(), true);
+}
+
 void TDocumentView::bufferCleared()
 {
     // A drag held across the clear would carry on from whatever line later reuses its row
     mMouseTracking = false;
     mAnchor = Anchor();
     mTables.clear();
+    mCaretAnnouncedMessage = 0;
     mRebuildPending = true;
     update();
 }
@@ -454,7 +486,7 @@ bool TDocumentView::layOut(const int head)
     Q_ASSERT_X(buffer().paragraphHead(head) == head, "TDocumentView::layOut()", "a row that word wrapping split off was laid out as a paragraph of its own");
     const qint64 key = lineIdOf(head);
     const bool showTimeStamps = mpConsole->showTimeStamps();
-    const TTableColumns* columns = mTables.columnsFor(buffer(), head, key, mStyle, TParagraphLayout::tableTextWidth(mStyle, layoutWidth(), showTimeStamps));
+    const TTableColumns* columns = mTables.columnsFor(buffer(), head, key, mStyle, TParagraphLayout::tableTextWidth(mStyle, layoutWidth(), showTimeStamps, documentMarks::rowMarked(buffer(), head)));
     int oldRows = 0;
     if (const auto cached = mLayouts.find(key); cached != mLayouts.end()) {
         // A table's rows are laid out again when its columns change
@@ -548,8 +580,10 @@ void TDocumentView::paintEvent(QPaintEvent* event)
         if (const TParagraphLayout* layout = cachedLayout(row)) {
             const bool caretHere = caretLine >= row && caretLine <= rows.paragraphLast(row) && caretLine < drawable;
             const QPoint caret = caretHere ? QPoint(mpCaret->mCaretColumn, caretLine - row) : QPoint(-1, -1);
-            layout->draw(painter, QPointF(0, mIndex.top(row) - mOffset), rows, row, slow, fast, caret);
-            blinking = blinking || layout->hasBlinkingText();
+            const TParagraphDecor decor{documentMarks::gutterFor(rows, row, rows.paragraphLast(row), &mIndex)};
+            layout->draw(painter, QPointF(0, mIndex.top(row) - mOffset), rows, row, slow, fast, caret, decor);
+            // A busy ring pulses with blinking text, the one setting that lets anything on the page move
+            blinking = blinking || layout->hasBlinkingText() || (decor.mark.dot && decor.mark.mark.kind == TMarkdownMark::Kind::Busy);
         }
         lastDrawn = row;
     }
@@ -1109,6 +1143,30 @@ void TDocumentView::updateCaret()
                 QAccessible::updateAccessibility(&event);
             }
         }
+        announceCaretParagraph();
+    }
+}
+
+void TDocumentView::announceCaretParagraph()
+{
+    const TBuffer& rows = buffer();
+    const int line = mpCaret->mCaretLine;
+    if (mIsLowerPane || line < 0 || line >= rows.lineBuffer.size()) {
+        return;
+    }
+    const int head = rows.paragraphHead(line);
+    // Its message's id, which edits and trims leave alone, so a gag above the caret does not say it again
+    const TMarkdownBlock* block = rows.markdownBlock(head);
+    const quint32 message = block ? block->message : 0;
+    if (message == mCaretAnnouncedMessage) {
+        return;
+    }
+    mCaretAnnouncedMessage = message;
+    // Said when the caret comes into the message, by whichever of its lines, rather than with arriving text, which would
+    // put a word in front of every marked line
+    const TMarkGutter gutter = documentMarks::gutterFor(rows, head, rows.paragraphLast(head), &mIndex);
+    if (gutter.mark.kind != TMarkdownMark::Kind::None) {
+        mudlet::self()->announce(documentMarks::spokenName(gutter.mark), QString(), true);
     }
 }
 
