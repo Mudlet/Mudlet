@@ -1807,6 +1807,7 @@ struct dlgConnectionProfiles::RedesignState
     QToolButton* pQuickConnectDuplicateChip = nullptr;
     QString quickConnectDuplicateProfile;
     QString pendingQuickConnectProfile;
+    bool committingDraftOnAccept = false;
     QSet<QString> knownKeychainPasswordProfiles;
     QScrollArea* pInspectorScroll = nullptr;
     QWidget* pInspectorContent = nullptr;
@@ -4511,6 +4512,7 @@ void dlgConnectionProfiles::accept()
 {
     if (validName && validUrl && validPort) {
         if (mpState && mpState->creatingNewProfile) {
+            const QScopedValueRollback<bool> acceptCommitGuard(mpState->committingDraftOnAccept, true);
             slot_saveName();
         }
         // Hiding the dialog is left to ensurePasswordLoadedThenConnect(): a load that has to wait
@@ -4522,6 +4524,7 @@ void dlgConnectionProfiles::accept()
 void dlgConnectionProfiles::slot_load()
 {
     if (mpState && mpState->creatingNewProfile && validName) {
+        const QScopedValueRollback<bool> acceptCommitGuard(mpState->committingDraftOnAccept, true);
         slot_saveName();
     }
     ensurePasswordLoadedThenConnect(false);
@@ -5214,7 +5217,9 @@ void dlgConnectionProfiles::continueProfileSave(QListWidgetItem* pItem, const QS
         slot_updatePort(newProfilePort);
     }
 
-    slot_updateSslTslPort(newProfileSslTsl);
+    if (newProfileSslTsl != Qt::Unchecked || !(mpState && mpState->committingDraftOnAccept)) {
+        slot_updateSslTslPort(newProfileSslTsl);
+    }
     writeCatalogDetailsTheFolderLacks(newProfileName, currentProfileEditName);
 
     if (wasCreatingNew) {
