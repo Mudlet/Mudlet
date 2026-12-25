@@ -30,7 +30,7 @@ struct TMarkdownMark;
 struct TDocumentStyle
 {
     static TDocumentStyle make(const QFont& displayFont, const QFont& proseFont, const QColor& foreground, const QColor& background);
-    // Bold prose, scaled by the design language's type steps: level 1 Display, level 2 Title, 3 to 6 Body
+    // Bold prose, scaled for each level by the sizes GitHub draws its headings at
     QFont heading(int level) const;
     // Walked to the text's contrast on the background, so a mark stands out; a game's own colour is drawn as sent
     QColor markColor(const TMarkdownMark& mark) const;
@@ -40,12 +40,16 @@ struct TDocumentStyle
     QColor foreground;
     QColor background;
     QColor codePanel;
+    // A sixth level heading, all but the fifth's size and so told from it by colour, as GitHub does; only where the
+    // game sent no colour for it
+    QColor headingMuted;
     QColor quoteBar;
     QColor rule;
     QColor timeStamp;
     QColor foundForeground;
     QColor foundBackground;
-    // Under a table's header, and the fainter one for its other lines: under each row, between columns and round a box
+    // Under a table's header, and the one for its other lines, fainter wherever the profile's text is strong enough
+    // to leave room: under each row, between columns and round a box
     QColor tableHeaderLine;
     QColor tableLine;
     // Behind every second row of a table the game asked to have striped
@@ -62,6 +66,9 @@ struct TDocumentStyle
     qreal monoAdvance = 0;
     int monoCellHeight = 0;
     int blankHeight = 0;
+    int headingSpaceAbove = 0;
+    // Left and right of a code span's text, inside its panel
+    int codeSpanPadding = 0;
     // A task item's box, a capital letter high
     int taskBoxSize = 0;
     int ruleHeight = 0;
@@ -94,12 +101,12 @@ struct TDocumentStyle
     int tableRowPadding = 0;
     // Below this share of the room, a table is drawn as sent instead
     int tableMinimumColumn = 0;
-    // Line spacing and average character width of the display font and of the headings (levels 1, 2, then 3 to 6),
+    // Line spacing and average character width of the display font and of each level of heading,
     // so a paragraph's height can be estimated without measuring its font each time
     int monoLineSpacing = 0;
     int proseAverageWidth = 0;
-    int headingLineSpacing[3] = {};
-    int headingAverageWidth[3] = {};
+    int headingLineSpacing[6] = {};
+    int headingAverageWidth[6] = {};
 };
 
 #endif // MUDLET_TDOCUMENTSTYLE_H
