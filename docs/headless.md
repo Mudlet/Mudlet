@@ -500,7 +500,9 @@ call returns, as an alias does for `submit()`, so the session's signals may be s
   - Tab, and Shift+Tab (Qt's `Key_Backtab`, with or without Shift);
   - Space, alone or with Shift;
   - Backspace, alone or with Ctrl, Shift or both;
-  - Delete, Escape, Page Up and Page Down;
+  - Delete and Escape;
+  - Page Up and Page Down, alone; the number pad's ones are kept too, when no binding on them takes
+    them;
   - Up and Down, alone or with Ctrl (on macOS these carry the keypad flag, so they too are offered to
     the bindings first);
   - the key the accessibility settings set to toggle caret mode.

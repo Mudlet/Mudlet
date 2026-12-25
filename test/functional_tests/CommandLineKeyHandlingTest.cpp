@@ -2004,8 +2004,17 @@ private slots:
 
     // Page Up and Page Down page through the scrollback without the player
     // having to leave the command line
+    // Qt flags the number pad's Page Up and Page Down, and Fn keys that send them, with Qt::KeypadModifier
+    void test_pageUpAndPageDownScrollTheScrollback_data()
+    {
+        QTest::addColumn<Qt::KeyboardModifiers>("modifiers");
+        QTest::newRow("main key block") << Qt::KeyboardModifiers(Qt::NoModifier);
+        QTest::newRow("number pad") << Qt::KeyboardModifiers(Qt::KeypadModifier);
+    }
+
     void test_pageUpAndPageDownScrollTheScrollback()
     {
+        QFETCH(Qt::KeyboardModifiers, modifiers);
         TCommandLine* pCommandLine = freshCommandLine();
         QVERIFY(pCommandLine);
         TMainConsole* pConsole = mpHost->mainConsoleView();
@@ -2027,13 +2036,13 @@ private slots:
         QTRY_VERIFY2(pConsole->mUpperPane->getScreenHeight() > 0, "the console never got a height to page by");
         QVERIFY2(pConsole->mUpperPane->mIsTailMode, "the console was already scrolled back");
 
-        press(pCommandLine, Qt::Key_PageUp);
+        press(pCommandLine, Qt::Key_PageUp, modifiers);
 
         // the upper pane's half of the scroll runs on a 0ms timer
         QTRY_VERIFY2(!pConsole->mUpperPane->mIsTailMode, "Page Up did not scroll the console back");
         QTRY_VERIFY2(pConsole->mLowerPane->isVisible(), "Page Up did not open the split-screen scrollback");
 
-        press(pCommandLine, Qt::Key_PageDown);
+        press(pCommandLine, Qt::Key_PageDown, modifiers);
 
         QTRY_VERIFY2(pConsole->mUpperPane->mIsTailMode, "Page Down did not bring the console back to the newest line");
         QCOMPARE(pCommandLine->toPlainText(), QString());
