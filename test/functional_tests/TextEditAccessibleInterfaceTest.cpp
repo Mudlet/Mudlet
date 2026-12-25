@@ -56,6 +56,7 @@
 #include "ProfileTestHelper.h"
 #include "TAccessibleTextEdit.h"
 #include "TMainConsole.h"
+#include "TCaretNavigation.h"
 #include "TTextEdit.h"
 #include "TTextSelection.h"
 #include "TelnetServerStub.h"
@@ -622,8 +623,8 @@ private slots:
 
         ti->setCursorPosition(offset);
 
-        QCOMPARE(pane()->mCaretLine, line);
-        QCOMPARE(pane()->mCaretColumn, 4);
+        QCOMPARE(pane()->mpCaret->mCaretLine, line);
+        QCOMPARE(pane()->mpCaret->mCaretColumn, 4);
         QCOMPARE(ti->cursorPosition(), offset);
     }
 
