@@ -26,6 +26,7 @@
 #include <QTextBoundaryFinder>
 
 #include <algorithm>
+#include <limits>
 
 #include "utils.h"
 
@@ -652,6 +653,9 @@ QList<TMarkdownParser::Output> TMarkdownParser::addLine(const QString& sourceTex
                 item.block.marker = ordered ? TMarkdownBlock::Marker::Ordered : TMarkdownBlock::Marker::Bullet;
                 item.block.number = ordered ? text.mid(pos, markerEnd - pos - 1).toInt() : 0;
                 item.block.task = task;
+                if (task != TMarkdownBlock::Task::None && mTasks < std::numeric_limits<quint16>::max()) {
+                    item.block.taskNumber = ++mTasks;
+                }
                 out << item;
                 return out;
             }
@@ -691,6 +695,7 @@ QList<TMarkdownParser::Output> TMarkdownParser::endMessage()
     }
     mSections.clear();
     mSectionsBeyond = 0;
+    mTasks = 0;
     return out;
 }
 
