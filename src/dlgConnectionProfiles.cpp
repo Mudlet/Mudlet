@@ -1744,6 +1744,13 @@ static bool exportProfileFolderToZip(const QString& profileName, const QString& 
             zip_discard(archive);
             return false;
         }
+        if (sourcePath != path) {
+            // Preserve the original save's mtime so sanitized legacy XMLs do not outrank newer saves on restore
+            const QDateTime originalMtime = QFileInfo(path).lastModified();
+            if (originalMtime.isValid()) {
+                zip_file_set_mtime(archive, static_cast<zip_uint64_t>(index), static_cast<time_t>(originalMtime.toSecsSinceEpoch()), 0);
+            }
+        }
         const bool store = isAlreadyCompressedSuffix(relative);
         zip_set_file_compression(archive, static_cast<zip_uint64_t>(index), store ? ZIP_CM_STORE : ZIP_CM_DEFLATE, store ? 0 : 9);
     }
@@ -1879,6 +1886,7 @@ struct dlgConnectionProfiles::RedesignState
     QString pendingQuickConnectProfile;
     std::optional<bool> pendingLaunchAfterDraftSave;
     bool pendingDraftSaveInFlight = false;
+    std::function<void(bool)> setDraftSaveLockedFn;
     QSet<QString> knownKeychainPasswordProfiles;
     QScrollArea* pInspectorScroll = nullptr;
     QWidget* pInspectorContent = nullptr;
@@ -3326,6 +3334,27 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
         auto_reconnect->setChecked(readProfileData(source, qsl("autoreconnect")).toInt() == Qt::Checked);
     });
 
+    mpState->setDraftSaveLockedFn = [this](const bool locked) {
+        profile_name_entry->setReadOnly(locked);
+        host_name_entry->setReadOnly(locked);
+        port_entry->setReadOnly(locked);
+        port_ssl_tsl->setEnabled(!locked);
+        if (mpState && mpState->pNewProfileTemplateCombo) {
+            mpState->pNewProfileTemplateCombo->setEnabled(!locked);
+        }
+        if (mpState && mpState->pCreateProfileButton) {
+            mpState->pCreateProfileButton->setEnabled(!locked);
+        }
+        if (locked) {
+            if (connect_button) {
+                connect_button->setEnabled(false);
+            }
+            if (offline_button) {
+                offline_button->setEnabled(false);
+            }
+        }
+    };
+
     mpState->cancelNewProfileDraftFn = [this]() {
         if (!mpState->creatingNewProfile) {
             return;
@@ -3335,6 +3364,9 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
         mpState->suppressInitialNewProfileErrors = false;
         mpState->pendingLaunchAfterDraftSave.reset();
         mpState->pendingDraftSaveInFlight = false;
+        if (mpState->setDraftSaveLockedFn) {
+            mpState->setDraftSaveLockedFn(false);
+        }
         mpState->newProfileTemplateSource.clear();
         mpState->previousSelectionBeforeNew.clear();
         if (mpState->pNewProfileBanner) {
@@ -5136,6 +5168,9 @@ void dlgConnectionProfiles::slot_saveName()
     if (MudletApp::storingPasswordsSecurely() && currentProfileEditName == tr("new profile name") && !QDir(MudletApp::getMudletPath(enums::profileHomePath, newProfileName)).exists()) {
         if (mpState) {
             mpState->pendingDraftSaveInFlight = true;
+            if (mpState->setDraftSaveLockedFn) {
+                mpState->setDraftSaveLockedFn(true);
+            }
         }
         // Check if there are orphaned keychain entries for this profile name
         // Use QPointer to safely detect if dialog or credManager is destroyed during async operations
@@ -5203,6 +5238,9 @@ void dlgConnectionProfiles::slot_saveName()
 
                                     if (safeThis->mpState) {
                                         safeThis->mpState->pendingDraftSaveInFlight = false;
+                                        if (safeThis->mpState->setDraftSaveLockedFn) {
+                                            safeThis->mpState->setDraftSaveLockedFn(false);
+                                        }
                                     }
 
                                     // Find the current item by the old profile name instead of using a captured pointer
@@ -5211,6 +5249,7 @@ void dlgConnectionProfiles::slot_saveName()
                                         if (safeThis->mpState) {
                                             safeThis->mpState->pendingLaunchAfterDraftSave.reset();
                                         }
+                                        safeThis->validateProfile();
                                         qWarning() << "dlgConnectionProfiles: Could not find profile item for" << currentProfileEditName << "after async operation";
                                         return;
                                     }
@@ -5279,6 +5318,9 @@ void dlgConnectionProfiles::continueProfileSave(QListWidgetItem* pItem, const QS
     if (mpState) {
         mpState->pendingLaunchAfterDraftSave.reset();
         mpState->pendingDraftSaveInFlight = false;
+        if (mpState->setDraftSaveLockedFn) {
+            mpState->setDraftSaveLockedFn(false);
+        }
     }
     setItemName(pItem, newProfileName);
     pItem->setData(scmDraftProfileRole, false);
@@ -5429,6 +5471,21 @@ void dlgConnectionProfiles::continueProfileSave(QListWidgetItem* pItem, const QS
         mpState->pInspectorTitleLabel->setText(newProfileName);
     }
     if (folderReady && pendingLaunch.has_value()) {
+        // Bind the deferred launch to the exact draft values that were saved rather than any later edit
+        {
+            const QSignalBlocker nameBlocker(profile_name_entry);
+            const QSignalBlocker hostBlocker(host_name_entry);
+            const QSignalBlocker portBlocker(port_entry);
+            const QSignalBlocker tlsBlocker(port_ssl_tsl);
+            profile_name_entry->setText(newProfileName);
+            host_name_entry->setText(newProfileHost);
+            port_entry->setText(newProfilePort);
+            port_ssl_tsl->setChecked(newProfileSslTsl == Qt::Checked);
+        }
+        if (listWidget_profiles->currentItem() != pItem) {
+            const QScopedValueRollback programmaticSelection(mProgrammaticProfileSelection, true);
+            listWidget_profiles->setCurrentItem(pItem);
+        }
         ensurePasswordLoadedThenConnect(*pendingLaunch);
     }
 }
@@ -6027,6 +6084,11 @@ void dlgConnectionProfiles::slot_itemClicked(QListWidgetItem* pItem)
     if (!isDraftItem && mpState && mpState->creatingNewProfile) {
         mpState->creatingNewProfile = false;
         mpState->suppressInitialNewProfileErrors = false;
+        mpState->pendingLaunchAfterDraftSave.reset();
+        mpState->pendingDraftSaveInFlight = false;
+        if (mpState->setDraftSaveLockedFn) {
+            mpState->setDraftSaveLockedFn(false);
+        }
         mpState->newProfileTemplateSource.clear();
         mpState->previousSelectionBeforeNew.clear();
         if (mpState->pNewProfileBanner) {
@@ -6376,6 +6438,9 @@ void dlgConnectionProfiles::fillout_form()
         mpState->suppressInitialNewProfileErrors = false;
         mpState->pendingLaunchAfterDraftSave.reset();
         mpState->pendingDraftSaveInFlight = false;
+        if (mpState->setDraftSaveLockedFn) {
+            mpState->setDraftSaveLockedFn(false);
+        }
         mpState->newProfileTemplateSource.clear();
         if (mpState->pNewProfileBanner) {
             mpState->pNewProfileBanner->hide();
