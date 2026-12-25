@@ -1212,10 +1212,22 @@ private slots:
         }
         QVERIFY(QDir().mkpath(qsl("%1/current").arg(MudletApp::getMudletPath(enums::profileHomePath, tplSource))));
         {
-            QFile xmlFile(qsl("%1/current/24-12-2026#18-00-00.xml").arg(MudletApp::getMudletPath(enums::profileHomePath, tplSource)));
+            const QString legacyXmlPath = qsl("%1/current/01-01-2020#12-00-00.xml").arg(MudletApp::getMudletPath(enums::profileHomePath, tplSource));
+            QFile xmlFile(legacyXmlPath);
             QVERIFY(xmlFile.open(QIODevice::WriteOnly));
             xmlFile.write(
                     R"(<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE MudletPackage><MudletPackage version="1.001"><HostPackage><Host mProxyPassword="legacy-proxy-secret"/></HostPackage></MudletPackage>)");
+            xmlFile.flush();
+            QVERIFY(xmlFile.setFileTime(QDateTime::fromSecsSinceEpoch(1577880000), QFileDevice::FileModificationTime));
+            xmlFile.close();
+
+            const QString newerXmlPath = qsl("%1/current/24-12-2026#18-00-00.xml").arg(MudletApp::getMudletPath(enums::profileHomePath, tplSource));
+            QFile newerXmlFile(newerXmlPath);
+            QVERIFY(newerXmlFile.open(QIODevice::WriteOnly));
+            newerXmlFile.write(R"(<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE MudletPackage><MudletPackage version="1.001"><HostPackage><Host mProxyPassword=""/></HostPackage></MudletPackage>)");
+            newerXmlFile.flush();
+            QVERIFY(newerXmlFile.setFileTime(QDateTime::fromSecsSinceEpoch(1798135200), QFileDevice::FileModificationTime));
+            newerXmlFile.close();
         }
 
         pTabs->setCurrentIndex(0);
@@ -1311,12 +1323,22 @@ private slots:
         QVERIFY2(pZip != nullptr, "Exported profile .zip could not be opened by libzip");
         QStringList zipEntries;
         QByteArray exportedXmlBytes;
+        time_t legacyArchiveMtime = 0;
+        time_t newerArchiveMtime = 0;
         const zip_int64_t count = zip_get_num_entries(pZip, 0);
         for (zip_int64_t i = 0; i < count; ++i) {
             if (const char* name = zip_get_name(pZip, static_cast<zip_uint64_t>(i), 0)) {
                 const QString entryName = QString::fromUtf8(name);
                 zipEntries << entryName;
-                if (entryName == qsl("%1/current/24-12-2026#18-00-00.xml").arg(tplSource)) {
+                zip_stat_t st;
+                if (zip_stat_index(pZip, static_cast<zip_uint64_t>(i), 0, &st) == 0 && (st.valid & ZIP_STAT_MTIME)) {
+                    if (entryName == qsl("%1/current/01-01-2020#12-00-00.xml").arg(tplSource)) {
+                        legacyArchiveMtime = st.mtime;
+                    } else if (entryName == qsl("%1/current/24-12-2026#18-00-00.xml").arg(tplSource)) {
+                        newerArchiveMtime = st.mtime;
+                    }
+                }
+                if (entryName == qsl("%1/current/01-01-2020#12-00-00.xml").arg(tplSource)) {
                     if (zip_file* zf = zip_fopen_index(pZip, static_cast<zip_uint64_t>(i), 0)) {
                         char buf[4096];
                         zip_int64_t n = 0;
@@ -1333,7 +1355,10 @@ private slots:
         QVERIFY2(zipEntries.contains(qsl("%1/url").arg(tplSource)), qPrintable(zipEntries.join(qsl(", "))));
         QVERIFY2(zipEntries.contains(qsl("%1/port").arg(tplSource)), qPrintable(zipEntries.join(qsl(", "))));
         QVERIFY2(zipEntries.contains(qsl("%1/tags").arg(tplSource)), qPrintable(zipEntries.join(qsl(", "))));
+        QVERIFY2(zipEntries.contains(qsl("%1/current/01-01-2020#12-00-00.xml").arg(tplSource)), qPrintable(zipEntries.join(qsl(", "))));
         QVERIFY2(zipEntries.contains(qsl("%1/current/24-12-2026#18-00-00.xml").arg(tplSource)), qPrintable(zipEntries.join(qsl(", "))));
+        QVERIFY2(legacyArchiveMtime > 0 && newerArchiveMtime > legacyArchiveMtime,
+                 qPrintable(qsl("Sanitized older XML save must preserve its earlier mtime (%1 < %2)").arg(static_cast<qint64>(legacyArchiveMtime)).arg(static_cast<qint64>(newerArchiveMtime))));
         QVERIFY2(!exportedXmlBytes.contains("legacy-proxy-secret"), "Exported XML MUST strip legacy mProxyPassword secrets!");
         QVERIFY2(exportedXmlBytes.contains(R"(mProxyPassword="")"), "Expected sanitized empty mProxyPassword attribute in exported XML");
         QVERIFY2(!zipEntries.contains(qsl("%1/password").arg(tplSource)), "Exported .zip MUST NOT include password!");
