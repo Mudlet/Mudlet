@@ -28,6 +28,7 @@
 #include <memory>
 #include <optional>
 #include <QColor>
+#include <QDateTime>
 #include <QHash>
 #include <QPointer>
 #include <QRegularExpression>

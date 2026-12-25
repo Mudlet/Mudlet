@@ -7138,11 +7138,10 @@ void dlgConnectionProfiles::finishImport(const MudletWebImport::Result& result)
     }
 
     // They are the player's own now, and easier found there than in the whole catalog
-    if (mpTabBar->isVisible() && mpTabBar->currentIndex() != scmMyGamesTab) {
+    if (mpTabBar && mpTabBar->currentIndex() != scmMyGamesTab) {
         mpTabBar->setCurrentIndex(scmMyGamesTab);
-    } else {
-        fillout_form();
     }
+    fillout_form();
     const auto imported = findData(*listWidget_profiles, result.profiles.constFirst(), csmNameRole);
     if (!imported.isEmpty()) {
         if (listWidget_profiles->currentItem() == imported.constFirst()) {
