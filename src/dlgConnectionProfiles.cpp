@@ -50,6 +50,7 @@
 #include <QRegularExpression>
 #include <QDataStream>
 #include <QSaveFile>
+#include <QScopeGuard>
 #include <QScopedValueRollback>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -100,9 +101,12 @@
 #include <QTime>
 #include <QTimeZone>
 #include <QToolButton>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <array>
+#include <cstdlib>
+#include <cstring>
 #include <zip.h>
 #include <chrono>
 #include <functional>
@@ -132,6 +136,7 @@ static constexpr char scmSettingsKey_splitterState[] = "connectionDialogSplitter
 static constexpr char scmSettingsKey_archivedProfiles[] = "connectionDialogArchivedProfiles";
 static constexpr char scmSettingsKey_hiddenCatalogGames[] = "connectionDialogHiddenCatalogGames";
 static constexpr char scmSettingsKey_liveServerStatus[] = "connectionDialogLiveServerStatus";
+static constexpr char scmSettingsKey_keychainPasswordProfiles[] = "connectionDialogKeychainPasswordProfiles";
 static constexpr char scmSettingsGroup_lastPlayed[] = "connectionDialogLastPlayed";
 static constexpr char scmSettingsGroup_playCount[] = "connectionDialogPlayCount";
 
@@ -142,8 +147,10 @@ static constexpr int scmListThumbWidth = 56;
 static constexpr int scmListThumbHeight = 26;
 static constexpr int scmListMonogramSize = 32;
 static constexpr int scmListStarBox = 22;
-static constexpr int scmCatalogSubtitleMetaRole = Qt::UserRole + 30;
-static constexpr int scmDraftProfileRole = Qt::UserRole + 31;
+static constexpr int scmCatalogSubtitleMetaRole = Qt::UserRole + 32;
+static constexpr int scmDraftProfileRole = Qt::UserRole + 33;
+static_assert(scmCatalogSubtitleMetaRole > dlgConnectionProfiles::csmLiveLatencyMsRole);
+static_assert(scmDraftProfileRole > scmCatalogSubtitleMetaRole);
 
 #if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
 static constexpr Qt::CaseSensitivity scmProfileFsCase = Qt::CaseInsensitive;
@@ -676,6 +683,13 @@ void ProfileChipDelegate::setHighlightQuery(const QString& query)
 QString ProfileChipDelegate::highlightQuery() const
 {
     return mHighlightQuery;
+}
+
+void ProfileChipDelegate::clearPixmapCache()
+{
+    if (mpImpl) {
+        mpImpl->pixmapCache.clear();
+    }
 }
 
 QColor ProfileChipDelegate::haloInk() const
@@ -1536,6 +1550,24 @@ static QString suggestedProfileExportFileName(const QString& profileName)
     return qsl("%1-mudlet-profile.zip").arg(sanitized);
 }
 
+static QByteArray stripLegacyXmlSecrets(const QByteArray& rawXml)
+{
+    if (!rawXml.contains("mProxyPassword")) {
+        return rawXml;
+    }
+    QString text = QString::fromUtf8(rawXml);
+    static const QRegularExpression proxyPassAttrRx(qsl(R"(\bmProxyPassword\s*=\s*(?:"[^"]*"|'[^']*'))"));
+    text.replace(proxyPassAttrRx, qsl(R"(mProxyPassword="")"));
+    return text.toUtf8();
+}
+
+static QString profileBackupDirectoryPath(const QString& profileName)
+{
+    const QString backupsRoot = QDir(MudletApp::getMudletPath(enums::mainPath)).filePath(qsl("profile-backups"));
+    const QString encodedName = QString::fromLatin1(QUrl::toPercentEncoding(profileName));
+    return QDir(backupsRoot).filePath(qsl("profile-%1").arg(encodedName));
+}
+
 static bool exportProfileFolderToZip(const QString& profileName, const QString& archivePathFileName, QString* pErrorMessage)
 {
     const QString profilesPath = MudletApp::getMudletPath(enums::profilesPath);
@@ -1568,6 +1600,18 @@ static bool exportProfileFolderToZip(const QString& profileName, const QString& 
         files.insert(relative, path);
     }
 
+    const bool hasSavedXml = std::any_of(files.keyBegin(), files.keyEnd(), [](const QString& relative) {
+        const QStringList segments = relative.split(QLatin1Char('/'));
+        return segments.size() == 2 && segments.at(0) == qsl("current") && segments.at(1).endsWith(qsl(".xml"), Qt::CaseInsensitive);
+    });
+    if (!hasSavedXml) {
+        if (pErrorMessage) {
+            //: Error message when exporting or backing up a profile that has never been opened and saved (no current/*.xml exists yet); %1 is profile name
+            *pErrorMessage = dlgConnectionProfiles::tr("Open \"%1\" and save it at least once before exporting or backing up (no saved profile XML exists yet).").arg(profileName);
+        }
+        return false;
+    }
+
     int zipError = 0;
     zip* archive = zip_open(archivePathFileName.toUtf8().constData(), ZIP_CREATE | ZIP_TRUNCATE, &zipError);
     if (!archive) {
@@ -1583,7 +1627,37 @@ static bool exportProfileFolderToZip(const QString& profileName, const QString& 
 
     const QString root = profileName + QLatin1Char('/');
     for (const auto& [relative, path] : files.asKeyValueRange()) {
-        zip_source* source = zip_source_file(archive, path.toUtf8().constData(), 0, -1);
+        zip_source* source = nullptr;
+        if (relative.endsWith(qsl(".xml"), Qt::CaseInsensitive)) {
+            QFile xmlFile(path);
+            if (!xmlFile.open(QIODevice::ReadOnly)) {
+                if (pErrorMessage) {
+                    *pErrorMessage = xmlFile.errorString();
+                }
+                zip_discard(archive);
+                return false;
+            }
+            const QByteArray sanitized = stripLegacyXmlSecrets(xmlFile.readAll());
+            void* buffer = nullptr;
+            if (!sanitized.isEmpty()) {
+                buffer = std::malloc(static_cast<size_t>(sanitized.size()));
+                if (!buffer) {
+                    if (pErrorMessage) {
+                        //: Error message when exporting a profile .zip runs out of memory reading an XML file
+                        *pErrorMessage = dlgConnectionProfiles::tr("Out of memory while preparing \"%1\".").arg(relative);
+                    }
+                    zip_discard(archive);
+                    return false;
+                }
+                std::memcpy(buffer, sanitized.constData(), static_cast<size_t>(sanitized.size()));
+            }
+            source = zip_source_buffer(archive, buffer, static_cast<zip_uint64_t>(sanitized.size()), buffer ? 1 : 0);
+            if (!source) {
+                std::free(buffer);
+            }
+        } else {
+            source = zip_source_file(archive, path.toUtf8().constData(), 0, -1);
+        }
         if (!source) {
             if (pErrorMessage) {
                 *pErrorMessage = QString::fromUtf8(zip_strerror(archive));
@@ -1732,6 +1806,8 @@ struct dlgConnectionProfiles::RedesignState
     QCheckBox* pQuickConnectSave = nullptr;
     QToolButton* pQuickConnectDuplicateChip = nullptr;
     QString quickConnectDuplicateProfile;
+    QString pendingQuickConnectProfile;
+    QSet<QString> knownKeychainPasswordProfiles;
     QScrollArea* pInspectorScroll = nullptr;
     QWidget* pInspectorContent = nullptr;
     QWidget* pInspectorHeader = nullptr;
@@ -2203,6 +2279,12 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
         mpState->liveServerStatusEnabled = pSettings->value(QLatin1String(scmSettingsKey_liveServerStatus), false).toBool();
         const QStringList savedCollapsed = pSettings->value(QLatin1String(scmSettingsKey_collapsedServers)).toStringList();
         mpState->collapsedServerGroups = QSet<QString>(savedCollapsed.cbegin(), savedCollapsed.cend());
+        const QStringList savedKeychainProfiles = pSettings->value(QLatin1String(scmSettingsKey_keychainPasswordProfiles)).toStringList();
+        for (const QString& prof : savedKeychainProfiles) {
+            if (!prof.trimmed().isEmpty()) {
+                mpState->knownKeychainPasswordProfiles.insert(prof.trimmed().toLower());
+            }
+        }
     }
     mpState->pGroupByServerChip->setChecked(mpState->groupByServer);
     pQuickFlow->addWidget(mpState->pGroupByServerChip);
@@ -2696,6 +2778,12 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
             mpTabBar->setCurrentIndex(scmMyGamesTab);
         }
         clearAllFilters();
+        mpState->pendingQuickConnectProfile = profileName;
+        const auto clearPendingQuickConnect = qScopeGuard([this]() {
+            if (mpState) {
+                mpState->pendingQuickConnectProfile.clear();
+            }
+        });
         fillout_form();
         const auto items = findData(*listWidget_profiles, profileName, csmNameRole);
         if (!items.isEmpty()) {
@@ -3783,7 +3871,12 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     setAcceptDrops(true);
     connect(remove_profile_button, &QAbstractButton::clicked, this, &dlgConnectionProfiles::slot_deleteProfile);
     connect(profile_name_entry, &QLineEdit::textChanged, this, &dlgConnectionProfiles::slot_updateName);
-    connect(profile_name_entry, &QLineEdit::editingFinished, this, &dlgConnectionProfiles::slot_saveName);
+    connect(profile_name_entry, &QLineEdit::editingFinished, this, [this]() {
+        if (mpState && mpState->creatingNewProfile) {
+            return;
+        }
+        slot_saveName();
+    });
     connect(host_name_entry, &QLineEdit::textChanged, this, &dlgConnectionProfiles::slot_updateUrl);
     connect(host_name_entry, &QLineEdit::editingFinished, this, [this]() {
         const QString text = host_name_entry->text();
@@ -4417,6 +4510,9 @@ void dlgConnectionProfiles::slot_startTutorial()
 void dlgConnectionProfiles::accept()
 {
     if (validName && validUrl && validPort) {
+        if (mpState && mpState->creatingNewProfile) {
+            slot_saveName();
+        }
         // Hiding the dialog is left to ensurePasswordLoadedThenConnect(): a load that has to wait
         // for the keychain keeps it on screen instead
         ensurePasswordLoadedThenConnect(true);
@@ -4425,6 +4521,9 @@ void dlgConnectionProfiles::accept()
 
 void dlgConnectionProfiles::slot_load()
 {
+    if (mpState && mpState->creatingNewProfile && validName) {
+        slot_saveName();
+    }
     ensurePasswordLoadedThenConnect(false);
 }
 
@@ -4606,7 +4705,10 @@ void dlgConnectionProfiles::slot_updateDescription()
 
     QListWidgetItem* pItem = listWidget_profiles->currentItem();
     if (pItem) {
-        writeProfileData(pItem->data(csmNameRole).toString(), qsl("description"), description);
+        const QString profileName = pItem->data(csmNameRole).toString();
+        if (writeProfileData(profileName, qsl("description"), description).first) {
+            refreshProfileFilterFlags(profileName);
+        }
 
         // don't display custom profile descriptions as a tooltip, as passwords could be stored in there
     }
@@ -4668,9 +4770,13 @@ void dlgConnectionProfiles::slot_updatePassword(const QString& pass)
     } else {
         // Recorded process-wide, so an earlier failure is cleared before this save is asked about
         SecureStringUtils::takeUnprotectedSecretPath();
-        if (saveProfileDetail(profileName, qsl("password"), pass).first && !SecureStringUtils::takeUnprotectedSecretPath().isEmpty()) {
-            //: Shown in the connection dialog when a password was saved but its file could not be made unreadable to other users of the computer. %1 is a profile name.
-            showNotification(tr("The password for '%1' was saved, but other accounts on this computer can still read it.").arg(profileName), notificationAreaIconLabelWarning);
+        const bool saved = saveProfileDetail(profileName, qsl("password"), pass).first;
+        if (saved) {
+            if (!SecureStringUtils::takeUnprotectedSecretPath().isEmpty()) {
+                //: Shown in the connection dialog when a password was saved but its file could not be made unreadable to other users of the computer. %1 is a profile name.
+                showNotification(tr("The password for '%1' was saved, but other accounts on this computer can still read it.").arg(profileName), notificationAreaIconLabelWarning);
+            }
+            refreshProfileFilterFlags(profileName);
         }
     }
 }
@@ -4690,6 +4796,9 @@ void dlgConnectionProfiles::writeSecurePassword(const QString& profile, const QS
     credManager->storePassword(profile, "character", pass, [credManager, profile, safeThis](bool success, const QString& errorMessage) {
         if (success) {
             qDebug() << "dlgConnectionProfiles: Successfully stored password for profile" << profile;
+            if (safeThis) {
+                safeThis->setKnownKeychainPassword(profile, true);
+            }
             // The store reports success even if other accounts can still read the file, so check separately,
             // asking the manager that did this store so the answer is about this password.
             const QString unprotectedPath = credManager->unprotectedSecretPath();
@@ -4720,10 +4829,14 @@ void dlgConnectionProfiles::deleteSecurePassword(const QString& profile)
 {
     // Use async API for QtKeychain integration with file fallback
     auto* credManager = new CredentialManager(this);
+    QPointer<dlgConnectionProfiles> safeThis = this;
 
-    credManager->removePassword(profile, "character", [credManager, profile](bool success, const QString& errorMessage) {
+    credManager->removePassword(profile, "character", [credManager, profile, safeThis](bool success, const QString& errorMessage) {
         if (success) {
             qDebug() << "dlgConnectionProfiles: Successfully removed password for profile" << profile;
+            if (safeThis) {
+                safeThis->setKnownKeychainPassword(profile, false);
+            }
         } else {
             qWarning() << "dlgConnectionProfiles: Failed to remove password for profile" << profile << ":" << errorMessage;
         }
@@ -5145,6 +5258,9 @@ void dlgConnectionProfiles::continueProfileSave(QListWidgetItem* pItem, const QS
             archived.replace(archIdx, newProfileName);
             pinSettings.setValue(QLatin1String(scmSettingsKey_archivedProfiles), archived);
         }
+        if (mpState && mpState->knownKeychainPasswordProfiles.remove(currentProfileEditName.toLower())) {
+            setKnownKeychainPassword(newProfileName, true);
+        }
     }
 
     // if this was a previously deleted profile, restore it
@@ -5248,6 +5364,9 @@ void dlgConnectionProfiles::slot_activeTabChanged(const int index)
     const QString previousSelection = pCurrentItem ? pCurrentItem->data(csmNameRole).toString() : QString();
 
     fillout_form();
+    if (showingOnlyMyProfiles() && liveServerStatusEnabled()) {
+        startLiveServerStatusProbes(false);
+    }
 
     if (previousSelection.isEmpty()) {
         return;
@@ -5449,6 +5568,7 @@ bool dlgConnectionProfiles::profileRemovable(const QString& profile) const
 
 void dlgConnectionProfiles::reallyDeleteProfile(const QString& profile)
 {
+    setKnownKeychainPassword(profile, false);
     const QString profilesPath = MudletApp::getMudletPath(enums::profilesPath);
     const QString profileFolder = profileFolderPath(profilesPath, profile);
     if (profileFolder.isEmpty()) {
@@ -6094,6 +6214,9 @@ void dlgConnectionProfiles::slot_itemClicked(QListWidgetItem* pItem)
 // (re-)creates the dialogs profile list
 void dlgConnectionProfiles::fillout_form()
 {
+    if (mpProfileChipDelegate) {
+        mpProfileChipDelegate->clearPixmapCache();
+    }
     listWidget_profiles->clear();
     profile_name_entry->clear();
     host_name_entry->clear();
@@ -6105,7 +6228,9 @@ void dlgConnectionProfiles::fillout_form()
         if (!tempProfiles.isEmpty()) {
             QStringList remainingTemp;
             for (const QString& tempName : tempProfiles) {
-                if (HostManager::self() && HostManager::self()->getHost(tempName)) {
+                if ((HostManager::self() && HostManager::self()->getHost(tempName))
+                    || (mpState && !mpState->pendingQuickConnectProfile.isEmpty() && tempName.compare(mpState->pendingQuickConnectProfile, Qt::CaseInsensitive) == 0)
+                    || (!mPendingProfileLoad.isEmpty() && tempName.compare(mPendingProfileLoad, Qt::CaseInsensitive) == 0)) {
                     remainingTemp.append(tempName);
                     continue;
                 }
@@ -6525,11 +6650,15 @@ void dlgConnectionProfiles::generateCustomProfile(const QString& profileName) co
 // event loop run cannot hold on to one.
 void dlgConnectionProfiles::setIconOfListedProfile(const QString& profileName, const QIcon& icon) const
 {
+    if (mpProfileChipDelegate) {
+        mpProfileChipDelegate->clearPixmapCache();
+    }
     const auto pItems = findData(*listWidget_profiles, profileName, csmNameRole);
     if (pItems.isEmpty()) {
         return;
     }
     pItems.first()->setIcon(icon);
+    listWidget_profiles->viewport()->update();
 }
 
 // Empty when nothing is selected. The context-menu actions re-check rather than
@@ -6749,15 +6878,15 @@ void dlgConnectionProfiles::slot_setCustomIcon()
     }
 
     // the file dialog ran a nested event loop, so the current item may have moved
+    const QString savedPath = MudletApp::getMudletPath(enums::profileDataItemPath, profileName, qsl("profileicon"));
     const auto pItems = findData(*listWidget_profiles, profileName, csmNameRole);
     if (!pItems.isEmpty()) {
-        const QString savedPath = MudletApp::getMudletPath(enums::profileDataItemPath, profileName, qsl("profileicon"));
         pItems.first()->setData(csmIconPathRole, savedPath);
         pItems.first()->setData(csmIconBrokenRole, false);
     }
     setIconOfListedProfile(profileName, chipIcon(QPixmap(imageLocation), devicePixelRatioF()));
     if (selectedProfileName() == profileName) {
-        updateInspectorBanner(profileName, imageLocation);
+        updateInspectorBanner(profileName, savedPath);
     }
 }
 void dlgConnectionProfiles::slot_setCustomColor()
@@ -8328,8 +8457,7 @@ void dlgConnectionProfiles::populateItemMetadata(QListWidgetItem* pItem, const Q
     pItem->setData(csmTagsRole, hasFolder ? readProfileTags(profileName) : QStringList());
     pItem->setData(csmArchivedRole, hasFolder && isProfileArchivedOnDisk(profileName));
     const bool hasNotes = hasFolder && !readProfileData(profileName, qsl("description")).trimmed().isEmpty();
-    const bool hasPassword =
-            hasFolder && (!readProfileData(profileName, qsl("password")).isEmpty() || QFileInfo::exists(qsl("%1/profiles/%2/passwords/character").arg(MudletApp::credentialFilesRoot(), profileName)));
+    const bool hasPassword = hasFolder && profileHasKnownPassword(profileName);
     pItem->setData(csmHasNotesRole, hasNotes);
     pItem->setData(csmHasPasswordRole, hasPassword);
     if (mpState && mpState->liveServerStatusEnabled && hasFolder && !host.isEmpty() && !port.isEmpty()) {
@@ -8734,6 +8862,84 @@ void dlgConnectionProfiles::sortProfileListItems()
     }
 }
 
+bool dlgConnectionProfiles::profileHasKnownPassword(const QString& profileName) const
+{
+    if (profileName.isEmpty()) {
+        return false;
+    }
+    if (!readProfileData(profileName, qsl("password")).isEmpty()) {
+        return true;
+    }
+    if (QFileInfo::exists(qsl("%1/profiles/%2/passwords/character").arg(MudletApp::credentialFilesRoot(), profileName))) {
+        return true;
+    }
+    if (auto* pSettings = MudletApp::getQSettings()) {
+        if (!pSettings->value(qsl("profiles/%1/password").arg(profileName)).toString().isEmpty()) {
+            return true;
+        }
+    }
+    return mpState && mpState->knownKeychainPasswordProfiles.contains(profileName.toLower());
+}
+
+void dlgConnectionProfiles::setKnownKeychainPassword(const QString& profileName, const bool hasPassword)
+{
+    if (!mpState || profileName.isEmpty()) {
+        return;
+    }
+    const QString key = profileName.toLower();
+    const bool changed = hasPassword ? !mpState->knownKeychainPasswordProfiles.contains(key) : mpState->knownKeychainPasswordProfiles.contains(key);
+    if (changed) {
+        if (hasPassword) {
+            mpState->knownKeychainPasswordProfiles.insert(key);
+        } else {
+            mpState->knownKeychainPasswordProfiles.remove(key);
+        }
+        if (auto* pSettings = MudletApp::getQSettings()) {
+            QStringList persisted(mpState->knownKeychainPasswordProfiles.cbegin(), mpState->knownKeychainPasswordProfiles.cend());
+            persisted.sort();
+            if (persisted.isEmpty()) {
+                pSettings->remove(QLatin1String(scmSettingsKey_keychainPasswordProfiles));
+            } else {
+                pSettings->setValue(QLatin1String(scmSettingsKey_keychainPasswordProfiles), persisted);
+            }
+        }
+    }
+    refreshProfileFilterFlags(profileName);
+}
+
+void dlgConnectionProfiles::refreshProfileFilterFlags(const QString& profileName)
+{
+    if (profileName.isEmpty() || !listWidget_profiles) {
+        return;
+    }
+    const auto pItems = findData(*listWidget_profiles, profileName, csmNameRole);
+    if (pItems.isEmpty()) {
+        return;
+    }
+    const QString folder = profileFolderPath(MudletApp::getMudletPath(enums::profilesPath), profileName);
+    const bool hasFolder = !folder.isEmpty() && QDir(folder).exists();
+    const bool hasNotes = hasFolder && !readProfileData(profileName, qsl("description")).trimmed().isEmpty();
+    const bool hasPassword = hasFolder && profileHasKnownPassword(profileName);
+    bool changed = false;
+    for (QListWidgetItem* pItem : pItems) {
+        if (static_cast<RowKind>(pItem->data(csmRowKindRole).toInt()) != RowKind::Profile) {
+            continue;
+        }
+        if (pItem->data(csmHasNotesRole).toBool() != hasNotes) {
+            pItem->setData(csmHasNotesRole, hasNotes);
+            changed = true;
+        }
+        if (pItem->data(csmHasPasswordRole).toBool() != hasPassword) {
+            pItem->setData(csmHasPasswordRole, hasPassword);
+            changed = true;
+        }
+    }
+    if (changed) {
+        updateQuickFiltersVisibility();
+        applyFilterVisibility();
+    }
+}
+
 void dlgConnectionProfiles::updateQuickFiltersVisibility()
 {
     if (!mpQuickFiltersBar || !mpPinnedFilterChip) {
@@ -9134,6 +9340,13 @@ bool dlgConnectionProfiles::createCharacterAltProfile(const QString& sourceProfi
         }
         return false;
     }
+    if (!MudletApp::profileNameUsableAsIs(trimmedName)) {
+        if (pError) {
+            //: Validation error in Add character / alt dialog when profile name is not usable as a folder name (e.g. "." or ".."); %1 is profile name
+            *pError = tr("\"%1\" cannot be used as a profile name.").arg(trimmedName);
+        }
+        return false;
+    }
     if (trimmedName == scmSelfTestProfile) {
         if (pError) {
             //: Validation error in Add character / alt dialog when user picks the reserved self-test profile name
@@ -9206,7 +9419,60 @@ bool dlgConnectionProfiles::createCharacterAltProfile(const QString& sourceProfi
     const QString sourceFolder = profileFolderPath(profilesRoot, sourceProfile);
     const bool sourceOnDisk = !sourceFolder.isEmpty() && QDir(sourceFolder).exists();
     if (copySettings && sourceOnDisk) {
-        copyProfileSettingsOnly(sourceProfile, trimmedName);
+        const QDir oldXmlDir(MudletApp::getMudletPath(enums::profileXmlFilesPath, sourceProfile));
+        const QStringList xmlEntries = oldXmlDir.entryList({qsl("*.xml")}, QDir::Files | QDir::NoDotAndDotDot, QDir::Time);
+        if (!xmlEntries.isEmpty()) {
+            const QString srcXmlPath = oldXmlDir.absoluteFilePath(xmlEntries.first());
+            QFile srcXmlFile(srcXmlPath);
+            if (srcXmlFile.open(QIODevice::ReadOnly)) {
+                const QByteArray sanitizedXml = stripLegacyXmlSecrets(srcXmlFile.readAll());
+                const QDir newXmlDir(MudletApp::getMudletPath(enums::profileXmlFilesPath, trimmedName));
+                if (newXmlDir.mkpath(newXmlDir.absolutePath())) {
+                    QSaveFile dstXmlFile(newXmlDir.absoluteFilePath(xmlEntries.first()));
+                    if (dstXmlFile.open(QIODevice::WriteOnly)) {
+                        dstXmlFile.write(sanitizedXml);
+                        dstXmlFile.commit();
+                    }
+                }
+            }
+        }
+
+        const QDir srcRootDir(sourceFolder);
+        const QString profilesCanonical = QFileInfo(profilesRoot).canonicalFilePath();
+        QDirIterator subWalk(sourceFolder, QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+        while (subWalk.hasNext()) {
+            const QString srcPath = subWalk.next();
+            const QString relative = srcRootDir.relativeFilePath(srcPath);
+            const QString top = relative.section(QLatin1Char('/'), 0, 0);
+            if (relative == top || top == qsl("current") || top == qsl("passwords") || top == qsl("log") || top == qsl("tmp")) {
+                continue;
+            }
+            const QString canonical = subWalk.fileInfo().canonicalFilePath();
+            if (canonical.isEmpty() || isExportExcludedRelativePath(relative)) {
+                continue;
+            }
+            if (subWalk.fileInfo().isSymLink() && !profilesCanonical.isEmpty() && canonical.startsWith(profilesCanonical + QLatin1Char('/'))
+                && isExportExcludedRelativePath(canonical.mid(profilesCanonical.size() + 1).section(QLatin1Char('/'), 1))) {
+                continue;
+            }
+            const QString dstPath = QDir(newProfilePath).filePath(relative);
+            QDir().mkpath(QFileInfo(dstPath).absolutePath());
+            if (!QFileInfo::exists(dstPath)) {
+                if (relative.endsWith(qsl(".xml"), Qt::CaseInsensitive)) {
+                    QFile inFile(srcPath);
+                    if (inFile.open(QIODevice::ReadOnly)) {
+                        QSaveFile outFile(dstPath);
+                        if (outFile.open(QIODevice::WriteOnly)) {
+                            outFile.write(stripLegacyXmlSecrets(inFile.readAll()));
+                            outFile.commit();
+                        }
+                    }
+                } else {
+                    QFile::copy(srcPath, dstPath);
+                }
+            }
+        }
+
         const QStringList sourceTags = readProfileTags(sourceProfile);
         if (!sourceTags.isEmpty()) {
             writeProfileData(trimmedName, qsl("tags"), serializeProfileTags(sourceTags));
@@ -9579,19 +9845,26 @@ bool dlgConnectionProfiles::createProfileBackupSnapshot(const QString& profileNa
         }
         return false;
     }
-    const QString backupsRoot = QDir(MudletApp::getMudletPath(enums::mainPath)).filePath(qsl("profile-backups"));
-    if (!QDir().mkpath(backupsRoot)) {
+    const QString profileBackupDirPath = profileBackupDirectoryPath(profileName);
+    const bool dirExistedBefore = QDir(profileBackupDirPath).exists();
+    if (!QDir().mkpath(profileBackupDirPath)) {
         if (pError) {
             //: Error when the profile-backups directory could not be created
             *pError = tr("Could not create backup directory.");
         }
         return false;
     }
-    QString safeName = profileName;
-    safeName.replace(QRegularExpression(qsl("[^A-Za-z0-9._-]+")), qsl("_"));
-    const QString stamp = QDateTime::currentDateTime().toString(qsl("yyyyMMdd-HHmmss"));
-    const QString archivePath = QDir(backupsRoot).filePath(qsl("%1-%2.zip").arg(safeName, stamp));
+    const QDir profileBackupDir(profileBackupDirPath);
+    const QString stamp = QDateTime::currentDateTime().toString(qsl("yyyyMMdd-HHmmss-zzz"));
+    QString archivePath = profileBackupDir.filePath(qsl("snapshot-%1.zip").arg(stamp));
+    int suffix = 2;
+    while (QFileInfo::exists(archivePath)) {
+        archivePath = profileBackupDir.filePath(qsl("snapshot-%1-%2.zip").arg(stamp).arg(suffix++));
+    }
     if (!exportProfileFolderToZip(profileName, archivePath, pError)) {
+        if (!dirExistedBefore) {
+            QDir().rmdir(profileBackupDirPath);
+        }
         return false;
     }
     if (pBackupPath) {
@@ -9605,18 +9878,23 @@ QStringList dlgConnectionProfiles::listProfileBackupSnapshots(const QString& pro
     if (profileName.isEmpty()) {
         return {};
     }
-    const QString backupsRoot = QDir(MudletApp::getMudletPath(enums::mainPath)).filePath(qsl("profile-backups"));
-    const QDir dir(backupsRoot);
+    const QDir dir(profileBackupDirectoryPath(profileName));
     if (!dir.exists()) {
         return {};
     }
-    QString safeName = profileName;
-    safeName.replace(QRegularExpression(qsl("[^A-Za-z0-9._-]+")), qsl("_"));
-    const QStringList entries = dir.entryList({qsl("%1-*.zip").arg(safeName)}, QDir::Files, QDir::Time);
+    QFileInfoList infos = dir.entryInfoList({qsl("snapshot-*.zip")}, QDir::Files);
+    std::sort(infos.begin(), infos.end(), [](const QFileInfo& a, const QFileInfo& b) {
+        const QDateTime ma = a.lastModified();
+        const QDateTime mb = b.lastModified();
+        if (ma != mb) {
+            return ma > mb;
+        }
+        return a.fileName() > b.fileName();
+    });
     QStringList paths;
-    paths.reserve(entries.size());
-    for (const QString& fileName : entries) {
-        paths.append(dir.filePath(fileName));
+    paths.reserve(infos.size());
+    for (const QFileInfo& info : std::as_const(infos)) {
+        paths.append(info.absoluteFilePath());
     }
     return paths;
 }
@@ -9827,19 +10105,27 @@ void dlgConnectionProfiles::startLiveServerStatusProbes(const bool forceRefresh)
         mpState->pLiveProbeTimer->start(2500);
 
         if (target.tls) {
-            auto* pSsl = new QSslSocket(this);
-            mpState->pLiveProbeSocket = pSsl;
-            connect(pSsl, &QSslSocket::encrypted, this, [this, finishTarget]() {
-                const int ms = qMax(1, static_cast<int>(mpState ? mpState->liveProbeElapsed.elapsed() : 1));
-                finishTarget(1, ms);
-            });
-            connect(pSsl, &QSslSocket::sslErrors, this, [pSsl](const QList<QSslError>&) {
-                pSsl->ignoreSslErrors();
-            });
-            connect(pSsl, &QAbstractSocket::errorOccurred, this, [finishTarget](QAbstractSocket::SocketError) {
+#if !defined(QT_NO_SSL)
+            if (QSslSocket::supportsSsl()) {
+                auto* pSsl = new QSslSocket(this);
+                mpState->pLiveProbeSocket = pSsl;
+                connect(pSsl, &QSslSocket::encrypted, this, [this, finishTarget]() {
+                    const int ms = qMax(1, static_cast<int>(mpState ? mpState->liveProbeElapsed.elapsed() : 1));
+                    finishTarget(1, ms);
+                });
+                connect(pSsl, &QSslSocket::sslErrors, this, [pSsl](const QList<QSslError>&) {
+                    pSsl->ignoreSslErrors();
+                });
+                connect(pSsl, &QAbstractSocket::errorOccurred, this, [finishTarget](QAbstractSocket::SocketError) {
+                    finishTarget(-1, 0);
+                });
+                pSsl->connectToHostEncrypted(target.host, target.port);
+            } else {
                 finishTarget(-1, 0);
-            });
-            pSsl->connectToHostEncrypted(target.host, target.port);
+            }
+#else
+            finishTarget(-1, 0);
+#endif
         } else {
             auto* pTcp = new QTcpSocket(this);
             mpState->pLiveProbeSocket = pTcp;
@@ -10659,6 +10945,9 @@ void dlgConnectionProfiles::slot_loadPasswordAsync()
                     // only the missing keychain service it reports on every read
                     readFailed = readFailed || outcome == CredentialManager::ReadOutcome::Unavailable;
 #endif
+                    if (outcome == CredentialManager::ReadOutcome::NothingStored) {
+                        setKnownKeychainPassword(profile_name, false);
+                    }
                     passwordRetrieved(profile_name, success, retrievedPassword, errorMessage, readFailed);
 
                     credManager->deleteLater();
@@ -10681,6 +10970,9 @@ void dlgConnectionProfiles::slot_loadPasswordAsync()
 
 void dlgConnectionProfiles::passwordRetrieved(const QString& profileName, bool success, const QString& password, const QString& errorMessage, bool readFailed)
 {
+    if (success) {
+        setKnownKeychainPassword(profileName, !password.isEmpty());
+    }
     const bool profileStillSelected = listWidget_profiles->currentItem() && listWidget_profiles->currentItem()->data(csmNameRole).toString() == profileName;
     bool passwordUnreadable = false;
 
@@ -10766,6 +11058,9 @@ void dlgConnectionProfiles::passwordArrivedLate(const QString& profileName, bool
     // encrypted file's copy answered at the deadline, which a keychain write leaves older
     const bool profileStillSelected = listWidget_profiles->currentItem() && listWidget_profiles->currentItem()->data(csmNameRole).toString() == profileName;
     const bool typedInMeantime = character_password_entry->isModified() && !character_password_entry->text().isEmpty();
+    if (!password.isEmpty()) {
+        setKnownKeychainPassword(profileName, true);
+    }
     if (!password.isEmpty() && profileStillSelected && !typedInMeantime) {
         const QSignalBlocker blocker(character_password_entry);
         character_password_entry->setText(password);

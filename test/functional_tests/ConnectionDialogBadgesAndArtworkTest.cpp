@@ -765,6 +765,34 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY2(!QDir(MudletApp::getMudletPath(enums::profileHomePath, tempProf)).exists(), "Closed one-off temporary Quick Connect profile was not cleaned up on dialog refresh");
 
+        // 4. Quick Connect with "Save to My profiles" unchecked must NOT delete its temp profile before launching
+        {
+            QTcpServer qcServer;
+            QVERIFY(qcServer.listen(QHostAddress::LocalHost, 0));
+            const quint16 qcPort = qcServer.serverPort();
+            pQcSave->setChecked(false);
+            pQcInput->setText(qsl("127.0.0.1:%1").arg(qcPort));
+            QCoreApplication::processEvents();
+            QSignalSpy loadSpy(pDialog, &dlgConnectionProfiles::signal_load_profile);
+            pQcGo->click();
+            QCoreApplication::processEvents();
+            QVERIFY2(loadSpy.count() >= 1, "Quick Connect with Save unchecked failed to launch (temp profile was deleted prematurely)");
+            const QString launchedName = loadSpy.first().at(0).toString();
+            QVERIFY2(HostManager::self() && HostManager::self()->getHost(launchedName) != nullptr, "Quick Connect did not open a Host for the temporary profile");
+            mudlet::self()->requestProfileClose(launchedName);
+            QCoreApplication::processEvents();
+            QDir(MudletApp::getMudletPath(enums::profileHomePath, launchedName)).removeRecursively();
+            MudletApp::getQSettings()->remove(qsl("connectionDialogTemporaryProfiles"));
+            mudlet::self()->slot_showConnectionDialog();
+            QCoreApplication::processEvents();
+            pDialog = dialog();
+            QVERIFY(pDialog);
+            pQcInput = pDialog->findChild<QLineEdit*>(qsl("connectionQuickConnectInput"));
+            QVERIFY(pQcInput);
+            pDialog->fillout_form();
+            QCoreApplication::processEvents();
+        }
+
         pQcInput->clear();
         QCoreApplication::processEvents();
     }
@@ -1191,6 +1219,13 @@ private slots:
             QVERIFY(pwFile.open(QIODevice::WriteOnly));
             pwFile.write("topsecret");
         }
+        QVERIFY(QDir().mkpath(qsl("%1/current").arg(MudletApp::getMudletPath(enums::profileHomePath, tplSource))));
+        {
+            QFile xmlFile(qsl("%1/current/24-12-2026#18-00-00.xml").arg(MudletApp::getMudletPath(enums::profileHomePath, tplSource)));
+            QVERIFY(xmlFile.open(QIODevice::WriteOnly));
+            xmlFile.write(
+                    R"(<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE MudletPackage><MudletPackage version="1.001"><HostPackage><Host mProxyPassword="legacy-proxy-secret"/></HostPackage></MudletPackage>)");
+        }
 
         pTabs->setCurrentIndex(0);
         pDialog->fillout_form();
@@ -1208,9 +1243,16 @@ private slots:
         QVERIFY(!pNewBanner->isVisible());
         QVERIFY(pDialog->findData(*pDialog->listWidget_profiles, dlgConnectionProfiles::tr("new profile name"), dlgConnectionProfiles::csmNameRole).isEmpty());
 
-        // Create from template pre-fills host/port and copies tags (never secrets) on Create profile
+        // Create from template pre-fills host/port and copies tags (never secrets) on Create profile;
+        // losing focus on profile_name_entry while in draft mode MUST NOT prematurely commit the draft
         pDialog->slot_addProfile();
         QCoreApplication::processEvents();
+        pDialog->profile_name_entry->setText(createdName);
+        emit pDialog->profile_name_entry->editingFinished();
+        QCoreApplication::processEvents();
+        QVERIFY2(pNewBanner->isVisible(), "Focus loss during new-profile draft must not commit or hide Create/Cancel banner");
+        QVERIFY2(!QDir(MudletApp::getMudletPath(enums::profileHomePath, createdName)).exists(), "Draft profile folder must not be created before clicking Create");
+
         const int tplIdx = pTemplateCombo->findData(tplSource);
         QVERIFY2(tplIdx > 0, "Saved profile should appear in the Start from template dropdown");
         pTemplateCombo->setCurrentIndex(tplIdx);
@@ -1218,7 +1260,6 @@ private slots:
         QCOMPARE(pDialog->host_name_entry->text(), qsl("template.example.org"));
         QCOMPARE(pDialog->port_entry->text(), qsl("4321"));
 
-        pDialog->profile_name_entry->setText(createdName);
         pCreateBtn->click();
         QCoreApplication::processEvents();
         QVERIFY(!pNewBanner->isVisible());
@@ -1278,10 +1319,22 @@ private slots:
         zip* pZip = zip_open(exportedZip.toUtf8().constData(), ZIP_RDONLY, &zipErr);
         QVERIFY2(pZip != nullptr, "Exported profile .zip could not be opened by libzip");
         QStringList zipEntries;
+        QByteArray exportedXmlBytes;
         const zip_int64_t count = zip_get_num_entries(pZip, 0);
         for (zip_int64_t i = 0; i < count; ++i) {
             if (const char* name = zip_get_name(pZip, static_cast<zip_uint64_t>(i), 0)) {
-                zipEntries << QString::fromUtf8(name);
+                const QString entryName = QString::fromUtf8(name);
+                zipEntries << entryName;
+                if (entryName == qsl("%1/current/24-12-2026#18-00-00.xml").arg(tplSource)) {
+                    if (zip_file* zf = zip_fopen_index(pZip, static_cast<zip_uint64_t>(i), 0)) {
+                        char buf[4096];
+                        zip_int64_t n = 0;
+                        while ((n = zip_fread(zf, buf, sizeof(buf))) > 0) {
+                            exportedXmlBytes.append(buf, static_cast<qsizetype>(n));
+                        }
+                        zip_fclose(zf);
+                    }
+                }
             }
         }
         zip_close(pZip);
@@ -1289,6 +1342,9 @@ private slots:
         QVERIFY2(zipEntries.contains(qsl("%1/url").arg(tplSource)), qPrintable(zipEntries.join(qsl(", "))));
         QVERIFY2(zipEntries.contains(qsl("%1/port").arg(tplSource)), qPrintable(zipEntries.join(qsl(", "))));
         QVERIFY2(zipEntries.contains(qsl("%1/tags").arg(tplSource)), qPrintable(zipEntries.join(qsl(", "))));
+        QVERIFY2(zipEntries.contains(qsl("%1/current/24-12-2026#18-00-00.xml").arg(tplSource)), qPrintable(zipEntries.join(qsl(", "))));
+        QVERIFY2(!exportedXmlBytes.contains("legacy-proxy-secret"), "Exported XML MUST strip legacy mProxyPassword secrets!");
+        QVERIFY2(exportedXmlBytes.contains(R"(mProxyPassword="")"), "Expected sanitized empty mProxyPassword attribute in exported XML");
         QVERIFY2(!zipEntries.contains(qsl("%1/password").arg(tplSource)), "Exported .zip MUST NOT include password!");
         QVERIFY2(!zipEntries.contains(qsl("%1/encryption_key").arg(tplSource)), "Exported .zip MUST NOT include encryption_key!");
         QVERIFY2(!zipEntries.contains(qsl("%1/passwords/nested").arg(tplSource)), "Exported .zip MUST NOT include passwords/ directory!");
@@ -2784,11 +2840,30 @@ private slots:
             QVERIFY2(pMoreBtn->isVisible() && pMoreBtn->isEnabled(), "More menu must be available for Featured Games catalog entries so Add character / alt is reachable");
 
             QString altErr;
+            QVERIFY2(!pDialog->createCharacterAltProfile(qsl("Achaea"), qsl("."), qsl("Dot"), false, &altErr), "Dot name '.' must be rejected by alt creation");
+            QVERIFY2(!pDialog->createCharacterAltProfile(qsl("Achaea"), qsl(".."), qsl("DotDot"), false, &altErr), "Parent dot name '..' must be rejected by alt creation");
             QVERIFY2(pDialog->createCharacterAltProfile(qsl("Achaea"), altOne, qsl("Gandalf"), true, &altErr), qPrintable(altErr));
             QCOMPARE(pTabs->currentIndex(), 0);
             QCOMPARE(pDialog->readProfileData(altOne, qsl("login")), qsl("Gandalf"));
             QCOMPARE(pDialog->readProfileData(altOne, qsl("url")), qsl("achaea.com"));
             QCOMPARE(pDialog->readProfileData(altOne, qsl("port")), qsl("23"));
+
+            // Populate source altOne with saved triggers/scripts XML (including a legacy proxy secret),
+            // an installed package asset, and a character password so altTwo verifies full non-secret copying
+            QVERIFY(MudletApp::writeProfileData(altOne, qsl("password"), qsl("main-only-pass")).first);
+            QVERIFY(QDir().mkpath(qsl("%1/current").arg(MudletApp::getMudletPath(enums::profileHomePath, altOne))));
+            {
+                QFile xmlFile(qsl("%1/current/24-12-2026#19-00-00.xml").arg(MudletApp::getMudletPath(enums::profileHomePath, altOne)));
+                QVERIFY(xmlFile.open(QIODevice::WriteOnly));
+                xmlFile.write(
+                        R"(<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE MudletPackage><MudletPackage version="1.001"><HostPackage><Host mProxyPassword="alt-proxy-secret"/></HostPackage><TriggerPackage><Trigger><name>CombatAlert</name></Trigger></TriggerPackage><ScriptPackage><Script><name>AutoHeal</name></Script></ScriptPackage></MudletPackage>)");
+            }
+            QVERIFY(QDir().mkpath(qsl("%1/GuildPkg").arg(MudletApp::getMudletPath(enums::profileHomePath, altOne))));
+            {
+                QFile luaFile(qsl("%1/GuildPkg/init.lua").arg(MudletApp::getMudletPath(enums::profileHomePath, altOne)));
+                QVERIFY(luaFile.open(QIODevice::WriteOnly));
+                luaFile.write("return true\n");
+            }
 
             // Open Add character / alt dialog for saved profile and create a second alt
             pDialog->showAddCharacterAltDialog(altOne);
@@ -2809,6 +2884,19 @@ private slots:
             QCoreApplication::processEvents();
             QCOMPARE(pDialog->readProfileData(altTwo, qsl("login")), qsl("Saruman"));
             QCOMPARE(pDialog->readProfileData(altTwo, qsl("url")), qsl("achaea.com"));
+            QVERIFY2(pDialog->readProfileData(altTwo, qsl("password")).isEmpty(), "Alt profile must never copy character password");
+            const QString altTwoXmlPath = qsl("%1/current/24-12-2026#19-00-00.xml").arg(MudletApp::getMudletPath(enums::profileHomePath, altTwo));
+            QVERIFY2(QFileInfo::exists(altTwoXmlPath), "Alt profile with Copy triggers/scripts checked must copy latest saved XML");
+            {
+                QFile copiedXml(altTwoXmlPath);
+                QVERIFY(copiedXml.open(QIODevice::ReadOnly));
+                const QByteArray xmlBytes = copiedXml.readAll();
+                QVERIFY(xmlBytes.contains("CombatAlert"));
+                QVERIFY(xmlBytes.contains("AutoHeal"));
+                QVERIFY2(!xmlBytes.contains("alt-proxy-secret"), "Alt XML copy must strip legacy mProxyPassword");
+            }
+            QVERIFY2(QFileInfo::exists(qsl("%1/GuildPkg/init.lua").arg(MudletApp::getMudletPath(enums::profileHomePath, altTwo))),
+                     "Alt profile with Copy triggers/scripts checked must copy installed package folders");
 
             QDir(MudletApp::getMudletPath(enums::profileHomePath, altOne)).removeRecursively();
             QDir(MudletApp::getMudletPath(enums::profileHomePath, altTwo)).removeRecursively();
@@ -3119,11 +3207,16 @@ private slots:
         {
             const QString richProf = qsl("RoadmapRichProfile");
             const QString bareProf = qsl("RoadmapBareProfile");
+            const QString spaceProf = qsl("Backup A B");
+            const QString underProf = qsl("Backup A_B");
+            const QString shortProf = qsl("Backup A");
+            const QString dashProf = qsl("Backup A-B");
             const auto cleanupProfiles = qScopeGuard([&]() {
-                QDir(MudletApp::getMudletPath(enums::profileHomePath, richProf)).removeRecursively();
-                QDir(MudletApp::getMudletPath(enums::profileHomePath, bareProf)).removeRecursively();
-                for (const QString& snap : pDialog->listProfileBackupSnapshots(richProf)) {
-                    QFile::remove(snap);
+                for (const QString& prof : {richProf, bareProf, spaceProf, underProf, shortProf, dashProf}) {
+                    QDir(MudletApp::getMudletPath(enums::profileHomePath, prof)).removeRecursively();
+                    for (const QString& snap : pDialog->listProfileBackupSnapshots(prof)) {
+                        QFile::remove(snap);
+                    }
                 }
                 pDialog->setLiveServerStatusEnabled(false);
                 pDialog->fillout_form();
@@ -3137,6 +3230,13 @@ private slots:
             QVERIFY(MudletApp::writeProfileData(richProf, qsl("port"), QString::number(localServer.serverPort())).first);
             QVERIFY(MudletApp::writeProfileData(richProf, qsl("description"), qsl("Main healer notes")).first);
             QVERIFY(MudletApp::writeProfileData(richProf, qsl("password"), qsl("demo-secret")).first);
+            QVERIFY(QDir().mkpath(qsl("%1/current").arg(MudletApp::getMudletPath(enums::profileHomePath, richProf))));
+            {
+                QFile xmlFile(qsl("%1/current/24-12-2026#20-00-00.xml").arg(MudletApp::getMudletPath(enums::profileHomePath, richProf)));
+                QVERIFY(xmlFile.open(QIODevice::WriteOnly));
+                xmlFile.write(
+                        R"(<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE MudletPackage><MudletPackage version="1.001"><HostPackage><Host mProxyPassword="backup-proxy-secret"/></HostPackage></MudletPackage>)");
+            }
             QVERIFY(MudletApp::writeProfileData(bareProf, qsl("url"), qsl("bare.example.org")).first);
             QVERIFY(MudletApp::writeProfileData(bareProf, qsl("port"), qsl("4000")).first);
 
@@ -3165,6 +3265,23 @@ private slots:
             QVERIFY2(isProfileVisible(richProf), "Profile with notes should match Has notes filter");
             QVERIFY2(!isProfileVisible(bareProf), "Profile without notes should be filtered out by Has notes");
             pNotesChip->click();
+            QCoreApplication::processEvents();
+
+            // Live notes edit updates Has notes filter immediately without rebuilding the list
+            const auto bareItems = pDialog->findData(*pDialog->listWidget_profiles, bareProf, dlgConnectionProfiles::csmNameRole);
+            QVERIFY(!bareItems.isEmpty());
+            pDialog->listWidget_profiles->setCurrentItem(bareItems.first());
+            pDialog->slot_itemClicked(bareItems.first());
+            pDialog->mud_description_textedit->setPlainText(qsl("Freshly added note"));
+            QCoreApplication::processEvents();
+            pNotesChip->click();
+            QCoreApplication::processEvents();
+            QVERIFY2(isProfileVisible(bareProf), "Profile should match Has notes immediately after adding notes");
+            pDialog->mud_description_textedit->clear();
+            QCoreApplication::processEvents();
+            QVERIFY2(!isProfileVisible(bareProf), "Profile should stop matching Has notes immediately after clearing notes");
+            pNotesChip->click();
+            QCoreApplication::processEvents();
 
             pPassChip->click();
             QCoreApplication::processEvents();
@@ -3174,6 +3291,7 @@ private slots:
             QCoreApplication::processEvents();
 
             // Opt-in live server status probe reaches our localhost TCP listener and reports online latency
+            // without colliding with draft role flags, and automatically resumes when switching back from Featured Games
             QVERIFY(!pDialog->liveServerStatusEnabled());
             pDialog->setLiveServerStatusEnabled(true);
             QVERIFY(pDialog->liveServerStatusEnabled());
@@ -3184,24 +3302,78 @@ private slots:
                              },
                              4000),
                      "Expected localhost TCP probe to mark profile online");
+            {
+                const auto found = pDialog->findData(*pDialog->listWidget_profiles, richProf, dlgConnectionProfiles::csmNameRole);
+                QVERIFY(!found.isEmpty());
+                QVERIFY(found.first()->data(dlgConnectionProfiles::csmLiveLatencyMsRole).toInt() > 0);
+                // Switching Featured Games -> My profiles with Live status saved ON must restore online probe state
+                pTabs->setCurrentIndex(1);
+                QCoreApplication::processEvents();
+                pTabs->setCurrentIndex(0);
+                QCoreApplication::processEvents();
+                QVERIFY2(QTest::qWaitFor(
+                                 [&]() {
+                                     const auto refound = pDialog->findData(*pDialog->listWidget_profiles, richProf, dlgConnectionProfiles::csmNameRole);
+                                     return !refound.isEmpty() && refound.first()->data(dlgConnectionProfiles::csmLiveReachStateRole).toInt() == 1;
+                                 },
+                                 4000),
+                         "Expected switching back to My profiles with Live status ON to probe/apply live status");
+            }
             pDialog->setLiveServerStatusEnabled(false);
             QVERIFY(!pDialog->liveServerStatusEnabled());
 
-            // One-click timestamped .zip backup snapshot creates archive and lists newest first
+            // Connection-only profile (no current/*.xml) must fail backup cleanly rather than creating an unrestorable .zip
+            QString bareBackupPath;
+            QString bareBackupErr;
+            QVERIFY2(!pDialog->createProfileBackupSnapshot(bareProf, &bareBackupPath, &bareBackupErr), "Backup must refuse connection-only profiles with no current/*.xml");
+            QVERIFY2(!bareBackupErr.isEmpty(), "Expected explanatory error when refusing connection-only backup");
+
+            // One-click timestamped .zip backup snapshot creates distinct non-overwriting archives,
+            // strips legacy mProxyPassword, and isolates similarly named profiles (A B vs A_B, A vs A-B)
             QString backupZipPath;
+            QString backupZipPath2;
             QString backupErr;
             QVERIFY2(pDialog->createProfileBackupSnapshot(richProf, &backupZipPath, &backupErr), qPrintable(backupErr));
+            QVERIFY2(pDialog->createProfileBackupSnapshot(richProf, &backupZipPath2, &backupErr), qPrintable(backupErr));
             QVERIFY(QFileInfo::exists(backupZipPath));
+            QVERIFY(QFileInfo::exists(backupZipPath2));
+            QVERIFY2(backupZipPath != backupZipPath2, "Back-to-back backup snapshots must not overwrite each other");
             const QStringList snaps = pDialog->listProfileBackupSnapshots(richProf);
-            QVERIFY2(snaps.contains(backupZipPath), qPrintable(snaps.join(qsl(", "))));
+            QVERIFY2(snaps.contains(backupZipPath) && snaps.contains(backupZipPath2), qPrintable(snaps.join(qsl(", "))));
+
+            for (const QString& prof : {spaceProf, underProf, shortProf, dashProf}) {
+                QVERIFY(MudletApp::writeProfileData(prof, qsl("url"), qsl("iso.example.org")).first);
+                QVERIFY(MudletApp::writeProfileData(prof, qsl("port"), qsl("4000")).first);
+                QVERIFY(QDir().mkpath(qsl("%1/current").arg(MudletApp::getMudletPath(enums::profileHomePath, prof))));
+                QFile xf(qsl("%1/current/save.xml").arg(MudletApp::getMudletPath(enums::profileHomePath, prof)));
+                QVERIFY(xf.open(QIODevice::WriteOnly));
+                xf.write(R"(<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE MudletPackage><MudletPackage version="1.001"/>)");
+            }
+            QString spPath, unPath, shPath, daPath;
+            QVERIFY(pDialog->createProfileBackupSnapshot(spaceProf, &spPath, &backupErr));
+            QVERIFY(pDialog->createProfileBackupSnapshot(underProf, &unPath, &backupErr));
+            QVERIFY(pDialog->createProfileBackupSnapshot(shortProf, &shPath, &backupErr));
+            QVERIFY(pDialog->createProfileBackupSnapshot(dashProf, &daPath, &backupErr));
+            QCOMPARE(pDialog->listProfileBackupSnapshots(spaceProf), QStringList{spPath});
+            QCOMPARE(pDialog->listProfileBackupSnapshots(underProf), QStringList{unPath});
+            QCOMPARE(pDialog->listProfileBackupSnapshots(shortProf), QStringList{shPath});
+            QCOMPARE(pDialog->listProfileBackupSnapshots(dashProf), QStringList{daPath});
 
             // Empty Main Window "Continue playing" recents strip displays our saved profiles
+            // and clicking a recent button actually opens a closed saved profile via openProfile()
             pMain->refreshEmptyMainWindowRecents();
             QCoreApplication::processEvents();
             auto* pRecentsSec = pMain->findChild<QWidget*>(qsl("mainEmptyRecentsSection"));
             auto* pRecentBtn0 = pMain->findChild<QToolButton*>(qsl("mainEmptyRecentBtn_0"));
             QVERIFY2(pRecentsSec && pRecentsSec->isVisibleTo(pMain), "Expected Continue playing recents strip on empty main window");
             QVERIFY2(pRecentBtn0 != nullptr && !pRecentBtn0->property("recentProfileName").toString().isEmpty(), "Expected at least one quick-launch recent profile button");
+            const QString recentTarget = pRecentBtn0->property("recentProfileName").toString();
+            QVERIFY(!HostManager::self()->getHost(recentTarget));
+            pRecentBtn0->click();
+            QCoreApplication::processEvents();
+            QVERIFY2(HostManager::self()->getHost(recentTarget) != nullptr, qPrintable(qsl("Clicking Continue playing recent button did not open closed profile '%1'").arg(recentTarget)));
+            pMain->requestProfileClose(recentTarget);
+            QCoreApplication::processEvents();
         }
 
         // Section 3: Main Toolbar customizer (density presets + hide/reset), global Command Palette (Ctrl+K),
