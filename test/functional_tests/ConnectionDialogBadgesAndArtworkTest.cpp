@@ -1708,7 +1708,7 @@ private slots:
             dirty.insert(qsl("APPDIR"), qsl("/tmp/.mount_MudletXYZ"));
             dirty.insert(qsl("APPIMAGE"), qsl("/opt/Mudlet.AppImage"));
             dirty.insert(qsl("PYTHONHOME"), qsl("/tmp/.mount_MudletXYZ/usr"));
-            dirty.insert(qsl("LD_LIBRARY_PATH"), qsl("/tmp/.mount_MudletXYZ/lib:/usr/local/lib"));
+            dirty.insert(qsl("LD_LIBRARY_PATH"), qsl("/tmp/.mount_MudletXYZ/lib%1/usr/local/lib").arg(QDir::listSeparator()));
             dirty.insert(qsl("QT_PLUGIN_PATH"), qsl("/tmp/.mount_MudletXYZ/plugins"));
             dirty.insert(qsl("PATH"), qsl("/usr/bin:/bin"));
 
@@ -1817,6 +1817,8 @@ private slots:
         }
 
         // 4. End-to-end provider dropdown, parallel All dispatch, session resume, error+Retry, and Cancel
+        // POSIX #!/bin/sh stub scripts cannot be invoked directly via QProcess on Windows.
+#ifndef Q_OS_WIN
         QTemporaryDir tempDir;
         QVERIFY(tempDir.isValid());
         const QString inboxDir = tempDir.filePath(qsl("inbox"));
@@ -2073,6 +2075,7 @@ private slots:
         QVERIFY(controller.store()->setMessageStatus(resolvedUserId, qsl("resolved")));
         QVERIFY(controller.store()->clearResolved() >= 2);
         QVERIFY(controller.store()->messageById(resolvedUserId).id.isEmpty());
+#endif // !Q_OS_WIN
         for (const DevFeedbackMessage& remaining : controller.store()->messages(qsl("all"))) {
             QVERIFY2(remaining.inReplyTo != resolvedUserId, "clearResolved() left behind an orphaned assistant reply");
         }
@@ -2294,6 +2297,7 @@ private slots:
             QCOMPARE(pRebuildBtn->property(uiDesign::scmProp_primaryButton).toBool(), true);
 
             // Dispatch in All Providers mode with Deep effort -> both reply, Markdown renders, and Apply chip appears
+#ifndef Q_OS_WIN
             auto* pCombo = pPanel->findChild<QComboBox*>(qsl("devChatProviderCombo"));
             auto* pComposer = pPanel->findChild<QPlainTextEdit*>(qsl("devChatComposer"));
             auto* pSendBtn = pPanel->findChild<QPushButton*>(qsl("devChatSendBtn"));
@@ -2359,6 +2363,7 @@ private slots:
                 const QStringList clArgs = QString::fromUtf8(clArgsFile.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
                 QVERIFY2(clArgs.contains(qsl("acceptEdits")), "Clicking Apply on a read-only plan must invoke that provider with edit permission");
             }
+#endif // !Q_OS_WIN
             pPanel->close();
         }
 
@@ -2604,7 +2609,8 @@ private slots:
                                         .arg(pBuildBar->isVisible())
                                         .arg(pBuildStatus->text(), pNoticeLbl ? pNoticeLbl->text() : QString())));
 
-            // Feature 1: Build log dialog + Send error to AI in edit mode
+            // Feature 1 & 2: Build log dialog + Send error to AI + One-click /bin/sh Test chip
+#ifndef Q_OS_WIN
             pPanel->setBuildFailureForTesting(qsl("src/demo.cpp:42: error: expected ';' before '}' token\n"));
             QCoreApplication::processEvents();
             QVERIFY(pBuildBar->isVisible());
@@ -2664,6 +2670,7 @@ private slots:
                              },
                              6000),
                      "Expected Fix failure with AI to dispatch the test log");
+#endif // !Q_OS_WIN
 
             // Feature 3: Before / After visual diff capture & Attach After to Dev Chat
             QImage beforeShot(160, 100, QImage::Format_ARGB32);
