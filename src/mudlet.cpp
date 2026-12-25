@@ -33,6 +33,9 @@
 
 #include "CredentialManager.h"
 #include "DarkTheme.h"
+#ifdef INCLUDE_DEV_FEEDBACK_TOOLS
+#include "DevFeedbackTools.h"
+#endif
 #include "FontManager.h"
 #include "HostDialogs.h"
 #if defined(Q_OS_LINUX) && !defined(INCLUDE_UPDATER)
@@ -2091,6 +2094,16 @@ void mudlet::init()
         mpShortcutsManager->registerShortcut(qsl("Switch to profile %1").arg(i + 1), tr("Switch to profile %1").arg(i + 1), &mKeySequencesSwitchToProfile[i]);
     }
     readLateSettings(*MudletApp::getQSettings());
+#ifdef INCLUDE_DEV_FEEDBACK_TOOLS
+    // Initialize the in-app Dev Chat & drawable annotation tools and attach to MCP if already running.
+    if (auto* pDevFeedback = DevFeedbackController::initialize(this)) {
+#ifdef INCLUDE_MCPSERVER
+        if (mpMCPServer) {
+            pDevFeedback->attachToMCPServer(mpMCPServer.data());
+        }
+#endif
+    }
+#endif
     // The previous line will set an option used in the slot method:
     connect(mpMainToolBar, &QToolBar::visibilityChanged, this, &mudlet::slot_handleToolbarVisibilityChanged);
     connect(mpMainToolBar->toggleViewAction(), &QAction::triggered, this, &mudlet::slot_toolbarToggleActionTriggered);
@@ -5536,6 +5549,9 @@ void mudlet::fitMainToolBar(const int overrideWidth)
         if (!pWidget) {
             continue;
         }
+        if (pWidget->objectName() == qsl("devFeedbackToolBarSpacer")) {
+            continue;
+        }
         ++visibleItemCount;
         if (pAction->isSeparator()) {
             separatorWidth += qMax(5, pWidget->sizeHint().width());
@@ -5615,9 +5631,9 @@ void mudlet::fitMainToolBar(const int overrideWidth)
     qreal chosenPt = basePt;
 
     if (availW > 0 && basePt > 0.0 && totalWidthFor(baseFont, chosenAir) > availW) {
-        // Step down gently in 0.5pt increments down to a readable floor so all toolbar buttons fit
-        // without overflow; if even the readable floor cannot fit (e.g. a very narrow split window),
-        // keep the base font and let ToolBarOverflow fold cleanly.
+        // Step down gently in 0.5pt increments down to a readable floor so all buttons (and a docked
+        // DevFeedbackPill) fit without overflow; if even the readable floor cannot fit (e.g. a very
+        // narrow split window), keep the base font and let ToolBarOverflow fold cleanly.
         const qreal minPt = qMax(7.5, qMin(basePt, 8.0));
         bool fitted = false;
         for (qreal pt = basePt; pt >= minPt - 0.01; pt -= 0.5) {
@@ -6267,6 +6283,11 @@ bool mudlet::setMCPEnabled(const bool enabled, const quint16 port, QString& erro
         // port (or shutting down beside it) must not cut that instance off.
         TMCPBridge::removeDiscoveryFileIfStale(confPath);
     }
+#ifdef INCLUDE_DEV_FEEDBACK_TOOLS
+    if (auto* pDevFeedback = DevFeedbackController::instance(); pDevFeedback && pDevFeedback->chatPanel()) {
+        pDevFeedback->chatPanel()->refreshMcpStatus();
+    }
+#endif
     return started;
 }
 
@@ -6288,6 +6309,11 @@ bool mudlet::startMCPServer(const bool enabled, const quint16 port, QString& err
         // on, and until they do there is no reason to carry the MCP machinery around.
         mpMCPServer.reset(new TMCPServer());
     }
+#ifdef INCLUDE_DEV_FEEDBACK_TOOLS
+    if (auto* pDevFeedback = DevFeedbackController::instance()) {
+        pDevFeedback->attachToMCPServer(mpMCPServer.data());
+    }
+#endif
 
     if (mpMCPServer->running() && mpMCPServer->getPort() == port) {
         mMCPLastError.clear();

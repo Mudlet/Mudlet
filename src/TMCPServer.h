@@ -21,7 +21,9 @@
  ***************************************************************************/
 
 #include <QHttpServerResponse>
+#include <QJsonArray>
 #include <QJsonObject>
+#include <QList>
 #include <QObject>
 #include <QString>
 
@@ -46,6 +48,32 @@ struct MCPStartResult
 {
     bool started = false;
     QString error;
+};
+
+// One content item returned by an extra MCP tool (plain text or base64-encoded image).
+struct MCPToolContent
+{
+    QString type;
+    QString text;
+    QString data;
+    QString mimeType;
+};
+
+struct MCPExtraToolResult
+{
+    bool success = false;
+    QList<MCPToolContent> content;
+};
+
+// Extension seam so GUI modules (like dev-feedback annotation & UI inspection tools) can register
+// additional MCP tools on TMCPServer without pulling QtWidgets into mudlet_core / headless builds.
+class IMCPToolProvider
+{
+public:
+    virtual ~IMCPToolProvider() = default;
+    virtual QJsonArray availableTools() const = 0;
+    virtual bool hasTool(const QString& toolName) const = 0;
+    virtual MCPExtraToolResult callTool(const QString& toolName, const QJsonObject& arguments) = 0;
 };
 
 // A Model Context Protocol server speaking revision 2026-07-28 over Streamable HTTP.
@@ -86,6 +114,9 @@ public:
     // Answers one JSON-RPC message. Public because it is the protocol seam - see MCPReply.
     // pathToken carries the secret when it arrived in the URL rather than in a header.
     MCPReply handleMessage(const QByteArray& requestBody, const QHttpHeaders& headers, const QString& pathToken = QString());
+
+    void registerToolProvider(IMCPToolProvider* provider);
+    void unregisterToolProvider(IMCPToolProvider* provider);
 
     static constexpr const char* MCP_PROTOCOL_VERSION = "2026-07-28";
     static constexpr const char* MCP_SERVER_NAME = "mudlet";
@@ -141,6 +172,7 @@ private:
     QHttpServerResponse respondToPost(const QHttpServerRequest& request, const QString& pathToken = QString());
 
     TMCPLuaBridge* mpLuaBridge;
+    QList<IMCPToolProvider*> mToolProviders;
     QString mAuthToken;
     // Recreated on every start: QHttpServer has no way to drop a route or unbind a
     // socket, so a restart would otherwise stack a second copy of each route.

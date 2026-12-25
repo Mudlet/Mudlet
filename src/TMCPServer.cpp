@@ -310,18 +310,48 @@ MCPReply TMCPServer::discover(const QJsonValue& id) const
     payload[qsl("supportedVersions")] = QJsonArray{QString::fromLatin1(MCP_PROTOCOL_VERSION)};
     payload[qsl("capabilities")] = capabilities;
     //: Shown to an AI model to explain what this MCP server is for. "Lua" and "MUD" are proper nouns.
-    payload[qsl("instructions")] = tr("Runs Lua inside Mudlet, a MUD client. Use it to inspect and drive a player's "
-                                      "session: read the map, windows, triggers, aliases and variables, and send "
-                                      "commands to the game.");
+    QString instructions = tr("Runs Lua inside Mudlet, a MUD client. Use it to inspect and drive a player's "
+                              "session: read the map, windows, triggers, aliases and variables, and send "
+                              "commands to the game.");
+    if (!mToolProviders.isEmpty()) {
+        //: Appended to MCP server instructions when Mudlet's integrated UI Dev Chat & Annotation tools are registered.
+        instructions += qsl(" ")
+                        + tr("Also exposes integrated UI Dev Chat and on-app annotation tools (dev_chat_list, dev_annotation_get, "
+                             "dev_chat_reply, ui_screenshot, ui_inspect_widgets, dev_annotations_trigger) for inspecting live Qt "
+                             "widgets, reading user-annotated problem areas, and replying directly into Mudlet's Dev Chat panel.");
+    }
+    payload[qsl("instructions")] = instructions;
     payload[qsl("ttlMs")] = csmCacheTtlMs;
     payload[qsl("cacheScope")] = qsl("private");
     return result(id, payload);
 }
 
+void TMCPServer::registerToolProvider(IMCPToolProvider* provider)
+{
+    if (provider && !mToolProviders.contains(provider)) {
+        mToolProviders.append(provider);
+    }
+}
+
+void TMCPServer::unregisterToolProvider(IMCPToolProvider* provider)
+{
+    mToolProviders.removeAll(provider);
+}
+
 MCPReply TMCPServer::listTools(const QJsonValue& id) const
 {
+    QJsonArray tools = mpLuaBridge->getAvailableTools();
+    for (const IMCPToolProvider* provider : mToolProviders) {
+        if (!provider) {
+            continue;
+        }
+        const QJsonArray extra = provider->availableTools();
+        for (const QJsonValue& tool : extra) {
+            tools.append(tool);
+        }
+    }
     QJsonObject payload;
-    payload[qsl("tools")] = mpLuaBridge->getAvailableTools();
+    payload[qsl("tools")] = tools;
     payload[qsl("ttlMs")] = csmCacheTtlMs;
     payload[qsl("cacheScope")] = qsl("private");
     return result(id, payload);
@@ -330,7 +360,18 @@ MCPReply TMCPServer::listTools(const QJsonValue& id) const
 MCPReply TMCPServer::callTool(const QJsonValue& id, const QJsonObject& params)
 {
     const QString toolName = params.value(qsl("name")).toString();
-    if (!mpLuaBridge->hasTool(toolName)) {
+    const bool isLuaTool = mpLuaBridge->hasTool(toolName);
+    IMCPToolProvider* matchingProvider = nullptr;
+    if (!isLuaTool) {
+        for (IMCPToolProvider* provider : mToolProviders) {
+            if (provider && provider->hasTool(toolName)) {
+                matchingProvider = provider;
+                break;
+            }
+        }
+    }
+
+    if (!isLuaTool && !matchingProvider) {
         //: Sent to an MCP client that asked for a tool this server does not offer. %1 is the tool name it asked for.
         return error(id, InvalidParams, tr("Unknown tool: %1").arg(toolName));
     }
@@ -342,6 +383,33 @@ MCPReply TMCPServer::callTool(const QJsonValue& id, const QJsonObject& params)
     if (!argumentsValue.isUndefined() && !argumentsValue.isNull() && !argumentsValue.isObject()) {
         //: Sent to an MCP client that put something other than an object in a tool call's "arguments". Keep 'arguments' as-is, it names a protocol field.
         return error(id, InvalidParams, tr("The 'arguments' field must be an object."));
+    }
+
+    if (matchingProvider) {
+        const MCPExtraToolResult extraResult = matchingProvider->callTool(toolName, argumentsValue.toObject());
+        QJsonArray contentArray;
+        for (const MCPToolContent& item : extraResult.content) {
+            QJsonObject entry;
+            if (item.type == qsl("image")) {
+                entry[qsl("type")] = qsl("image");
+                entry[qsl("data")] = item.data;
+                entry[qsl("mimeType")] = item.mimeType.isEmpty() ? qsl("image/png") : item.mimeType;
+            } else {
+                entry[qsl("type")] = qsl("text");
+                entry[qsl("text")] = item.text;
+            }
+            contentArray.append(entry);
+        }
+        if (contentArray.isEmpty()) {
+            QJsonObject fallback;
+            fallback[qsl("type")] = qsl("text");
+            fallback[qsl("text")] = QString();
+            contentArray.append(fallback);
+        }
+        QJsonObject payload;
+        payload[qsl("content")] = contentArray;
+        payload[qsl("isError")] = !extraResult.success;
+        return result(id, payload);
     }
 
     const MCPToolResult toolResult = mpLuaBridge->callTool(toolName, argumentsValue.toObject());

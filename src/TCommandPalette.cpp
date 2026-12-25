@@ -19,6 +19,9 @@
 
 #include "TCommandPalette.h"
 
+#ifdef INCLUDE_DEV_FEEDBACK_TOOLS
+#include "DevFeedbackTools.h"
+#endif
 #include "Host.h"
 #include "HostManager.h"
 #include "MudletApp.h"
@@ -252,6 +255,45 @@ void TCommandPalette::collectEntries()
     addEntry(qsl("toolbar_icon_only"), catView, tr("Toolbar Density: Icon-only"), tr("Minimal icon-only toolbar buttons"), QString(), true, [this]() {
         mpMudlet->setMainToolBarDensity(mudlet::MainToolBarDensity::IconOnly);
     });
+
+#ifdef INCLUDE_DEV_FEEDBACK_TOOLS
+    // 4. Developer Annotation & Dev Chat actions
+    //: Command palette category for in-app visual annotation and Dev Chat actions
+    const QString catDev = tr("Dev Studio");
+    addEntry(qsl("dev_annotate"), catDev, tr("Annotate Window"), tr("Draw boxes, arrows, pins, or inspect live Qt widgets"), qsl("Ctrl+Shift+A"), true, []() {
+        if (auto* pCtrl = DevFeedbackController::instance()) {
+            pCtrl->startAnnotation();
+        }
+    });
+    addEntry(qsl("dev_chat"), catDev, tr("Open Dev Chat"), tr("Open the integrated AI Dev Chat & MCP panel"), qsl("Ctrl+Shift+D"), true, []() {
+        if (auto* pCtrl = DevFeedbackController::instance()) {
+            pCtrl->showChatPanel();
+        }
+    });
+    addEntry(qsl("dev_pair"), catDev, tr("Capture Dark + Light Pair"), tr("Snap the active window in both themes with contrast audit"), QString(), true, []() {
+        if (auto* pCtrl = DevFeedbackController::instance()) {
+            pCtrl->captureDarkLightPair();
+        }
+    });
+    addEntry(qsl("dev_dock_pill"), catDev, tr("Toggle Dev Pill Toolbar Dock"), tr("Dock or undock the Annotate / Dev Chat pill in the main toolbar"), QString(), true, []() {
+        if (auto* pCtrl = DevFeedbackController::instance()) {
+            const bool docked = pCtrl->launcherPill() && pCtrl->launcherPill()->dockedInToolBar();
+            pCtrl->setLauncherPillDocked(!docked);
+        }
+    });
+    const bool pillShownOnStartup = DevFeedbackController::showLauncherPillOnStartup();
+    addEntry(qsl("dev_toggle_pill_startup"),
+             catDev,
+             pillShownOnStartup ? tr("Hide Annotate / Dev Chat Pill on Startup") : tr("Show Annotate / Dev Chat Pill on Startup"),
+             pillShownOnStartup ? tr("Hide the pill now and keep it off on load (Ctrl+Shift+A/D still work)") : tr("Show the Annotate / Dev Chat launcher pill now and on startup"),
+             QString(),
+             true,
+             [pillShownOnStartup]() {
+                 if (auto* pCtrl = DevFeedbackController::instance()) {
+                     pCtrl->setShowLauncherPillOnStartup(!pillShownOnStartup);
+                 }
+             });
+#endif
 }
 
 void TCommandPalette::populateFilteredList(const QString& query)

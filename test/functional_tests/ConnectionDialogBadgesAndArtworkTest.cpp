@@ -27,12 +27,18 @@
  */
 
 #include "ChipRow.h"
+#ifdef INCLUDE_DEV_FEEDBACK_TOOLS
+#include "DevFeedbackTools.h"
+#endif
 #include "HostManager.h"
 #include "MudletApp.h"
 #include "PixelTestHelper.h"
 #include "ProfileSessionTestHelper.h"
 #include "TCommandPalette.h"
 #include "TGameDetails.h"
+#ifdef INCLUDE_MCPSERVER
+#include "TMCPServer.h"
+#endif
 #include "dlgConnectionProfiles.h"
 #include "mudlet.h"
 #include "uiDesign.h"
@@ -49,6 +55,9 @@
 #include <QDragLeaveEvent>
 #include <QFileInfo>
 #include <QFrame>
+#ifdef INCLUDE_MCPSERVER
+#include <QHttpHeaders>
+#endif
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -1380,13 +1389,1012 @@ private slots:
         QCoreApplication::processEvents();
     }
 
-
-    void test_profileShortcutsMoreMenuAndCustomAccentSwatch()
+#ifdef INCLUDE_DEV_FEEDBACK_TOOLS
+    void test_devFeedbackOverlayInspectorAndMcpTools()
     {
         auto* pDialog = dialog();
         QVERIFY(pDialog);
         pDialog->show();
         QCoreApplication::processEvents();
+
+        // 1. Widget inspector must strictly redact password fields while exposing normal fields
+        pDialog->host_name_entry->setText(qsl("aardmud.org"));
+        pDialog->character_password_entry->setEchoMode(QLineEdit::Password);
+        pDialog->character_password_entry->setText(qsl("TopSecretPassword99"));
+        QCoreApplication::processEvents();
+
+        const QJsonObject passHit = DevUiInspector::inspectWidget(pDialog, pDialog->character_password_entry);
+        QCOMPARE(passHit.value(qsl("objectName")).toString(), qsl("character_password_entry"));
+        QCOMPARE(passHit.value(qsl("text")).toString(), qsl("[redacted]"));
+        QCOMPARE(passHit.value(qsl("passwordRedacted")).toBool(), true);
+        QVERIFY(!passHit.value(qsl("parentChain")).toArray().isEmpty());
+
+        const QJsonObject hostHit = DevUiInspector::inspectWidget(pDialog, pDialog->host_name_entry);
+        QCOMPARE(hostHit.value(qsl("objectName")).toString(), qsl("host_name_entry"));
+        QCOMPARE(hostHit.value(qsl("text")).toString(), qsl("aardmud.org"));
+        QVERIFY(!hostHit.contains(qsl("passwordRedacted")));
+
+        // Clear typed test password right away
+        pDialog->character_password_entry->clear();
+
+        // 2. Real mouse drawing (Box drag) + Select-mode widget click + Pin on dlgConnectionProfiles,
+        // plus verifying findTargetWindow prefers Profile Manager over empty main window.
+        if (mudlet::self()) {
+            mudlet::self()->show();
+            QCoreApplication::processEvents();
+        }
+        QCOMPARE(DevUiInspector::findTargetWindow(QString(), {}, mudlet::self()), static_cast<QWidget*>(pDialog));
+
+        const QRect hostRect(pDialog->host_name_entry->mapTo(pDialog, QPoint(0, 0)), pDialog->host_name_entry->size());
+        QVERIFY(hostRect.isValid() && !hostRect.isEmpty());
+
+        QImage cleanImg;
+        QImage annotatedImg;
+        QJsonArray annotationsJson;
+        QJsonObject widgetsDump;
+        {
+            DevAnnotationOverlay overlay(pDialog);
+            overlay.show();
+            QCoreApplication::processEvents();
+            QVERIFY(!overlay.testAttribute(Qt::WA_TranslucentBackground));
+
+            // 2a. Real mouse drag with Box tool directly on dlgConnectionProfiles
+            overlay.setActiveTool(DevAnnotationTool::Box);
+            const QPoint dragStart = hostRect.topLeft() + QPoint(2, 2);
+            const QPoint dragEnd = hostRect.bottomRight() - QPoint(2, 2);
+            QTest::mousePress(&overlay, Qt::LeftButton, Qt::NoModifier, dragStart);
+            QTest::mouseMove(&overlay, dragEnd);
+            QTest::mouseRelease(&overlay, Qt::LeftButton, Qt::NoModifier, dragEnd);
+            QCoreApplication::processEvents();
+            QCOMPARE(overlay.shapes().size(), 1);
+            QCOMPARE(overlay.shapes().at(0).tool, DevAnnotationTool::Box);
+            QCOMPARE(overlay.shapes().at(0).widgetHit.value(qsl("objectName")).toString(), qsl("host_name_entry"));
+
+            // 2b. Real mouse click with Select (Inspect) tool selects & outlines the hovered widget
+            overlay.setActiveTool(DevAnnotationTool::Inspect);
+            QTest::mouseMove(&overlay, hostRect.center());
+            QTest::mousePress(&overlay, Qt::LeftButton, Qt::NoModifier, hostRect.center());
+            QTest::mouseRelease(&overlay, Qt::LeftButton, Qt::NoModifier, hostRect.center());
+            QCoreApplication::processEvents();
+            QCOMPARE(overlay.shapes().size(), 2);
+            QCOMPARE(overlay.shapes().at(1).widgetHit.value(qsl("objectName")).toString(), qsl("host_name_entry"));
+            QVERIFY(overlay.shapes().at(1).note.contains(qsl("host_name_entry")));
+
+            // 2c. Pin with custom note
+            DevAnnotationShape pin;
+            pin.tool = DevAnnotationTool::Pin;
+            pin.colorSlot = 2;
+            pin.points = {QPointF(hostRect.center())};
+            pin.note = qsl("Tighten spacing here");
+            overlay.addAnnotationShape(pin);
+            QCOMPARE(overlay.shapes().size(), 3);
+
+            QVERIFY(overlay.buildCapture(cleanImg, annotatedImg, annotationsJson, widgetsDump));
+            QVERIFY(!cleanImg.isNull());
+            QVERIFY(!annotatedImg.isNull());
+            QCOMPARE(cleanImg.size(), annotatedImg.size());
+            QVERIFY2(cleanImg != annotatedImg, "Annotated screenshot must differ visually from the clean capture");
+            QCOMPARE(annotationsJson.size(), 3);
+            QCOMPARE(annotationsJson.at(2).toObject().value(qsl("note")).toString(), qsl("Tighten spacing here"));
+            QVERIFY(widgetsDump.value(qsl("count")).toInt() > 5);
+        }
+        QCoreApplication::processEvents();
+
+        // 3. Persistent feedback store + DevChatPanel staging & disk round-trip
+        QTemporaryDir tempInbox;
+        QVERIFY(tempInbox.isValid());
+        DevFeedbackController controller(tempInbox.path());
+        DevFeedbackStore* pStore = controller.store();
+        QVERIFY(pStore);
+
+        controller.showChatPanel();
+        QVERIFY(controller.chatPanel());
+        auto* pTargetCombo = controller.chatPanel()->findChild<QComboBox*>(qsl("devChatTargetWindowCombo"));
+        QVERIFY(pTargetCombo);
+        QVERIFY(pTargetCombo->count() >= 1);
+        QCOMPARE(controller.chatPanel()->selectedTargetWindow(), static_cast<QWidget*>(pDialog));
+
+        controller.startAnnotation(nullptr);
+        QVERIFY(controller.activeOverlay());
+        QCOMPARE(controller.activeOverlay()->targetWindow(), static_cast<QWidget*>(pDialog));
+        controller.stopAnnotation();
+
+        controller.chatPanel()->stageCapture(pDialog, cleanImg, annotatedImg, annotationsJson, widgetsDump);
+        QCoreApplication::processEvents();
+        auto* pComposer = controller.chatPanel()->findChild<QPlainTextEdit*>(qsl("devChatComposer"));
+        auto* pSendBtn = controller.chatPanel()->findChild<QPushButton*>(qsl("devChatSendBtn"));
+        QVERIFY(pComposer && pSendBtn);
+        pComposer->setPlainText(qsl("Host field padding feels slightly tight on narrow widths"));
+        pSendBtn->click();
+        QCoreApplication::processEvents();
+
+        const QList<DevFeedbackMessage> stored = pStore->messages(qsl("open"));
+        QCOMPARE(stored.size(), 1);
+        const DevFeedbackMessage& firstMsg = stored.first();
+        QCOMPARE(firstMsg.role, qsl("user"));
+        QCOMPARE(firstMsg.status, qsl("open"));
+        QCOMPARE(firstMsg.deliveryState, qsl("saved"));
+        QVERIFY(QFileInfo::exists(firstMsg.cleanImagePath));
+        QVERIFY(QFileInfo::exists(firstMsg.annotatedImagePath));
+        QVERIFY(QFileInfo::exists(firstMsg.widgetsJsonPath));
+
+        // Reload into a separate store instance to confirm chat.json atomic persistence
+        DevFeedbackStore reloadedStore(tempInbox.path());
+        QCOMPARE(reloadedStore.messages(qsl("all")).size(), 1);
+        QCOMPARE(reloadedStore.messageById(firstMsg.id).text, firstMsg.text);
+
+#ifdef INCLUDE_MCPSERVER
+        // 4. End-to-end MCP server integration for all 6 dev feedback tools
+        TMCPServer mcpServer;
+        controller.attachToMCPServer(&mcpServer);
+        const QString version = QString::fromLatin1(TMCPServer::MCP_PROTOCOL_VERSION);
+
+        auto makeHeaders = [&](const QString& method, const QString& toolName = QString()) {
+            QHttpHeaders headers;
+            headers.append("MCP-Protocol-Version", version);
+            headers.append("Mcp-Method", method);
+            if (!toolName.isEmpty()) {
+                headers.append("Mcp-Name", toolName);
+            }
+            headers.append("Authorization", qsl("Bearer %1").arg(mcpServer.authToken()).toUtf8());
+            return headers;
+        };
+        auto callTool = [&](const QString& toolName, const QJsonObject& args) {
+            QJsonObject meta;
+            meta[QString::fromLatin1(TMCPServer::META_PROTOCOL_VERSION)] = version;
+            meta[QString::fromLatin1(TMCPServer::META_CLIENT_CAPABILITIES)] = QJsonObject();
+            QJsonObject params{{qsl("name"), toolName}, {qsl("arguments"), args}, {qsl("_meta"), meta}};
+            QJsonObject req{{qsl("jsonrpc"), qsl("2.0")}, {qsl("id"), 1}, {qsl("method"), qsl("tools/call")}, {qsl("params"), params}};
+            return mcpServer.handleMessage(QJsonDocument(req).toJson(QJsonDocument::Compact), makeHeaders(qsl("tools/call"), toolName));
+        };
+
+        // 4a. tools/list exposes all 6 dev tools
+        {
+            QJsonObject meta{{QString::fromLatin1(TMCPServer::META_PROTOCOL_VERSION), version}, {QString::fromLatin1(TMCPServer::META_CLIENT_CAPABILITIES), QJsonObject()}};
+            QJsonObject req{{qsl("jsonrpc"), qsl("2.0")}, {qsl("id"), 1}, {qsl("method"), qsl("tools/list")}, {qsl("params"), QJsonObject{{qsl("_meta"), meta}}}};
+            const MCPReply reply = mcpServer.handleMessage(QJsonDocument(req).toJson(QJsonDocument::Compact), makeHeaders(qsl("tools/list")));
+            QCOMPARE(reply.status, QHttpServerResponse::StatusCode::Ok);
+            const QJsonArray listed = reply.body.value(qsl("result")).toObject().value(qsl("tools")).toArray();
+            QStringList names;
+            for (const QJsonValue& v : listed) {
+                names.append(v.toObject().value(qsl("name")).toString());
+            }
+            QVERIFY(names.contains(qsl("dev_chat_list")));
+            QVERIFY(names.contains(qsl("dev_annotation_get")));
+            QVERIFY(names.contains(qsl("dev_chat_reply")));
+            QVERIFY(names.contains(qsl("ui_screenshot")));
+            QVERIFY(names.contains(qsl("ui_inspect_widgets")));
+            QVERIFY(names.contains(qsl("dev_annotations_trigger")));
+        }
+
+        // 4b. dev_chat_list returns the open user message and marks it 'seen' live in Dev Chat
+        {
+            const MCPReply reply = callTool(qsl("dev_chat_list"), QJsonObject{{qsl("status"), qsl("open")}});
+            QCOMPARE(reply.status, QHttpServerResponse::StatusCode::Ok);
+            const QJsonObject res = reply.body.value(qsl("result")).toObject();
+            QCOMPARE(res.value(qsl("isError")).toBool(), false);
+            const QJsonObject payload = QJsonDocument::fromJson(res.value(qsl("content")).toArray().at(0).toObject().value(qsl("text")).toString().toUtf8()).object();
+            QCOMPARE(payload.value(qsl("totalMatching")).toInt(), 1);
+            QCOMPARE(payload.value(qsl("messages")).toArray().at(0).toObject().value(qsl("id")).toString(), firstMsg.id);
+            QCOMPARE(pStore->messageById(firstMsg.id).deliveryState, qsl("seen"));
+            auto* pClientStatus = controller.chatPanel()->findChild<QLabel*>(qsl("devChatMcpClientStatus"));
+            QVERIFY(pClientStatus && pClientStatus->text().contains(qsl("dev_chat_list")));
+        }
+
+        // 4c. dev_annotation_get returns JSON metadata + decodable base64 PNG image
+        {
+            const MCPReply reply = callTool(qsl("dev_annotation_get"), QJsonObject{{qsl("id"), firstMsg.id}, {qsl("include_clean"), true}});
+            QCOMPARE(reply.status, QHttpServerResponse::StatusCode::Ok);
+            const QJsonArray content = reply.body.value(qsl("result")).toObject().value(qsl("content")).toArray();
+            QCOMPARE(content.size(), 3);
+            QCOMPARE(content.at(0).toObject().value(qsl("type")).toString(), qsl("text"));
+            QCOMPARE(content.at(1).toObject().value(qsl("type")).toString(), qsl("image"));
+            QCOMPARE(content.at(1).toObject().value(qsl("mimeType")).toString(), qsl("image/png"));
+            QImage decoded;
+            QVERIFY(decoded.loadFromData(QByteArray::fromBase64(content.at(1).toObject().value(qsl("data")).toString().toLatin1()), "PNG"));
+            QCOMPARE(decoded.size(), annotatedImg.size());
+        }
+
+        // 4d. dev_chat_reply posts live into Dev Chat and marks the original feedback resolved
+        {
+            const MCPReply reply =
+                    callTool(qsl("dev_chat_reply"), QJsonObject{{qsl("text"), qsl("Widened the host field margin by 4px.")}, {qsl("in_reply_to"), firstMsg.id}, {qsl("mark_resolved"), true}});
+            QCOMPARE(reply.status, QHttpServerResponse::StatusCode::Ok);
+            QCOMPARE(reply.body.value(qsl("result")).toObject().value(qsl("isError")).toBool(), false);
+            QCOMPARE(pStore->messageById(firstMsg.id).status, qsl("resolved"));
+            QCOMPARE(pStore->messageById(firstMsg.id).deliveryState, qsl("replied"));
+            QCOMPARE(pStore->messages(qsl("all")).size(), 2);
+        }
+
+        // 4e. ui_screenshot grabs the live connection dialog as an MCP image block
+        {
+            const MCPReply reply = callTool(qsl("ui_screenshot"), QJsonObject{{qsl("window"), qsl("connection")}});
+            QCOMPARE(reply.status, QHttpServerResponse::StatusCode::Ok);
+            const QJsonArray content = reply.body.value(qsl("result")).toObject().value(qsl("content")).toArray();
+            QCOMPARE(content.size(), 2);
+            QCOMPARE(content.at(1).toObject().value(qsl("type")).toString(), qsl("image"));
+            QImage liveShot;
+            QVERIFY(liveShot.loadFromData(QByteArray::fromBase64(content.at(1).toObject().value(qsl("data")).toString().toLatin1()), "PNG"));
+            QVERIFY(!liveShot.isNull());
+        }
+
+        // 4f. ui_inspect_widgets supports both filtered tree and x/y point hit-testing
+        {
+            const MCPReply treeReply = callTool(qsl("ui_inspect_widgets"), QJsonObject{{qsl("window"), qsl("connection")}, {qsl("filter"), qsl("host_name")}});
+            QCOMPARE(treeReply.status, QHttpServerResponse::StatusCode::Ok);
+            const QString treeText = treeReply.body.value(qsl("result")).toObject().value(qsl("content")).toArray().at(0).toObject().value(qsl("text")).toString();
+            QVERIFY(treeText.contains(qsl("host_name_entry")));
+
+            const MCPReply hitReply = callTool(qsl("ui_inspect_widgets"), QJsonObject{{qsl("window"), qsl("connection")}, {qsl("x"), hostRect.center().x()}, {qsl("y"), hostRect.center().y()}});
+            QCOMPARE(hitReply.status, QHttpServerResponse::StatusCode::Ok);
+            const QJsonObject hitObj =
+                    QJsonDocument::fromJson(hitReply.body.value(qsl("result")).toObject().value(qsl("content")).toArray().at(0).toObject().value(qsl("text")).toString().toUtf8()).object();
+            QCOMPARE(hitObj.value(qsl("objectName")).toString(), qsl("host_name_entry"));
+        }
+
+        // 4g. dev_annotations_trigger drives spotlight and start/stop overlay remotely
+        {
+            const MCPReply spotReply = callTool(qsl("dev_annotations_trigger"),
+                                                QJsonObject{{qsl("action"), qsl("spotlight")},
+                                                            {qsl("window"), qsl("connection")},
+                                                            {qsl("object_name"), qsl("host_name_entry")},
+                                                            {qsl("label"), qsl("Check padding")},
+                                                            {qsl("duration_ms"), 500}});
+            QCOMPARE(spotReply.status, QHttpServerResponse::StatusCode::Ok);
+            QCOMPARE(spotReply.body.value(qsl("result")).toObject().value(qsl("isError")).toBool(), false);
+
+            const MCPReply startReply = callTool(qsl("dev_annotations_trigger"), QJsonObject{{qsl("action"), qsl("start")}, {qsl("window"), qsl("connection")}});
+            QCOMPARE(startReply.status, QHttpServerResponse::StatusCode::Ok);
+            QVERIFY(controller.activeOverlay() != nullptr);
+
+            const MCPReply stopReply = callTool(qsl("dev_annotations_trigger"), QJsonObject{{qsl("action"), qsl("stop")}});
+            QCOMPARE(stopReply.status, QHttpServerResponse::StatusCode::Ok);
+            QVERIFY(controller.activeOverlay() == nullptr);
+        }
+
+        mcpServer.unregisterToolProvider(&controller);
+
+        // 4h. Clicking Start MCP in DevChatPanel automatically steps to a free port when the requested port is busy
+        {
+            QTcpServer blocker;
+            QVERIFY(blocker.listen(QHostAddress::LocalHost, 0));
+            const quint16 busyPort = blocker.serverPort();
+            auto* pPortSpin = controller.chatPanel()->findChild<QSpinBox*>(qsl("devChatMcpPortSpin"));
+            auto* pToggleBtn = controller.chatPanel()->findChild<QPushButton*>(qsl("devChatMcpToggle"));
+            auto* pNoticeLbl = controller.chatPanel()->findChild<QLabel*>(qsl("devChatMcpNotice"));
+            QVERIFY(pPortSpin && pToggleBtn && pNoticeLbl);
+
+            // Ensure MCP starts from off
+            QString stopErr;
+            mudlet::self()->setMCPEnabled(false, busyPort, stopErr);
+            controller.chatPanel()->refreshMcpStatus();
+            pPortSpin->setValue(busyPort);
+            pToggleBtn->click();
+            QCoreApplication::processEvents();
+
+            QVERIFY2(!mudlet::self()->mcpEndpoint().isEmpty(), qPrintable(qsl("Expected MCP to start via fallback port when %1 was busy; notice: %2").arg(busyPort).arg(pNoticeLbl->text())));
+            QVERIFY(mudlet::self()->mcpServerPort() != busyPort);
+            QVERIFY(pNoticeLbl->isVisible());
+            QVERIFY(pNoticeLbl->text().contains(QString::number(busyPort)));
+
+            // Stop MCP cleanly
+            pToggleBtn->click();
+            QCoreApplication::processEvents();
+            QVERIFY(mudlet::self()->mcpEndpoint().isEmpty());
+
+            // Calling ensureMcpRunning() after explicit Stop respects suppression until reset,
+            // and auto-starts cleanly on a fresh controller.
+            QVERIFY(!controller.ensureMcpRunning());
+            DevFeedbackController freshController(tempInbox.path());
+            QVERIFY(freshController.ensureMcpRunning());
+            QVERIFY(!mudlet::self()->mcpEndpoint().isEmpty());
+            mudlet::self()->setMCPEnabled(false, busyPort, stopErr);
+        }
+#endif
+        controller.chatPanel()->close();
+        QCoreApplication::processEvents();
+    }
+
+    void test_devChatMultiProviderDropdownAndAllDispatch()
+    {
+        // 1. AppImage environment sanitization removes APPDIR pollution while keeping host paths
+        {
+            QTemporaryDir fakeHome;
+            QVERIFY(fakeHome.isValid());
+            QVERIFY(QDir(fakeHome.path()).mkpath(qsl(".local/bin")));
+
+            QProcessEnvironment dirty;
+            dirty.insert(qsl("HOME"), fakeHome.path());
+            dirty.insert(qsl("APPDIR"), qsl("/tmp/.mount_MudletXYZ"));
+            dirty.insert(qsl("APPIMAGE"), qsl("/opt/Mudlet.AppImage"));
+            dirty.insert(qsl("PYTHONHOME"), qsl("/tmp/.mount_MudletXYZ/usr"));
+            dirty.insert(qsl("LD_LIBRARY_PATH"), qsl("/tmp/.mount_MudletXYZ/lib:/usr/local/lib"));
+            dirty.insert(qsl("QT_PLUGIN_PATH"), qsl("/tmp/.mount_MudletXYZ/plugins"));
+            dirty.insert(qsl("PATH"), qsl("/usr/bin:/bin"));
+
+            const QProcessEnvironment clean = DevAiDispatcher::sanitizedHostEnvironment(dirty, fakeHome.path());
+            QVERIFY(!clean.contains(qsl("APPDIR")));
+            QVERIFY(!clean.contains(qsl("APPIMAGE")));
+            QVERIFY(!clean.contains(qsl("PYTHONHOME")));
+            QVERIFY(!clean.contains(qsl("QT_PLUGIN_PATH")));
+            QCOMPARE(clean.value(qsl("LD_LIBRARY_PATH")), qsl("/usr/local/lib"));
+            QVERIFY(clean.value(qsl("PATH")).contains(QDir(fakeHome.path()).filePath(qsl(".local/bin"))));
+        }
+
+        // 2. Workspace detection locates sibling mudlet/ repo next to an AppImage binary
+        {
+            QTemporaryDir root;
+            QVERIFY(root.isValid());
+            QVERIFY(QDir(root.path()).mkpath(qsl("mudlet/src")));
+            {
+                QFile cmakeFile(QDir(root.path()).filePath(qsl("mudlet/CMakeLists.txt")));
+                QVERIFY(cmakeFile.open(QIODevice::WriteOnly));
+                cmakeFile.write("cmake_minimum_required(VERSION 3.25)\n");
+            }
+            const QString fakeAppImage = QDir(root.path()).filePath(qsl("Mudlet-profile-ux.AppImage"));
+            QCOMPARE(DevAiDispatcher::detectWorkspaceDirectory(fakeAppImage, QDir::tempPath()), QDir(root.path()).filePath(qsl("mudlet")));
+        }
+
+        // 3. Output parsers handle Antigravity JSON, Claude v2.1 array JSON, and Codex JSONL + -o fallback
+        {
+            const QByteArray agyRaw = "I1219 19:50:00 server.go:1] log line\n{\"conversation_id\":\"conv-agy-42\",\"status\":\"SUCCESS\",\"response\":\"Tighten padding by 4px.\\n\"}\n";
+            const auto [agyText, agySess] = DevAiDispatcher::parseProviderOutput(qsl("antigravity"), agyRaw);
+            QCOMPARE(agyText, qsl("Tighten padding by 4px."));
+            QCOMPARE(agySess, qsl("conv-agy-42"));
+
+            const QByteArray claudeArr =
+                    "[{\"type\":\"system\",\"session_id\":\"sess-claude-7\"},{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Draft\"}]}},{\"type\":\"result\","
+                    "\"session_id\":\"sess-claude-7\",\"result\":\"Use QFontMetricsF ceiling.\"}]";
+            const auto [claudeText, claudeSess] = DevAiDispatcher::parseProviderOutput(qsl("claude"), claudeArr);
+            QCOMPARE(claudeText, qsl("Use QFontMetricsF ceiling."));
+            QCOMPARE(claudeSess, qsl("sess-claude-7"));
+
+            const QByteArray codexJsonl = "{\"type\":\"thread.started\",\"thread_id\":\"thr-codex-99\"}\n"
+                                          "{\"type\":\"item.completed\",\"item\":{\"id\":\"item_1\",\"type\":\"agent_message\",\"text\":\"JSONL reply\"}}\n";
+            const auto [codexTextFile, codexSess] = DevAiDispatcher::parseProviderOutput(qsl("chatgpt"), codexJsonl, qsl("Final file reply"));
+            QCOMPARE(codexTextFile, qsl("Final file reply"));
+            QCOMPARE(codexSess, qsl("thr-codex-99"));
+            const auto [codexTextStream, codexSess2] = DevAiDispatcher::parseProviderOutput(qsl("chatgpt"), codexJsonl);
+            QCOMPARE(codexTextStream, qsl("JSONL reply"));
+            QCOMPARE(codexSess2, qsl("thr-codex-99"));
+
+            const QByteArray agyStreamRaw = "{\"event\":\"init\",\"conversation_id\":\"conv-stream-7\"}\n"
+                                            "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"conv-stream-7\",\"step_index\":1,\"state\":\"ACTIVE\",\"step_type\":\"agent_response\","
+                                            "\"text_delta\":\"Streamed \"}}\n"
+                                            "{\"event\":\"result\",\"result\":{\"conversation_id\":\"conv-stream-7\",\"status\":\"SUCCESS\",\"response\":\"Streamed reply.\"}}\n";
+            const DevAiParsedOutput agyStream = DevAiDispatcher::parseProviderResult(qsl("antigravity"), agyStreamRaw);
+            QVERIFY(agyStream.structured && !agyStream.hasError);
+            QCOMPARE(agyStream.sessionId, qsl("conv-stream-7"));
+            QCOMPARE(agyStream.replyText, qsl("Streamed reply."));
+
+            // Structured empty-response / denied-action JSON must NEVER leak raw JSON into Dev Chat
+            const QByteArray agyDeniedRaw = "{\"conversation_id\":\"7c3f7d0b\",\"status\":\"SUCCESS\",\"response\":\"\",\"denied_actions\":[{\"action\":\"command\",\"display_name\":\"Bash\"}]}";
+            const DevAiParsedOutput agyDenied = DevAiDispatcher::parseProviderResult(qsl("antigravity"), agyDeniedRaw);
+            QVERIFY(agyDenied.structured);
+            QVERIFY(agyDenied.hasError);
+            QVERIFY(agyDenied.replyText.isEmpty());
+            QVERIFY(agyDenied.errorMessage.contains(qsl("Bash")));
+            QVERIFY(!agyDenied.errorMessage.contains(qsl("conversation_id")));
+
+            const QByteArray claudeDeniedRaw = "[{\"type\":\"result\",\"session_id\":\"s-1\",\"is_error\":false,\"result\":\"\",\"permission_denials\":[{\"tool_name\":\"Bash\"}]}]";
+            const DevAiParsedOutput claudeDenied = DevAiDispatcher::parseProviderResult(qsl("claude"), claudeDeniedRaw);
+            QVERIFY(claudeDenied.structured);
+            QVERIFY(claudeDenied.hasError);
+            QVERIFY(claudeDenied.errorMessage.contains(qsl("Bash")));
+            QVERIFY(!claudeDenied.errorMessage.contains(qsl("permission_denials")));
+
+            // Live stream activity parsing extracts human-readable tool + file names and tracks edited files
+            QStringList edited;
+            const QJsonObject agyRead =
+                    QJsonDocument::fromJson("{\"event\":\"step_update\",\"step_update\":{\"step_index\":2,\"state\":\"ACTIVE\",\"step_type\":\"tool\","
+                                            "\"tool_name\":\"read_file\",\"tool_info\":{\"name\":\"read_file\",\"parameters\":{\"Path\":\"/repo/src/dlgConnectionProfiles.cpp\"}}}}")
+                            .object();
+            QCOMPARE(DevAiDispatcher::describeStreamActivity(qsl("antigravity"), agyRead, &edited), qsl("reading dlgConnectionProfiles.cpp"));
+            QVERIFY(edited.isEmpty());
+
+            const QJsonObject agyEdit =
+                    QJsonDocument::fromJson("{\"event\":\"step_update\",\"step_update\":{\"step_index\":4,\"state\":\"ACTIVE\",\"step_type\":\"tool\","
+                                            "\"tool_name\":\"edit_file\",\"tool_info\":{\"name\":\"edit_file\",\"parameters\":{\"Path\":\"/repo/src/dlgConnectionProfiles.cpp\"}}}}")
+                            .object();
+            QCOMPARE(DevAiDispatcher::describeStreamActivity(qsl("antigravity"), agyEdit, &edited), qsl("editing dlgConnectionProfiles.cpp"));
+            QCOMPARE(edited, QStringList{qsl("dlgConnectionProfiles.cpp")});
+
+            const QJsonObject agyCmd =
+                    QJsonDocument::fromJson("{\"event\":\"step_update\",\"step_update\":{\"step_index\":5,\"state\":\"ACTIVE\",\"step_type\":\"tool\","
+                                            "\"tool_name\":\"run_command\",\"tool_info\":{\"name\":\"run_command\",\"parameters\":{\"toolSummary\":\"Search for Discover games\"}}}}")
+                            .object();
+            QVERIFY(DevAiDispatcher::describeStreamActivity(qsl("antigravity"), agyCmd, &edited).contains(qsl("Search for Discover games")));
+
+            const QJsonObject codexEdit = QJsonDocument::fromJson("{\"type\":\"item.completed\",\"item\":{\"type\":\"file_change\",\"changes\":[{\"path\":\"src/DevFeedbackTools.cpp\"}]}}").object();
+            QCOMPARE(DevAiDispatcher::describeStreamActivity(qsl("chatgpt"), codexEdit, &edited), qsl("editing DevFeedbackTools.cpp"));
+            QVERIFY(edited.contains(qsl("DevFeedbackTools.cpp")));
+
+            DevFeedbackMessage sampleMsg;
+            sampleMsg.id = qsl("fb-prompt-test");
+            sampleMsg.text = qsl("Rename button");
+            const QString editPrompt = DevAiDispatcher::buildPrompt(sampleMsg, false, true);
+            QVERIFY(editPrompt.contains(qsl("rebuilt")));
+        }
+
+        // 4. End-to-end provider dropdown, parallel All dispatch, session resume, error+Retry, and Cancel
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString inboxDir = tempDir.filePath(qsl("inbox"));
+        const QString binDir = tempDir.filePath(qsl("mock-bin"));
+        const QString logDir = tempDir.filePath(qsl("logs"));
+        QVERIFY(QDir().mkpath(binDir));
+        QVERIFY(QDir().mkpath(logDir));
+
+        auto writeMockScript = [&](const QString& name, const QString& body) {
+            const QString path = QDir(binDir).filePath(name);
+            QFile f(path);
+            if (!f.open(QIODevice::WriteOnly)) {
+                return QString();
+            }
+            f.write("#!/bin/sh\n");
+            f.write(body.toUtf8());
+            f.close();
+            QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+            return path;
+        };
+
+        const QString agyMock = writeMockScript(qsl("mock-agy"),
+                                                qsl("printf '%s\\n' \"$@\" > \"%1/agy.args\"\n"
+                                                    "printf '{\"conversation_id\":\"agy-sess-1\",\"status\":\"SUCCESS\",\"response\":\"Antigravity saw the screenshot.\"}\\n'\n")
+                                                        .arg(logDir));
+        const QString claudeMock = writeMockScript(qsl("mock-claude"),
+                                                   qsl("cat > \"%1/claude.stdin\"\n"
+                                                       "printf '%s\\n' \"$@\" > \"%1/claude.args\"\n"
+                                                       "printf '[{\"type\":\"result\",\"session_id\":\"claude-sess-1\",\"result\":\"Claude recommends 8px margin.\"}]\\n'\n")
+                                                           .arg(logDir));
+        const QString codexMock = writeMockScript(qsl("mock-codex"),
+                                                  qsl("cat > \"%1/codex.stdin\"\n"
+                                                      "printf '%s\\n' \"$@\" > \"%1/codex.args\"\n"
+                                                      "OUTFILE=\"\"\n"
+                                                      "PREV=\"\"\n"
+                                                      "for arg in \"$@\"; do\n"
+                                                      "  if [ \"$PREV\" = \"-o\" ]; then OUTFILE=\"$arg\"; fi\n"
+                                                      "  PREV=\"$arg\"\n"
+                                                      "done\n"
+                                                      "if [ -n \"$OUTFILE\" ]; then printf 'ChatGPT inspected the image.' > \"$OUTFILE\"; fi\n"
+                                                      "printf '{\"type\":\"thread.started\",\"thread_id\":\"codex-thr-1\"}\\n'\n"
+                                                      "printf '{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"ChatGPT inspected the image.\"}}\\n'\n")
+                                                          .arg(logDir));
+        QVERIFY(!agyMock.isEmpty() && !claudeMock.isEmpty() && !codexMock.isEmpty());
+
+        DevFeedbackController controller(inboxDir);
+        DevAiDispatcher* pDisp = controller.aiDispatcher();
+        QVERIFY(pDisp);
+        pDisp->setProviderExecutableOverrideForTesting(qsl("antigravity"), agyMock);
+        pDisp->setProviderExecutableOverrideForTesting(qsl("claude"), claudeMock);
+        pDisp->setProviderExecutableOverrideForTesting(qsl("chatgpt"), codexMock);
+        pDisp->setProviderExecutableOverrideForTesting(qsl("gemini"), QString());
+        pDisp->setProviderExecutableOverrideForTesting(qsl("amp"), QString());
+        pDisp->setProviderIncludedInAll(qsl("antigravity"), true);
+        pDisp->setProviderIncludedInAll(qsl("claude"), true);
+        pDisp->setProviderIncludedInAll(qsl("chatgpt"), true);
+        pDisp->setWorkspaceDirectory(tempDir.path());
+        pDisp->discoverProviders();
+
+        controller.showChatPanel();
+        auto* pPanel = controller.chatPanel();
+        QVERIFY(pPanel);
+        auto* pProviderCombo = pPanel->findChild<QComboBox*>(qsl("devChatProviderCombo"));
+        auto* pComposer = pPanel->findChild<QPlainTextEdit*>(qsl("devChatComposer"));
+        auto* pSendBtn = pPanel->findChild<QPushButton*>(qsl("devChatSendBtn"));
+        auto* pCancelBtn = pPanel->findChild<QPushButton*>(qsl("devChatCancelAiBtn"));
+        QVERIFY(pProviderCombo && pComposer && pSendBtn && pCancelBtn);
+
+        // Dropdown exposes All Providers + each detected harness + manual inbox
+        const int allIdx = pProviderCombo->findData(QString::fromLatin1(DevAiDispatcher::scmProviderKeyAll));
+        QVERIFY2(allIdx >= 0, "Expected 'All Providers' entry in Dev Chat provider dropdown");
+        QVERIFY(pProviderCombo->findData(qsl("antigravity")) >= 0);
+        QVERIFY(pProviderCombo->findData(qsl("claude")) >= 0);
+        QVERIFY(pProviderCombo->findData(qsl("chatgpt")) >= 0);
+        QVERIFY(pProviderCombo->findData(QString::fromLatin1(DevAiDispatcher::scmProviderKeyManual)) >= 0);
+
+        // Select All Providers, stage a test screenshot, and send -> all 3 reply in parallel
+        pProviderCombo->setCurrentIndex(allIdx);
+        QCoreApplication::processEvents();
+        QImage shot(64, 48, QImage::Format_ARGB32);
+        shot.fill(Qt::darkGray);
+        pPanel->stageCapture(dialog(), shot, shot, QJsonArray(), QJsonObject());
+        pComposer->setPlainText(qsl("Check spacing on this dialog"));
+        pSendBtn->click();
+
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             return !pDisp->busy() && controller.store()->messages(qsl("all")).size() >= 4;
+                         },
+                         8000),
+                 "Timed out waiting for all 3 providers to reply in All Providers mode");
+
+        const QList<DevFeedbackMessage> afterAll = controller.store()->messages(qsl("all"));
+        QCOMPARE(afterAll.size(), 4);
+        QCOMPARE(afterAll.first().role, qsl("user"));
+        QCOMPARE(afterAll.first().deliveryState, qsl("replied"));
+        QSet<QString> responderIds;
+        for (int i = 1; i < afterAll.size(); ++i) {
+            QCOMPARE(afterAll.at(i).role, qsl("assistant"));
+            QCOMPARE(afterAll.at(i).errorReply, false);
+            QCOMPARE(afterAll.at(i).inReplyTo, afterAll.first().id);
+            responderIds.insert(afterAll.at(i).providerId);
+        }
+        QCOMPARE(responderIds, (QSet<QString>{qsl("antigravity"), qsl("claude"), qsl("chatgpt")}));
+        QCOMPARE(pDisp->sessionIdForProvider(qsl("antigravity")), qsl("agy-sess-1"));
+        QCOMPARE(pDisp->sessionIdForProvider(qsl("claude")), qsl("claude-sess-1"));
+        QCOMPARE(pDisp->sessionIdForProvider(qsl("chatgpt")), qsl("codex-thr-1"));
+
+        // Verify Antigravity received --effort medium, --sandbox, --mode auto, and port spinbox fits 5-digit ports without clipping
+        {
+            QFile agyArgsFile(QDir(logDir).filePath(qsl("agy.args")));
+            QVERIFY(agyArgsFile.open(QIODevice::ReadOnly));
+            const QStringList agyArgs = QString::fromUtf8(agyArgsFile.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+            QVERIFY(agyArgs.contains(qsl("--effort")));
+            QVERIFY(agyArgs.contains(qsl("medium")));
+            QVERIFY(agyArgs.contains(qsl("--sandbox")));
+            QVERIFY(agyArgs.contains(qsl("--mode")));
+            QVERIFY(agyArgs.contains(qsl("auto")));
+
+            auto* pPortSpin = pPanel->findChild<QSpinBox*>(qsl("devChatMcpPortSpin"));
+            QVERIFY(pPortSpin);
+            QVERIFY2(pPortSpin->width() >= 98, qPrintable(qsl("Port spinbox too narrow (%1px) for 5-digit port").arg(pPortSpin->width())));
+        }
+
+        // Follow-up message to ChatGPT alone uses `exec resume codex-thr-1` without illegal `-s`/`-C` flags
+        const int chatGptIdx = pProviderCombo->findData(qsl("chatgpt"));
+        QVERIFY(chatGptIdx >= 0);
+        pProviderCombo->setCurrentIndex(chatGptIdx);
+        QCoreApplication::processEvents();
+        pComposer->setPlainText(qsl("Follow-up question"));
+        pSendBtn->click();
+
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             return !pDisp->busy() && controller.store()->messages(qsl("all")).size() >= 6;
+                         },
+                         8000),
+                 "Timed out waiting for ChatGPT follow-up reply");
+
+        {
+            QFile argsFile(QDir(logDir).filePath(qsl("codex.args")));
+            QVERIFY(argsFile.open(QIODevice::ReadOnly));
+            const QStringList codexArgs = QString::fromUtf8(argsFile.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+            QVERIFY(codexArgs.contains(qsl("resume")));
+            QVERIFY(codexArgs.contains(qsl("codex-thr-1")));
+            QVERIFY(!codexArgs.contains(qsl("-s")));
+            QVERIFY(!codexArgs.contains(qsl("-C")));
+        }
+
+        // Error + Retry button flow on a single provider
+        const QString failMarker = tempDir.filePath(qsl("fail-once"));
+        {
+            QFile f(failMarker);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+        }
+        const QString flakyClaude = writeMockScript(qsl("mock-claude-flaky"),
+                                                    qsl("cat >/dev/null\n"
+                                                        "if [ -f \"%1\" ]; then\n"
+                                                        "  rm -f \"%1\"\n"
+                                                        "  echo 'Simulated auth error' >&2\n"
+                                                        "  exit 1\n"
+                                                        "fi\n"
+                                                        "printf '[{\"type\":\"result\",\"session_id\":\"claude-sess-2\",\"result\":\"Recovered after retry.\"}]\\n'\n")
+                                                            .arg(failMarker));
+        pDisp->setProviderExecutableOverrideForTesting(qsl("claude"), flakyClaude);
+        pDisp->discoverProviders();
+        const int claudeIdx = pProviderCombo->findData(qsl("claude"));
+        QVERIFY(claudeIdx >= 0);
+        pProviderCombo->setCurrentIndex(claudeIdx);
+        QCoreApplication::processEvents();
+        pComposer->setPlainText(qsl("Trigger error then retry"));
+        pSendBtn->click();
+
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             return !pDisp->busy() && controller.store()->messages(qsl("all")).size() >= 8;
+                         },
+                         8000),
+                 "Timed out waiting for flaky provider error card");
+        const DevFeedbackMessage errCard = controller.store()->messages(qsl("all")).last();
+        QCOMPARE(errCard.errorReply, true);
+        QVERIFY(errCard.text.contains(qsl("Simulated auth error")));
+        QVERIFY(pDisp->sessionIdForProvider(qsl("claude")).isEmpty());
+
+        auto* pRetryBtn = pPanel->findChild<QToolButton*>(qsl("devChatRetry_%1").arg(errCard.id));
+        QVERIFY2(pRetryBtn != nullptr, "Expected Retry button on failed provider card");
+        pRetryBtn->click();
+        // Clicking Retry removes the stale error card and posts the successful reply in its place
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             const auto list = controller.store()->messages(qsl("all"));
+                             return !pDisp->busy() && !list.isEmpty() && !list.last().errorReply && list.last().text == qsl("Recovered after retry.");
+                         },
+                         8000),
+                 "Timed out waiting for Retry response");
+        const DevFeedbackMessage retryReply = controller.store()->messages(qsl("all")).last();
+        QCOMPARE(retryReply.errorReply, false);
+        QCOMPARE(retryReply.text, qsl("Recovered after retry."));
+        QVERIFY(controller.store()->messageById(errCard.id).id.isEmpty());
+
+        // Cancel stops a slow provider cleanly, resets dispatching back to saved, and lets user click Retry on the user card
+        const QString slowMock = writeMockScript(qsl("mock-slow"), qsl("sleep 10\nprintf '{\"response\":\"late\"}\\n'\n"));
+        pDisp->setProviderExecutableOverrideForTesting(qsl("antigravity"), slowMock);
+        pDisp->discoverProviders();
+        const int agyIdx = pProviderCombo->findData(qsl("antigravity"));
+        QVERIFY(agyIdx >= 0);
+        pProviderCombo->setCurrentIndex(agyIdx);
+        QCoreApplication::processEvents();
+        const int countBeforeCancel = controller.store()->messages(qsl("all")).size();
+        pComposer->setPlainText(qsl("Slow task to cancel"));
+        pSendBtn->click();
+        QVERIFY(QTest::qWaitFor(
+                [&]() {
+                    return pDisp->busy() && pCancelBtn->isVisible();
+                },
+                2000));
+        pCancelBtn->click();
+        QVERIFY(QTest::qWaitFor(
+                [&]() {
+                    return !pDisp->busy() && !pCancelBtn->isVisible();
+                },
+                4000));
+        // Only the user message was added; cancelling resets deliveryState back to saved
+        QCOMPARE(controller.store()->messages(qsl("all")).size(), countBeforeCancel + 1);
+        const DevFeedbackMessage cancelledUserMsg = controller.store()->messages(qsl("all")).last();
+        QCOMPARE(cancelledUserMsg.deliveryState, qsl("saved"));
+
+        // Clicking Retry (Resend) on that cancelled user card dispatches cleanly to the selected provider
+        pProviderCombo->setCurrentIndex(claudeIdx);
+        QCoreApplication::processEvents();
+        auto* pResendBtn = pPanel->findChild<QToolButton*>(qsl("devChatResend_%1").arg(cancelledUserMsg.id));
+        QVERIFY2(pResendBtn != nullptr, "Expected Retry chip on cancelled user message card");
+        pResendBtn->click();
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             return !pDisp->busy() && controller.store()->messages(qsl("all")).size() == countBeforeCancel + 2;
+                         },
+                         8000),
+                 "Timed out waiting for user-card Retry reply");
+        QCOMPARE(controller.store()->messages(qsl("all")).last().text, qsl("Recovered after retry."));
+
+        // Orphaned error cards show Dismiss (never a dead Retry button) and clearResolved() drops replies whose parent was cleared
+        const DevFeedbackMessage orphan = controller.store()->appendAssistantReply(qsl("Stale error"), qsl("fb-deleted-parent"), false, qsl("antigravity"), qsl("Antigravity"), true);
+        QCoreApplication::processEvents();
+        QVERIFY2(pPanel->findChild<QToolButton*>(qsl("devChatRetry_%1").arg(orphan.id)) == nullptr, "Orphaned error card must not show a broken Retry button");
+        auto* pDismissBtn = pPanel->findChild<QToolButton*>(qsl("devChatDismiss_%1").arg(orphan.id));
+        QVERIFY2(pDismissBtn != nullptr, "Expected Dismiss button on orphaned error card");
+        pDismissBtn->click();
+        QCoreApplication::processEvents();
+        QVERIFY(controller.store()->messageById(orphan.id).id.isEmpty());
+
+        // clearResolved() removes both a resolved user message and its still-open assistant reply
+        const QString resolvedUserId = cancelledUserMsg.id;
+        QVERIFY(controller.store()->setMessageStatus(resolvedUserId, qsl("resolved")));
+        QVERIFY(controller.store()->clearResolved() >= 2);
+        QVERIFY(controller.store()->messageById(resolvedUserId).id.isEmpty());
+        for (const DevFeedbackMessage& remaining : controller.store()->messages(qsl("all"))) {
+            QVERIFY2(remaining.inReplyTo != resolvedUserId, "clearResolved() left behind an orphaned assistant reply");
+        }
+
+        // Streaming Antigravity progress updates both the header and the dispatching card footer live
+        const QString streamGate = tempDir.filePath(qsl("stream-release"));
+        const QString streamingAgy =
+                writeMockScript(qsl("mock-agy-stream"),
+                                qsl("printf '{\"event\":\"init\",\"conversation_id\":\"agy-stream-9\"}\\n'\n"
+                                    "printf '{\"event\":\"step_update\",\"step_update\":{\"step_index\":2,\"state\":\"ACTIVE\",\"step_type\":\"tool\","
+                                    "\"tool_name\":\"edit_file\",\"tool_info\":{\"name\":\"edit_file\",\"parameters\":{\"Path\":\"/repo/src/dlgConnectionProfiles.cpp\"}}}}\\n'\n"
+                                    "i=0\n"
+                                    "while [ ! -f \"%1\" ] && [ $i -lt 80 ]; do sleep 0.05; i=$((i+1)); done\n"
+                                    "printf '{\"event\":\"result\",\"result\":{\"conversation_id\":\"agy-stream-9\",\"status\":\"SUCCESS\",\"response\":\"Edited dlgConnectionProfiles.cpp.\"}}\\n'\n")
+                                        .arg(streamGate));
+        pDisp->setProviderExecutableOverrideForTesting(qsl("antigravity"), streamingAgy);
+        pDisp->discoverProviders();
+        pProviderCombo->setCurrentIndex(agyIdx);
+        QCoreApplication::processEvents();
+        pComposer->setPlainText(qsl("Stream live file activity"));
+        pSendBtn->click();
+        const QString streamMsgId = controller.store()->messages(qsl("all")).last().id;
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             auto* pDeliv = pPanel->findChild<QLabel*>(qsl("devChatDelivery_%1").arg(streamMsgId));
+                             return pDeliv && pDeliv->text().contains(qsl("editing dlgConnectionProfiles.cpp"));
+                         },
+                         4000),
+                 "Expected live dispatching card footer to display human-readable file edit activity");
+        {
+            QFile gateFile(streamGate);
+            QVERIFY(gateFile.open(QIODevice::WriteOnly));
+        }
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             return !pDisp->busy() && controller.store()->messages(qsl("all")).last().text == qsl("Edited dlgConnectionProfiles.cpp.");
+                         },
+                         5000),
+                 "Timed out waiting for streaming Antigravity mock to finish");
+
+        pPanel->close();
+        QCoreApplication::processEvents();
+    }
+
+    void test_floatingDevFeedbackPillStaysOnTopOfActiveDialogAndSurvivesClose()
+    {
+        auto* pDialog = dialog();
+        QVERIFY(pDialog);
+        pDialog->show();
+        QCoreApplication::processEvents();
+
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        DevFeedbackController controller(tempDir.filePath(qsl("pill-inbox")));
+        controller.ensureLauncherPill();
+        QCoreApplication::processEvents();
+
+        QPointer<DevFeedbackPill> pPill = controller.launcherPill();
+        QVERIFY2(pPill != nullptr, "Expected DevFeedbackPill to be created by ensureLauncherPill()");
+        QVERIFY2(!pPill->isWindow(), "DevFeedbackPill must be an in-window overlay widget so Wayland/KWin cannot bury it behind the Profile Manager");
+        QCOMPARE(pPill->hostWindow(), static_cast<QWidget*>(pDialog));
+        QCOMPARE(pPill->parentWidget(), static_cast<QWidget*>(pDialog));
+        QVERIFY(pPill->isVisible());
+        QVERIFY2(pDialog->rect().contains(pPill->geometry()), "Floating pill should sit completely inside the Profile Manager window");
+        QCOMPARE(pDialog->children().constLast(), static_cast<QObject*>(pPill.data()));
+
+        // Widget inspection and hit-testing ignore the floating pill so captures and annotations stay clean
+        const QJsonObject dump = DevUiInspector::inspectWindowWidgets(pDialog, qsl("devFeedbackLauncherPill"), true, 6);
+        QCOMPARE(dump.value(qsl("count")).toInt(), 0);
+        const QJsonObject hitUnderPill = DevUiInspector::inspectWidgetAt(pDialog, pPill->geometry().center());
+        QVERIFY2(hitUnderPill.value(qsl("className")).toString() != qsl("DevFeedbackPill"), "Hit-testing must look through DevFeedbackPill to underlying UI");
+
+        // Starting annotation hides the pill during drawing and restores it on top afterwards
+        controller.startAnnotation(pDialog);
+        QCoreApplication::processEvents();
+        QVERIFY(!pPill->isVisible());
+        controller.stopAnnotation();
+        QCoreApplication::processEvents();
+        QVERIFY(pPill->isVisible());
+        QCOMPARE(pPill->hostWindow(), static_cast<QWidget*>(pDialog));
+
+        // Opening another dialog moves the pill on top of it, and closing that WA_DeleteOnClose dialog
+        // detaches the pill safely back to the Profile Manager without destroying the pill
+        auto* pSubDlg = new QDialog(pDialog);
+        pSubDlg->setAttribute(Qt::WA_DeleteOnClose, true);
+        pSubDlg->resize(500, 320);
+        pSubDlg->show();
+        QCoreApplication::processEvents();
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             return pPill && pPill->hostWindow() == pSubDlg;
+                         },
+                         2000),
+                 "Expected floating pill to move onto the newly shown dialog");
+        QVERIFY(pPill->isVisible());
+        QCOMPARE(pPill->parentWidget(), static_cast<QWidget*>(pSubDlg));
+
+        pSubDlg->close();
+        QCoreApplication::processEvents();
+        QVERIFY2(pPill != nullptr, "Closing a WA_DeleteOnClose host dialog must not destroy DevFeedbackPill");
+        QCOMPARE(pPill->hostWindow(), static_cast<QWidget*>(pDialog));
+        QVERIFY(pPill->isVisible());
+
+        // Regression test: hovering the main toolbar overflow arrow (or any styled widget) shows a QTipLabel
+        // popup; DevFeedbackPill must never reparent into QTipLabel or any transient tooltip/popup window,
+        // or hovering a pill button creates a QTipLabel -> _q_stylesheet_parent -> QTipLabel infinite loop.
+        QWidget* pTipAnchor = pDialog;
+        if (auto* pMain = mudlet::self(); pMain && pMain->mpMainToolBar) {
+            if (auto* pExtBtn = pMain->mpMainToolBar->findChild<QToolButton*>(qsl("qt_toolbar_ext_button"), Qt::FindDirectChildrenOnly)) {
+                pTipAnchor = pExtBtn;
+            }
+        }
+        QToolTip::showText(pTipAnchor->mapToGlobal(QPoint(4, 4)), qsl("The window is too narrow for 2 of this toolbar's buttons."), pTipAnchor);
+        QCoreApplication::processEvents();
+        QTest::qWait(50);
+        QCOMPARE(pPill->hostWindow(), static_cast<QWidget*>(pDialog));
+        QCOMPARE(pPill->parentWidget(), static_cast<QWidget*>(pDialog));
+        for (QWidget* pTarget : DevUiInspector::listTargetWindows({pPill.data()})) {
+            QVERIFY2(!pTarget->inherits("QTipLabel"), "QTipLabel must never appear in DevUiInspector target windows");
+            QVERIFY2(pTarget->windowType() == Qt::Window || pTarget->windowType() == Qt::Dialog, "Only top-level windows/dialogs may be target windows");
+        }
+        if (auto* pPillBtn = pPill->findChild<QToolButton*>(qsl("devPillAnnotateBtn"))) {
+            QToolTip::showText(pPillBtn->mapToGlobal(QPoint(4, 4)), qsl("Annotate tooltip"), pPillBtn);
+            QCoreApplication::processEvents();
+        }
+        QToolTip::hideText();
+        QCoreApplication::processEvents();
+        QCOMPARE(pPill->hostWindow(), static_cast<QWidget*>(pDialog));
+    }
+#endif // INCLUDE_DEV_FEEDBACK_TOOLS
+
+    void test_allNineUxFeaturesAndShortcuts()
+    {
+        auto* pDialog = dialog();
+        QVERIFY(pDialog);
+        pDialog->show();
+        QCoreApplication::processEvents();
+
+#ifdef INCLUDE_DEV_FEEDBACK_TOOLS
+        // 1. Git porcelain parsing + dirty-files Build & Relaunch bar in Dev Chat
+        {
+            const DevWorkspaceDirtyStatus cppDirty = DevAiDispatcher::parseGitPorcelain(" M src/dlgConnectionProfiles.cpp\n?? docs/note.md\n");
+            QCOMPARE(cppDirty.modifiedFiles, (QStringList{qsl("src/dlgConnectionProfiles.cpp"), qsl("docs/note.md")}));
+            QVERIFY(cppDirty.hasCompiledSourceChanges);
+
+            const DevWorkspaceDirtyStatus docsOnly = DevAiDispatcher::parseGitPorcelain(" M docs/README.md\n");
+            QCOMPARE(docsOnly.modifiedFiles, (QStringList{qsl("docs/README.md")}));
+            QVERIFY(!docsOnly.hasCompiledSourceChanges);
+
+            // 2. Markdown rendering converts bold, inline code, lists, and clickable file:// links without raw syntax
+            const QString richHtml = DevChatPanel::markdownToRichHtml(qsl("Updated **Featured Games** in `dlgConnectionProfiles.cpp`:\n\n- Check [file](file:///tmp/demo.cpp)\n"));
+            QVERIFY(!richHtml.contains(qsl("**")));
+            QVERIFY(!richHtml.contains(QLatin1Char('`')));
+            QVERIFY(richHtml.contains(qsl("href=\"file:///tmp/demo.cpp\"")));
+            QVERIFY(richHtml.contains(qsl("dlgConnectionProfiles.cpp")));
+        }
+
+        // 3 & 4. Effort setting (Fast/Balanced/Deep), Markdown body cards, dirty bar, and "Apply" plan flow
+        {
+            QTemporaryDir tempDir;
+            QVERIFY(tempDir.isValid());
+            const QString binDir = tempDir.filePath(qsl("mock-bin"));
+            const QString logDir = tempDir.filePath(qsl("logs"));
+            QVERIFY(QDir().mkpath(binDir));
+            QVERIFY(QDir().mkpath(logDir));
+
+            auto writeMock = [&](const QString& name, const QString& body) {
+                const QString path = QDir(binDir).filePath(name);
+                QFile f(path);
+                if (!f.open(QIODevice::WriteOnly)) {
+                    return QString();
+                }
+                f.write("#!/bin/sh\n");
+                f.write(body.toUtf8());
+                f.close();
+                QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+                return path;
+            };
+
+            const QString agyMock = writeMock(qsl("mock-agy-eff"),
+                                              qsl("printf '%s\\n' \"$@\" > \"%1/agy.args\"\n"
+                                                  "printf '{\"conversation_id\":\"agy-eff-1\",\"status\":\"SUCCESS\",\"response\":\"Plan: rename **tab** in `dlgConnectionProfiles.cpp`.\"}\\n'\n")
+                                                      .arg(logDir));
+            const QString claudeMock = writeMock(qsl("mock-claude-eff"),
+                                                 qsl("cat > \"%1/claude.stdin\"\n"
+                                                     "printf '%s\\n' \"$@\" > \"%1/claude.args\"\n"
+                                                     "printf '[{\"type\":\"result\",\"session_id\":\"cl-eff-1\",\"result\":\"Applied plan cleanly.\"}]\\n'\n")
+                                                         .arg(logDir));
+            QVERIFY(!agyMock.isEmpty() && !claudeMock.isEmpty());
+
+            DevFeedbackController controller(tempDir.filePath(qsl("ux-inbox")));
+            DevAiDispatcher* pDisp = controller.aiDispatcher();
+            pDisp->setProviderExecutableOverrideForTesting(qsl("antigravity"), agyMock);
+            pDisp->setProviderExecutableOverrideForTesting(qsl("claude"), claudeMock);
+            pDisp->setProviderExecutableOverrideForTesting(qsl("chatgpt"), QString());
+            pDisp->setProviderExecutableOverrideForTesting(qsl("gemini"), QString());
+            pDisp->setProviderExecutableOverrideForTesting(qsl("amp"), QString());
+            pDisp->setProviderIncludedInAll(qsl("antigravity"), true);
+            pDisp->setProviderIncludedInAll(qsl("claude"), true);
+            pDisp->setAllowCodeEdits(false);
+            pDisp->setReasoningEffort(DevAiEffort::Deep);
+            pDisp->setWorkspaceDirectory(tempDir.path());
+            pDisp->discoverProviders();
+
+            controller.showChatPanel();
+            auto* pPanel = controller.chatPanel();
+            QVERIFY(pPanel);
+
+            // Dirty bar hides when clean and surfaces Rebuild & Relaunch (primary) + View diff when C++ changes exist
+            auto* pBuildBar = pPanel->findChild<QFrame*>(qsl("devChatBuildBar"));
+            auto* pRebuildBtn = pPanel->findChild<QPushButton*>(qsl("devChatRebuildBtn"));
+            auto* pDiffBtn = pPanel->findChild<QPushButton*>(qsl("devChatViewDiffBtn"));
+            QVERIFY(pBuildBar && pRebuildBtn && pDiffBtn);
+            pPanel->setWorkspaceDirtyStatusForTesting({});
+            QVERIFY(!pBuildBar->isVisible());
+            pPanel->setWorkspaceDirtyStatusForTesting({{qsl("src/dlgConnectionProfiles.cpp")}, true});
+            QVERIFY(pBuildBar->isVisible());
+            QVERIFY(pRebuildBtn->isVisible() && pDiffBtn->isVisible());
+            QCOMPARE(pRebuildBtn->property(uiDesign::scmProp_primaryButton).toBool(), true);
+
+            // Dispatch in All Providers mode with Deep effort -> both reply, Markdown renders, and Apply chip appears
+            auto* pCombo = pPanel->findChild<QComboBox*>(qsl("devChatProviderCombo"));
+            auto* pComposer = pPanel->findChild<QPlainTextEdit*>(qsl("devChatComposer"));
+            auto* pSendBtn = pPanel->findChild<QPushButton*>(qsl("devChatSendBtn"));
+            QVERIFY(pCombo && pComposer && pSendBtn);
+            pCombo->setCurrentIndex(pCombo->findData(QString::fromLatin1(DevAiDispatcher::scmProviderKeyAll)));
+            QCoreApplication::processEvents();
+            pComposer->setPlainText(qsl("Compare tab rename plans"));
+            pSendBtn->click();
+
+            QVERIFY2(QTest::qWaitFor(
+                             [&]() {
+                                 return !pDisp->busy() && controller.store()->messages(qsl("all")).size() >= 3;
+                             },
+                             8000),
+                     "Timed out waiting for All Providers replies");
+
+            // Verify Deep effort passed --effort high to both agy and claude
+            {
+                QFile agyArgsFile(QDir(logDir).filePath(qsl("agy.args")));
+                QVERIFY(agyArgsFile.open(QIODevice::ReadOnly));
+                const QStringList agyArgs = QString::fromUtf8(agyArgsFile.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+                const qsizetype effIdx = agyArgs.indexOf(qsl("--effort"));
+                QVERIFY(effIdx >= 0 && effIdx + 1 < agyArgs.size() && agyArgs.at(effIdx + 1) == qsl("high"));
+
+                QFile clArgsFile(QDir(logDir).filePath(qsl("claude.args")));
+                QVERIFY(clArgsFile.open(QIODevice::ReadOnly));
+                const QStringList clArgs = QString::fromUtf8(clArgsFile.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+                const qsizetype clEffIdx = clArgs.indexOf(qsl("--effort"));
+                QVERIFY(clEffIdx >= 0 && clEffIdx + 1 < clArgs.size() && clArgs.at(clEffIdx + 1) == qsl("high"));
+                QVERIFY(clArgs.contains(qsl("plan")));
+            }
+
+            // Locate Claude's reply card, check RichText Markdown rendering, and click Apply -> switches Claude to acceptEdits
+            QString claudeReplyId;
+            QString agyReplyId;
+            for (const DevFeedbackMessage& m : controller.store()->messages(qsl("all"))) {
+                if (m.role == qsl("assistant") && m.providerId == qsl("claude")) {
+                    claudeReplyId = m.id;
+                } else if (m.role == qsl("assistant") && m.providerId == qsl("antigravity")) {
+                    agyReplyId = m.id;
+                }
+            }
+            QVERIFY(!claudeReplyId.isEmpty() && !agyReplyId.isEmpty());
+            auto* pAgyBody = pPanel->findChild<QLabel*>(qsl("devChatBody_%1").arg(agyReplyId));
+            QVERIFY(pAgyBody);
+            QCOMPARE(pAgyBody->textFormat(), Qt::RichText);
+            QVERIFY(!pAgyBody->text().contains(qsl("**")));
+
+            auto* pApplyClaudeBtn = pPanel->findChild<QToolButton*>(qsl("devChatApply_%1").arg(claudeReplyId));
+            QVERIFY2(pApplyClaudeBtn != nullptr, "Expected Apply chip on All Providers reply card");
+            pApplyClaudeBtn->click();
+
+            QVERIFY2(QTest::qWaitFor(
+                             [&]() {
+                                 return !pDisp->busy() && controller.store()->messages(qsl("all")).size() >= 5;
+                             },
+                             8000),
+                     "Timed out waiting for Apply plan edit-mode run");
+
+            {
+                QFile clArgsFile(QDir(logDir).filePath(qsl("claude.args")));
+                QVERIFY(clArgsFile.open(QIODevice::ReadOnly));
+                const QStringList clArgs = QString::fromUtf8(clArgsFile.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+                QVERIFY2(clArgs.contains(qsl("acceptEdits")), "Clicking Apply on a read-only plan must invoke that provider with edit permission");
+            }
+            pPanel->close();
+        }
+
+        // 5. Inline text labels & merged Pin tool on DevAnnotationOverlay
+        {
+            DevAnnotationOverlay overlay(pDialog);
+            overlay.setGeometry(pDialog->rect());
+            overlay.show();
+            QCoreApplication::processEvents();
+
+            auto* pPinBtn = overlay.findChild<QToolButton*>(qsl("devAnnotToolPin"));
+            QVERIFY2(pPinBtn != nullptr, "Expected Pin callout tool button on annotation overlay");
+            QVERIFY2(overlay.findChild<QToolButton*>(qsl("devAnnotToolText")) == nullptr, "Text tool should be merged into Pin");
+            overlay.setActiveTool(DevAnnotationTool::Pin);
+            QCOMPARE(overlay.activeTool(), DevAnnotationTool::Pin);
+
+            DevAnnotationShape box;
+            box.tool = DevAnnotationTool::Box;
+            box.points = {QPointF(40, 80), QPointF(180, 140)};
+            overlay.addAnnotationShape(box);
+            overlay.beginEditingShapeNote(0);
+            QVERIFY(overlay.inlineNoteEdit() && overlay.inlineNoteEdit()->isVisible());
+            overlay.inlineNoteEdit()->setText(qsl("Make this tab bold"));
+            overlay.commitInlineNote();
+            QVERIFY(!overlay.inlineNoteEdit()->isVisible());
+            QCOMPARE(overlay.shapes().first().note, qsl("Make this tab bold"));
+
+            QImage cleanImg;
+            QImage annotatedImg;
+            QJsonArray annots;
+            QJsonObject dump;
+            QVERIFY(overlay.buildCapture(cleanImg, annotatedImg, annots, dump));
+            QCOMPARE(annots.first().toObject().value(qsl("note")).toString(), qsl("Make this tab bold"));
+            overlay.close();
+        }
+#endif // INCLUDE_DEV_FEEDBACK_TOOLS
 
         // 6, 7, 8 & 9. Profile Manager: Ctrl+1/Ctrl+2 shortcuts, inspector More menu button, custom color banner swatch
         {
@@ -1440,8 +2448,7 @@ private slots:
         }
     }
 
-
-    void test_characterAltServerProbeClickableNotesAndEmptyMainWindow()
+    void test_nextEightUxFeatures()
     {
         auto* pDialog = dialog();
         QVERIFY(pDialog);
@@ -1450,6 +2457,26 @@ private slots:
 
         // Pure static helpers for Features 1, 2, 4, 5, and 7
         {
+#ifdef INCLUDE_DEV_FEEDBACK_TOOLS
+            const DevWorkspaceDirtyStatus dirty = DevAiDispatcher::parseGitPorcelain(" M src/dlgConnectionProfiles.cpp\n?? scratch_temp.txt\n");
+            QCOMPARE(dirty.modifiedFiles, (QStringList{qsl("src/dlgConnectionProfiles.cpp"), qsl("scratch_temp.txt")}));
+            QCOMPARE(dirty.untrackedFiles, (QStringList{qsl("scratch_temp.txt")}));
+            QVERIFY(dirty.hasCompiledSourceChanges);
+
+            const DevTargetedTestPlan plan = DevAiDispatcher::targetedTestsForModifiedFiles({qsl("src/dlgConnectionProfiles.cpp"), qsl("src/mudlet.cpp")});
+            QVERIFY(plan.buildTargets.contains(qsl("DesignColourLiteralTest")));
+            QVERIFY(plan.buildTargets.contains(qsl("functional_profile_tests")));
+            QVERIFY(plan.buildTargets.contains(qsl("functional_window_tests")));
+            QVERIFY(plan.ctestRegex.contains(qsl("DesignColourLiteralTest")));
+            QVERIFY(plan.ctestRegex.contains(qsl("CMakeListsConsistencyTest")));
+            QVERIFY(plan.ctestRegex.contains(qsl("ConnectionDialogBadgesAndArtworkTest")));
+            QVERIFY(plan.ctestRegex.contains(qsl("MainWindowTitleTest")));
+
+            const QString withTrailer = DevAiDispatcher::formatCommitMessageWithTrailer(qsl("Polish inspector notes"));
+            QVERIFY(withTrailer.endsWith(qsl("\n\nAssisted-by: Antigravity:Gemini")));
+            QVERIFY(!withTrailer.contains(qsl("Signed-off-by"), Qt::CaseInsensitive));
+            QCOMPARE(DevAiDispatcher::formatCommitMessageWithTrailer(withTrailer), withTrailer);
+#endif
 
             QCOMPARE(dlgConnectionProfiles::suggestAltProfileName(qsl("Achaea"), qsl("Gandalf"), {}), qsl("Achaea - Gandalf"));
             QCOMPARE(dlgConnectionProfiles::suggestAltProfileName(qsl("Achaea"), qsl("Gandalf"), {qsl("Achaea - Gandalf")}), qsl("Achaea - Gandalf 2"));
@@ -1459,6 +2486,276 @@ private slots:
             QCOMPARE(extracted, (QStringList{qsl("https://wiki.mudlet.org/w/Main_Page"), qsl("https://discord.gg/mudlet"), qsl("http://example.org/map?z=1")}));
         }
 
+#ifdef INCLUDE_DEV_FEEDBACK_TOOLS
+        // Features 1, 2, 3 & 4: Dev Chat safety loop (Revert, Build log + Send error to AI, Test chip, Before/After Compare, Quick Commit, Auto-reopen)
+        {
+            QTemporaryDir tempDir;
+            QVERIFY(tempDir.isValid());
+            const QString repoDir = tempDir.filePath(qsl("demo-repo"));
+            const QString binDir = tempDir.filePath(qsl("mock-bin"));
+            const QString logDir = tempDir.filePath(qsl("logs"));
+            QVERIFY(QDir().mkpath(QDir(repoDir).filePath(qsl("src"))));
+            QVERIFY(QDir().mkpath(binDir));
+            QVERIFY(QDir().mkpath(logDir));
+
+            const QString gitBin = DevAiDispatcher::findHarnessExecutable(qsl("git"));
+            QVERIFY2(!gitBin.isEmpty(), "git executable is required for Dev Chat Revert/Commit tests");
+
+            auto runGit = [&](const QStringList& args) -> QString {
+                QProcess p;
+                p.setWorkingDirectory(repoDir);
+                p.start(gitBin, args);
+                if (!p.waitForFinished(5000) || p.exitCode() != 0) {
+                    return QString();
+                }
+                return QString::fromUtf8(p.readAllStandardOutput());
+            };
+            const QString trackedFile = QDir(repoDir).filePath(qsl("src/demo.cpp"));
+            {
+                QFile f(trackedFile);
+                QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+                f.write("// original\n");
+            }
+            QVERIFY(!runGit({qsl("init")}).isNull());
+            runGit({qsl("config"), qsl("user.name"), qsl("Test Bot")});
+            runGit({qsl("config"), qsl("user.email"), qsl("test@example.org")});
+            runGit({qsl("add"), qsl("src/demo.cpp")});
+            runGit({qsl("commit"), qsl("-m"), qsl("Initial commit")});
+
+            const QString claudeMock = QDir(binDir).filePath(qsl("mock-claude-fix"));
+            {
+                QFile f(claudeMock);
+                QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+                f.write("#!/bin/sh\n");
+                f.write(qsl("cat > \"%1/fix.stdin\"\n"
+                            "printf '%s\\n' \"$@\" > \"%1/fix.args\"\n"
+                            "printf '[{\"type\":\"result\",\"session_id\":\"fix-sess-1\",\"result\":\"Fixed error in src/demo.cpp.\"}]\\n'\n")
+                                .arg(logDir)
+                                .toUtf8());
+            }
+            QFile::setPermissions(claudeMock, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+
+            DevFeedbackController controller(tempDir.filePath(qsl("next8-inbox")));
+            DevAiDispatcher* pDisp = controller.aiDispatcher();
+            pDisp->setProviderExecutableOverrideForTesting(qsl("antigravity"), QString());
+            pDisp->setProviderExecutableOverrideForTesting(qsl("claude"), claudeMock);
+            pDisp->setProviderExecutableOverrideForTesting(qsl("chatgpt"), QString());
+            pDisp->setProviderExecutableOverrideForTesting(qsl("gemini"), QString());
+            pDisp->setProviderExecutableOverrideForTesting(qsl("amp"), QString());
+            pDisp->setWorkspaceDirectory(repoDir);
+            pDisp->discoverProviders();
+            pDisp->setSelectedProviderKey(qsl("claude"));
+
+            controller.showChatPanel();
+            auto* pPanel = controller.chatPanel();
+            QVERIFY(pPanel);
+
+            // Modify tracked file + create untracked file -> test Revert (tracked only, then with untracked cleanup)
+            {
+                QFile f(trackedFile);
+                QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+                f.write("// edited\n");
+            }
+            const QString untrackedFile = QDir(repoDir).filePath(qsl("extra_untracked.txt"));
+            {
+                QFile f(untrackedFile);
+                QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+                f.write("temp\n");
+            }
+            pPanel->refreshWorkspaceDirtyStatus(true);
+            auto* pBuildBar = pPanel->findChild<QFrame*>(qsl("devChatBuildBar"));
+            auto* pRevertBtn = pPanel->findChild<QPushButton*>(qsl("devChatRevertBtn"));
+            auto* pCommitBtn = pPanel->findChild<QPushButton*>(qsl("devChatCommitBtn"));
+            auto* pTestBtn = pPanel->findChild<QPushButton*>(qsl("devChatRunTestsBtn"));
+            auto* pBuildLogBtn = pPanel->findChild<QPushButton*>(qsl("devChatBuildLogBtn"));
+            auto* pFixTestBtn = pPanel->findChild<QPushButton*>(qsl("devChatFixTestFailureBtn"));
+            auto* pBuildStatus = pPanel->findChild<QLabel*>(qsl("devChatBuildStatus"));
+            QVERIFY(pBuildBar && pRevertBtn && pCommitBtn && pTestBtn && pBuildLogBtn && pFixTestBtn && pBuildStatus);
+
+            QVERIFY2(QTest::qWaitFor(
+                             [&]() {
+                                 return pBuildBar->isVisible() && pRevertBtn->isVisible() && pCommitBtn->isVisible() && pTestBtn->isVisible();
+                             },
+                             3000),
+                     "Expected dirty-files bar with Revert, Commit, and Test buttons");
+
+            // Revert tracked only -> src/demo.cpp restored, untracked file preserved
+            pPanel->revertWorkspaceChanges(false);
+            QVERIFY2(QTest::qWaitFor(
+                             [&]() {
+                                 QFile f(trackedFile);
+                                 return !pPanel->gitActionRunning() && f.open(QIODevice::ReadOnly) && f.readAll().contains("// original");
+                             },
+                             4000),
+                     "Revert did not restore tracked file");
+            QVERIFY2(QFileInfo::exists(untrackedFile), "Untracked file must stay intact unless confirmed for cleanup");
+
+            // Revert with untracked cleanup -> removes untracked file and hides build bar
+            pPanel->revertWorkspaceChanges(true);
+            auto* pNoticeLbl = pPanel->findChild<QLabel*>(qsl("devChatMcpNotice"));
+            QVERIFY2(QTest::qWaitFor(
+                             [&]() {
+                                 return !pPanel->gitActionRunning() && !QFileInfo::exists(untrackedFile) && !pBuildBar->isVisible();
+                             },
+                             4000),
+                     qPrintable(qsl("Revert with untracked cleanup did not clean workspace: gitRunning=%1 untrackedExists=%2 buildBarVis=%3 status='%4' notice='%5'")
+                                        .arg(pPanel->gitActionRunning())
+                                        .arg(QFileInfo::exists(untrackedFile))
+                                        .arg(pBuildBar->isVisible())
+                                        .arg(pBuildStatus->text(), pNoticeLbl ? pNoticeLbl->text() : QString())));
+
+            // Feature 1: Build log dialog + Send error to AI in edit mode
+            pPanel->setBuildFailureForTesting(qsl("src/demo.cpp:42: error: expected ';' before '}' token\n"));
+            QCoreApplication::processEvents();
+            QVERIFY(pBuildBar->isVisible());
+            QVERIFY(pBuildLogBtn->isVisible());
+            pBuildLogBtn->click();
+            QCoreApplication::processEvents();
+            auto* pLogDlg = pPanel->findChild<QDialog*>(qsl("devChatBuildLogDialog"));
+            QVERIFY2(pLogDlg != nullptr, "Expected Build log dialog to open");
+            auto* pLogView = pLogDlg->findChild<QPlainTextEdit*>(qsl("devChatBuildLogText"));
+            auto* pSendErrBtn = pLogDlg->findChild<QPushButton*>(qsl("devChatSendBuildErrorBtn"));
+            QVERIFY(pLogView && pSendErrBtn);
+            QVERIFY(pLogView->toPlainText().contains(qsl("expected ';'")));
+            const int msgsBeforeErrFix = controller.store()->messages(qsl("all")).size();
+            pSendErrBtn->click();
+            QVERIFY2(QTest::qWaitFor(
+                             [&]() {
+                                 return !pDisp->busy() && controller.store()->messages(qsl("all")).size() >= msgsBeforeErrFix + 2;
+                             },
+                             6000),
+                     "Expected Send error to AI to dispatch and receive a reply");
+            {
+                QFile argsFile(QDir(logDir).filePath(qsl("fix.args")));
+                QVERIFY(argsFile.open(QIODevice::ReadOnly));
+                QVERIFY(QString::fromUtf8(argsFile.readAll()).contains(qsl("acceptEdits")));
+                QFile stdinFile(QDir(logDir).filePath(qsl("fix.stdin")));
+                QVERIFY(stdinFile.open(QIODevice::ReadOnly));
+                QVERIFY(QString::fromUtf8(stdinFile.readAll()).contains(qsl("expected ';'")));
+            }
+
+            // Feature 2: One-click Test chip (pass then fail + Fix failure with AI)
+            pPanel->setWorkspaceDirtyStatusForTesting({{qsl("src/demo.cpp")}, true});
+            pPanel->setTestCommandOverrideForTesting(qsl("echo '100% tests passed, 0 tests failed out of 3'"));
+            pTestBtn->click();
+            QVERIFY2(QTest::qWaitFor(
+                             [&]() {
+                                 return !pPanel->runningTests() && pBuildStatus->property("buildState").toString() == qsl("ok");
+                             },
+                             4000),
+                     "Expected green summary when targeted tests pass");
+            QVERIFY(pBuildStatus->text().contains(qsl("3/3")));
+
+            pPanel->setTestCommandOverrideForTesting(qsl("echo 'FAIL! ConnectionDialog::test_foo'; echo '50% tests passed, 1 tests failed out of 2'; exit 1"));
+            pTestBtn->click();
+            QVERIFY2(QTest::qWaitFor(
+                             [&]() {
+                                 return !pPanel->runningTests() && pBuildStatus->property("buildState").toString() == qsl("error");
+                             },
+                             4000),
+                     "Expected red summary when targeted tests fail");
+            QVERIFY(pBuildLogBtn->isVisible());
+            QVERIFY(pFixTestBtn->isVisible());
+            const int msgsBeforeTestFix = controller.store()->messages(qsl("all")).size();
+            pFixTestBtn->click();
+            QVERIFY2(QTest::qWaitFor(
+                             [&]() {
+                                 return !pDisp->busy() && controller.store()->messages(qsl("all")).size() >= msgsBeforeTestFix + 2;
+                             },
+                             6000),
+                     "Expected Fix failure with AI to dispatch the test log");
+
+            // Feature 3: Before / After visual diff capture & Attach After to Dev Chat
+            QImage beforeShot(160, 100, QImage::Format_ARGB32);
+            beforeShot.fill(Qt::darkGray);
+            const DevFeedbackMessage shotMsg = controller.store()->appendUserMessage(qsl("Check spacing"),
+                                                                                     pDialog->windowTitle(),
+                                                                                     QString::fromLatin1(pDialog->metaObject()->className()),
+                                                                                     pDialog->objectName(),
+                                                                                     pDialog->size(),
+                                                                                     qsl("dark"),
+                                                                                     beforeShot,
+                                                                                     beforeShot,
+                                                                                     QJsonArray(),
+                                                                                     QJsonObject());
+            QCoreApplication::processEvents();
+            auto* pCompareBtn = pPanel->findChild<QToolButton*>(qsl("devChatCompare_%1").arg(shotMsg.id));
+            QVERIFY2(pCompareBtn != nullptr, "Expected Compare chip on user message with saved screenshot");
+            pCompareBtn->click();
+            QCoreApplication::processEvents();
+            auto* pCompareDlg = pPanel->findChild<QDialog*>(qsl("devChatCompareDialog"));
+            QVERIFY2(pCompareDlg != nullptr, "Expected Before / After visual compare dialog to open");
+            auto* pSideBtn = pCompareDlg->findChild<QToolButton*>(qsl("devChatCompareSideBySideBtn"));
+            auto* pToggleBtn = pCompareDlg->findChild<QToolButton*>(qsl("devChatCompareToggleBtn"));
+            auto* pFlipBtn = pCompareDlg->findChild<QPushButton*>(qsl("devChatCompareFlipBtn"));
+            auto* pAttachBtn = pCompareDlg->findChild<QPushButton*>(qsl("devChatCompareAttachBtn"));
+            QVERIFY(pSideBtn && pToggleBtn && pFlipBtn && pAttachBtn);
+            QVERIFY(pSideBtn->isChecked());
+            pToggleBtn->click();
+            QCoreApplication::processEvents();
+            QVERIFY(pFlipBtn->isVisible());
+            QVERIFY(pFlipBtn->text().contains(qsl("After")));
+            pFlipBtn->click();
+            QCoreApplication::processEvents();
+            QVERIFY(pFlipBtn->text().contains(qsl("Before")));
+            pAttachBtn->click();
+            QCoreApplication::processEvents();
+            auto* pStagedBar = pPanel->findChild<QFrame*>(qsl("devChatStagedBar"));
+            QVERIFY2(pStagedBar && pStagedBar->isVisible(), "Attach After to Dev Chat should stage the fresh screenshot");
+
+            // Feature 4: Quick Commit dialog + automatic Assisted-by trailer (never Signed-off-by)
+            {
+                QFile f(trackedFile);
+                QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+                f.write("// committed change\n");
+            }
+            pPanel->refreshWorkspaceDirtyStatus(true);
+            QVERIFY(QTest::qWaitFor(
+                    [&]() {
+                        return pBuildBar->isVisible() && pCommitBtn->isVisible();
+                    },
+                    3000));
+            pCommitBtn->click();
+            QCoreApplication::processEvents();
+            auto* pCommitDlg = pPanel->findChild<QDialog*>(qsl("devChatCommitDialog"));
+            QVERIFY2(pCommitDlg != nullptr, "Expected Quick Commit dialog to open");
+            auto* pCommitMsgEdit = pCommitDlg->findChild<QPlainTextEdit*>(qsl("devChatCommitMessageEdit"));
+            auto* pCommitSubmitBtn = pCommitDlg->findChild<QPushButton*>(qsl("devChatCommitSubmitBtn"));
+            QVERIFY(pCommitMsgEdit && pCommitSubmitBtn);
+            QVERIFY(!pCommitSubmitBtn->isEnabled());
+            pCommitMsgEdit->setPlainText(qsl("Update demo implementation"));
+            QCoreApplication::processEvents();
+            QVERIFY(pCommitSubmitBtn->isEnabled());
+            pCommitSubmitBtn->click();
+            QVERIFY2(QTest::qWaitFor(
+                             [&]() {
+                                 return !pPanel->gitActionRunning() && !pBuildBar->isVisible();
+                             },
+                             5000),
+                     "Expected Quick Commit to commit and return dirty-files bar to clean");
+            const QString lastCommitBody = runGit({qsl("log"), qsl("-1"), qsl("--pretty=%B")});
+            QVERIFY(lastCommitBody.contains(qsl("Update demo implementation")));
+            QVERIFY(lastCommitBody.contains(qsl("Assisted-by: Antigravity:Gemini")));
+            QVERIFY(!lastCommitBody.contains(qsl("Signed-off-by"), Qt::CaseInsensitive));
+
+            // Feature 1c: MUDLET_REOPEN_DEV_CHAT auto-reopen hook
+            pPanel->close();
+            QCoreApplication::processEvents();
+            qputenv("MUDLET_REOPEN_DEV_CHAT", "1");
+            DevFeedbackController* pGlobalCtrl = DevFeedbackController::initialize(mudlet::self());
+            QVERIFY(pGlobalCtrl);
+            QVERIFY2(!qEnvironmentVariableIsSet("MUDLET_REOPEN_DEV_CHAT"), "MUDLET_REOPEN_DEV_CHAT must be unset immediately on consume");
+            QVERIFY2(QTest::qWaitFor(
+                             [pGlobalCtrl]() {
+                                 return pGlobalCtrl->chatPanel() && pGlobalCtrl->chatPanel()->isVisible();
+                             },
+                             2000),
+                     "Expected Dev Chat panel to auto-reopen when MUDLET_REOPEN_DEV_CHAT was set");
+            if (pGlobalCtrl->chatPanel()) {
+                pGlobalCtrl->chatPanel()->close();
+            }
+        }
+#endif // INCLUDE_DEV_FEEDBACK_TOOLS
 
         // Feature 5: 1-click Add character / alt for catalog and saved games
         {
@@ -1599,13 +2896,215 @@ private slots:
         }
     }
 
-    void test_profileManagerSmartFiltersLiveStatusBackupAndRecents()
+    void test_mainToolBarFitsAllButtonsAndDockedPillWithoutOverflow()
+    {
+        auto* pMain = mudlet::self();
+        QVERIFY(pMain && pMain->mpMainToolBar);
+        QToolBar* pBar = pMain->mpMainToolBar;
+        auto* pMore = pBar->findChild<QToolButton*>(qsl("qt_toolbar_ext_button"), Qt::FindDirectChildrenOnly);
+        QVERIFY(pMore);
+
+        const QFont savedToolBtnFont = QApplication::font("QToolButton");
+        const QFont savedAppFont = QApplication::font();
+        const QSize savedMainSize = pMain->size();
+        const int savedIconSize = pMain->mToolbarIconSize;
+        const bool wasVisible = pBar->isVisible();
+#ifdef INCLUDE_DEV_FEEDBACK_TOOLS
+        QPointer<DevFeedbackPill> pPill = new DevFeedbackPill(nullptr);
+#endif
+        const auto restore = qScopeGuard([&]() {
+#ifdef INCLUDE_DEV_FEEDBACK_TOOLS
+            if (pPill) {
+                pPill->setDockedInToolBar(false, nullptr);
+                delete pPill;
+            }
+#endif
+            QApplication::setFont(savedAppFont);
+            QApplication::setFont(savedToolBtnFont, "QToolButton");
+            pMain->setToolBarIconSize(savedIconSize);
+            pMain->restyleMainToolBar();
+            pMain->resize(savedMainSize);
+            pBar->setVisible(wasVisible);
+            QCoreApplication::processEvents();
+        });
+
+        pMain->setToolBarVisibility(enums::visibleAlways);
+        pMain->setToolBarIconSize(3);
+        pMain->show();
+        QVERIFY(QTest::qWaitForWindowExposed(pMain));
+
+        // Simulate a large 13pt monospace desktop font (where Qt's default 2-space QToolButton padding
+        // pushed About + Full Screen behind "2 more" even on a 2048px window)
+        QFont wideMono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+        wideMono.setPointSize(13);
+        wideMono.setWeight(QFont::DemiBold);
+        QApplication::setFont(wideMono);
+        QApplication::setFont(wideMono, "QToolButton");
+        pMain->restyleMainToolBar();
+
+        const auto countHiddenVisibleActions = [pBar]() {
+            int hidden = 0;
+            for (QAction* pAction : pBar->actions()) {
+                const QWidget* pW = pBar->widgetForAction(pAction);
+                if (pW && pAction->isVisible() && !pAction->isSeparator() && pW->objectName() != qsl("devFeedbackToolBarSpacer") && pW->isHidden()) {
+                    ++hidden;
+                }
+            }
+            return hidden;
+        };
+
+        // 1. At 2048px without docked pill: all main toolbar buttons fit with zero overflow
+        pMain->resize(2048, 800);
+        QCoreApplication::sendPostedEvents();
+        QCoreApplication::processEvents();
+        QTRY_COMPARE(countHiddenVisibleActions(), 0);
+        QVERIFY2(!pMore->isVisible(), qPrintable(qsl("Expected zero overflow at 2048px with 13pt mono font; overflow text='%1'").arg(pMore->text())));
+
+#ifdef INCLUDE_DEV_FEEDBACK_TOOLS
+        // 2. Dock DevFeedbackPill at 2048px: all 20 toolbar buttons + docked pill fit with zero overflow
+        pPill->setDockedInToolBar(true, pBar);
+        QCoreApplication::sendPostedEvents();
+        QCoreApplication::processEvents();
+        QTRY_COMPARE(countHiddenVisibleActions(), 0);
+        QVERIFY2(!pMore->isVisible(), qPrintable(qsl("Expected zero overflow with docked pill at 2048px; overflow text='%1'").arg(pMore->text())));
+        QVERIFY2(pPill->isVisible(), "Docked DevFeedbackPill should be visible on mpMainToolBar");
+
+        // 3. Resize to 1600px with docked pill and 13pt mono font: adaptive fit keeps zero overflow
+        pMain->resize(1600, 800);
+        QCoreApplication::sendPostedEvents();
+        QCoreApplication::processEvents();
+        QTRY_COMPARE(countHiddenVisibleActions(), 0);
+        QVERIFY2(!pMore->isVisible(), qPrintable(qsl("Expected adaptive fit to keep zero overflow with docked pill at 1600px; overflow text='%1'").arg(pMore->text())));
+        QVERIFY2(pPill->isVisible(), "Docked DevFeedbackPill should remain visible at 1600px");
+#endif
+    }
+
+    void test_fourSectionRoadmapEnhancements()
     {
         auto* pDialog = dialog();
         auto* pMain = mudlet::self();
         QVERIFY(pDialog && pMain);
         pDialog->show();
         QCoreApplication::processEvents();
+
+#ifdef INCLUDE_DEV_FEEDBACK_TOOLS
+        // Section 1: Dev Chat Studio — live property/QSS/source HUD, pixel diff + wipe compare,
+        // named session threads (v2 persistence), Dark+Light pair capture + contrast audit.
+        {
+            const QJsonObject hit = DevUiInspector::inspectWidget(pDialog, pDialog->host_name_entry);
+            QVERIFY(hit.value(qsl("sizeHint")).toObject().value(qsl("width")).toInt() > 0);
+            QVERIFY(!hit.value(qsl("styleClass")).toString().isEmpty());
+
+            const QStringList contrastIssues = DevUiInspector::auditWindowContrast(pDialog);
+            Q_UNUSED(contrastIssues);
+
+            // Pixel diff image highlights differing pixels and reports accurate percentage
+            QImage beforeImg(40, 20, QImage::Format_ARGB32);
+            beforeImg.fill(QColor(20, 20, 20));
+            QImage afterImg = beforeImg;
+            for (int y = 0; y < 10; ++y) {
+                for (int x = 0; x < 20; ++x) {
+                    afterImg.setPixelColor(x, y, QColor(240, 240, 240));
+                }
+            }
+            double changedPct = 0.0;
+            const QImage diffImg = DevChatPanel::buildPixelDiffImage(beforeImg, afterImg, &changedPct);
+            QCOMPARE(diffImg.size(), beforeImg.size());
+            QVERIFY2(changedPct > 24.0 && changedPct < 26.0, qPrintable(qsl("Expected ~25% changed pixels, got %1%").arg(changedPct)));
+
+            // Named session threads + v2 persistence + archive/rename
+            QTemporaryDir tempInbox;
+            QVERIFY(tempInbox.isValid());
+            DevFeedbackController controller(tempInbox.path());
+            DevFeedbackStore* pStore = controller.store();
+            QVERIFY(pStore);
+            QCOMPARE(pStore->activeThreadId(), QString::fromLatin1(DevFeedbackStore::scmDefaultThreadId));
+
+            const DevFeedbackThread secondThread = pStore->createThread(qsl("Toolbar polish"));
+            QVERIFY(!secondThread.id.isEmpty());
+            QCOMPARE(pStore->activeThreadId(), secondThread.id);
+            QVERIFY(pStore->renameThread(secondThread.id, qsl("Main Toolbar Polish")));
+            pStore->appendUserMessage(qsl("Check button spacing"),
+                                      pDialog->windowTitle(),
+                                      QString::fromLatin1(pDialog->metaObject()->className()),
+                                      pDialog->objectName(),
+                                      pDialog->size(),
+                                      qsl("dark"),
+                                      beforeImg,
+                                      beforeImg,
+                                      QJsonArray(),
+                                      QJsonObject());
+            QCOMPARE(pStore->messages(qsl("all"), secondThread.id).size(), 1);
+            QCOMPARE(pStore->messages(qsl("all"), QString::fromLatin1(DevFeedbackStore::scmDefaultThreadId)).size(), 0);
+
+            // Reload from disk and verify threads & message scoping persisted
+            DevFeedbackStore reloaded(tempInbox.path());
+            QCOMPARE(reloaded.activeThreadId(), secondThread.id);
+            QCOMPARE(reloaded.threads().size(), 2);
+            QCOMPARE(reloaded.messages(qsl("all"), secondThread.id).size(), 1);
+            QVERIFY(reloaded.setThreadArchived(secondThread.id, true));
+            QCOMPARE(reloaded.threads(false).size(), 1);
+            QCOMPARE(reloaded.threads(true).size(), 2);
+
+            // DevChatPanel thread combo, Dark+Light pair capture, and 4-mode Compare dialog (Wipe + Pixel diff)
+            controller.showChatPanel();
+            auto* pPanel = controller.chatPanel();
+            QVERIFY(pPanel);
+            auto* pThreadCombo = pPanel->findChild<QComboBox*>(qsl("devChatThreadCombo"));
+            auto* pSnapPairBtn = pPanel->findChild<QPushButton*>(qsl("devChatSnapPairBtn"));
+            QVERIFY(pThreadCombo && pSnapPairBtn);
+            QVERIFY(pThreadCombo->count() >= 2);
+
+            const DevFeedbackMessage shotMsg = pStore->messages(qsl("all"), secondThread.id).first();
+            auto* pCompareBtn = pPanel->findChild<QToolButton*>(qsl("devChatCompare_%1").arg(shotMsg.id));
+            QVERIFY(pCompareBtn);
+            pCompareBtn->click();
+            QCoreApplication::processEvents();
+            auto* pCompareDlg = pPanel->findChild<QDialog*>(qsl("devChatCompareDialog"));
+            QVERIFY(pCompareDlg);
+            auto* pWipeBtn = pCompareDlg->findChild<QToolButton*>(qsl("devChatCompareWipeBtn"));
+            auto* pDiffBtn = pCompareDlg->findChild<QToolButton*>(qsl("devChatCompareDiffBtn"));
+            auto* pWipeCanvas = pCompareDlg->findChild<QWidget*>(qsl("devChatCompareWipeCanvas"));
+            auto* pDiffSummary = pCompareDlg->findChild<QLabel*>(qsl("devChatCompareDiffSummary"));
+            QVERIFY(pWipeBtn && pDiffBtn && pWipeCanvas && pDiffSummary);
+            pWipeBtn->click();
+            QCoreApplication::processEvents();
+            QVERIFY(pWipeBtn->isChecked());
+            pDiffBtn->click();
+            QCoreApplication::processEvents();
+            QVERIFY(pDiffBtn->isChecked());
+            QVERIFY(!pDiffSummary->text().isEmpty());
+            pCompareDlg->close();
+
+            // Dark+Light pair capture stages a wide side-by-side image and pre-fills contrast report
+            controller.captureDarkLightPair(pDialog);
+            QCoreApplication::processEvents();
+            auto* pStagedBar = pPanel->findChild<QFrame*>(qsl("devChatStagedBar"));
+            auto* pComposer = pPanel->findChild<QPlainTextEdit*>(qsl("devChatComposer"));
+            QVERIFY2(pStagedBar && pStagedBar->isVisible(), "Dark+Light pair capture should stage composite image");
+            QVERIFY2(pComposer && pComposer->toPlainText().contains(qsl("Dark + Light")), qPrintable(pComposer->toPlainText()));
+            pPanel->close();
+
+            // Launcher pill startup visibility preference persists to Mudlet.ini and hides/restores the pill immediately
+            const bool savedPillStartup = DevFeedbackController::showLauncherPillOnStartup();
+            const auto restorePillPref = qScopeGuard([&]() {
+                controller.setShowLauncherPillOnStartup(savedPillStartup);
+                controller.hideLauncherPill();
+                QCoreApplication::processEvents();
+            });
+            controller.setShowLauncherPillOnStartup(true);
+            QVERIFY(DevFeedbackController::showLauncherPillOnStartup());
+            QVERIFY(controller.launcherPill() != nullptr);
+            controller.setShowLauncherPillOnStartup(false);
+            QCoreApplication::processEvents();
+            QVERIFY(!DevFeedbackController::showLauncherPillOnStartup());
+            QVERIFY(controller.launcherPill() == nullptr);
+            controller.setShowLauncherPillOnStartup(true);
+            QCoreApplication::processEvents();
+            QVERIFY(DevFeedbackController::showLauncherPillOnStartup());
+            QVERIFY(controller.launcherPill() != nullptr);
+        }
+#endif
 
         // Section 2: Profile Manager — Smart quick-filter chips (Has notes, Saved password, This week),
         // opt-in live server status probe, timestamped .zip backup snapshot, and Empty Main Window recents strip.
@@ -1696,101 +3195,48 @@ private slots:
             QVERIFY2(pRecentsSec && pRecentsSec->isVisibleTo(pMain), "Expected Continue playing recents strip on empty main window");
             QVERIFY2(pRecentBtn0 != nullptr && !pRecentBtn0->property("recentProfileName").toString().isEmpty(), "Expected at least one quick-launch recent profile button");
         }
-    }
 
-    void test_mainToolBarFitCustomizerAndCommandPalette()
-    {
-        auto* pMain = mudlet::self();
-        QVERIFY(pMain && pMain->mpMainToolBar);
-        QToolBar* pBar = pMain->mpMainToolBar;
-        auto* pMore = pBar->findChild<QToolButton*>(qsl("qt_toolbar_ext_button"), Qt::FindDirectChildrenOnly);
-        QVERIFY(pMore);
-
-        const QFont savedToolBtnFont = QApplication::font("QToolButton");
-        const QFont savedAppFont = QApplication::font();
-        const QSize savedMainSize = pMain->size();
-        const int savedIconSize = pMain->mToolbarIconSize;
-        const bool wasVisible = pBar->isVisible();
-        const auto savedDensity = pMain->mainToolBarDensity();
-        const QStringList savedHidden = pMain->mainToolBarHiddenButtons();
-        const auto restore = qScopeGuard([&]() {
-            pMain->resetMainToolBarButtons();
-            for (const QString& name : savedHidden) {
-                pMain->setMainToolBarButtonHidden(name, true);
-            }
-            pMain->setMainToolBarDensity(savedDensity);
-            QApplication::setFont(savedAppFont);
-            QApplication::setFont(savedToolBtnFont, "QToolButton");
-            pMain->setToolBarIconSize(savedIconSize);
-            pMain->restyleMainToolBar();
-            pMain->resize(savedMainSize);
-            pBar->setVisible(wasVisible);
-            QCoreApplication::processEvents();
-        });
-
-        pMain->setToolBarVisibility(enums::visibleAlways);
-        pMain->setToolBarIconSize(3);
-        pMain->show();
-        QVERIFY(QTest::qWaitForWindowExposed(pMain));
-
-        QFont wideMono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-        wideMono.setPointSize(13);
-        wideMono.setWeight(QFont::DemiBold);
-        QApplication::setFont(wideMono);
-        QApplication::setFont(wideMono, "QToolButton");
-        pMain->restyleMainToolBar();
-
-        const auto countHiddenVisibleActions = [pBar]() {
-            int hidden = 0;
-            for (QAction* pAction : pBar->actions()) {
-                const QWidget* pW = pBar->widgetForAction(pAction);
-                if (pW && pAction->isVisible() && !pAction->isSeparator() && pW->isHidden()) {
-                    ++hidden;
+        // Section 3: Main Toolbar customizer (density presets + hide/reset), global Command Palette (Ctrl+K),
+        // and TDebugFilterBar uiDesign styling.
+        {
+            const auto savedDensity = pMain->mainToolBarDensity();
+            const QStringList savedHidden = pMain->mainToolBarHiddenButtons();
+            const auto restoreBar = qScopeGuard([&]() {
+                pMain->resetMainToolBarButtons();
+                for (const QString& name : savedHidden) {
+                    pMain->setMainToolBarButtonHidden(name, true);
                 }
-            }
-            return hidden;
-        };
+                pMain->setMainToolBarDensity(savedDensity);
+                QCoreApplication::processEvents();
+            });
 
-        // Adaptive toolbar fit keeps all 20 buttons visible without overflow on wide desktop and 1600px widths
-        pMain->resize(2048, 800);
-        QCoreApplication::sendPostedEvents();
-        QCoreApplication::processEvents();
-        QTRY_COMPARE(countHiddenVisibleActions(), 0);
-        QVERIFY2(!pMore->isVisible(), qPrintable(qsl("Expected zero overflow at 2048px with 13pt mono font; overflow text='%1'").arg(pMore->text())));
+            pMain->setMainToolBarDensity(mudlet::MainToolBarDensity::IconOnly);
+            QCOMPARE(pMain->mainToolBarDensity(), mudlet::MainToolBarDensity::IconOnly);
+            QCOMPARE(pMain->mpMainToolBar->toolButtonStyle(), Qt::ToolButtonIconOnly);
 
-        pMain->resize(1600, 800);
-        QCoreApplication::sendPostedEvents();
-        QCoreApplication::processEvents();
-        QTRY_COMPARE(countHiddenVisibleActions(), 0);
-        QVERIFY2(!pMore->isVisible(), qPrintable(qsl("Expected adaptive fit to keep zero overflow at 1600px; overflow text='%1'").arg(pMore->text())));
+            pMain->setMainToolBarDensity(mudlet::MainToolBarDensity::Standard);
+            QCOMPARE(pMain->mainToolBarDensity(), mudlet::MainToolBarDensity::Standard);
+            QCOMPARE(pMain->mpMainToolBar->toolButtonStyle(), Qt::ToolButtonTextUnderIcon);
 
-        // Main Toolbar customizer (density presets + hide/reset)
-        pMain->setMainToolBarDensity(mudlet::MainToolBarDensity::IconOnly);
-        QCOMPARE(pMain->mainToolBarDensity(), mudlet::MainToolBarDensity::IconOnly);
-        QCOMPARE(pBar->toolButtonStyle(), Qt::ToolButtonIconOnly);
+            pMain->setMainToolBarButtonHidden(qsl("mainToolBar_irc"), true);
+            QVERIFY(pMain->mainToolBarHiddenButtons().contains(qsl("mainToolBar_irc")));
+            pMain->resetMainToolBarButtons();
+            QVERIFY(pMain->mainToolBarHiddenButtons().isEmpty());
 
-        pMain->setMainToolBarDensity(mudlet::MainToolBarDensity::Standard);
-        QCOMPARE(pMain->mainToolBarDensity(), mudlet::MainToolBarDensity::Standard);
-        QCOMPARE(pBar->toolButtonStyle(), Qt::ToolButtonTextUnderIcon);
+            // Command Palette fuzzy scorer + interactive filter dialog
+            QVERIFY(TCommandPalette::fuzzyMatchScore(qsl("pref"), qsl("Preferences")) > TCommandPalette::fuzzyMatchScore(qsl("pref"), qsl("Open Profile References")));
+            QCOMPARE(TCommandPalette::fuzzyMatchScore(qsl("zzz"), qsl("Preferences")), -1);
 
-        pMain->setMainToolBarButtonHidden(qsl("mainToolBar_irc"), true);
-        QVERIFY(pMain->mainToolBarHiddenButtons().contains(qsl("mainToolBar_irc")));
-        pMain->resetMainToolBarButtons();
-        QVERIFY(pMain->mainToolBarHiddenButtons().isEmpty());
-
-        // Global Command Palette fuzzy scorer + interactive filter dialog
-        QVERIFY(TCommandPalette::fuzzyMatchScore(qsl("pref"), qsl("Preferences")) > TCommandPalette::fuzzyMatchScore(qsl("pref"), qsl("Open Profile References")));
-        QCOMPARE(TCommandPalette::fuzzyMatchScore(qsl("zzz"), qsl("Preferences")), -1);
-
-        pMain->showCommandPalette();
-        QCoreApplication::processEvents();
-        TCommandPalette* pPalette = pMain->commandPalette();
-        QVERIFY(pPalette && pPalette->isVisible());
-        QVERIFY(pPalette->visibleResultCount() >= 5);
-        pPalette->searchInput()->setText(qsl("toolbar"));
-        QCoreApplication::processEvents();
-        QVERIFY2(pPalette->visibleResultCount() >= 3, "Expected toolbar density actions in Command Palette");
-        pPalette->close();
+            pMain->showCommandPalette();
+            QCoreApplication::processEvents();
+            TCommandPalette* pPalette = pMain->commandPalette();
+            QVERIFY(pPalette && pPalette->isVisible());
+            QVERIFY(pPalette->visibleResultCount() >= 5);
+            pPalette->searchInput()->setText(qsl("toolbar"));
+            QCoreApplication::processEvents();
+            QVERIFY2(pPalette->visibleResultCount() >= 3, "Expected toolbar density actions in Command Palette");
+            pPalette->close();
+        }
     }
 };
 
