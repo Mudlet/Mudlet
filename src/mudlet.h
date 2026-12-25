@@ -293,6 +293,7 @@ public:
     void slot_showConnectionDialog();
     void showConnectionDialog() override { slot_showConnectionDialog(); }
     void setCompactInputLineChecked(Host* pHost, bool checked) override;
+    void syncTimeStampAction();
     bool invertMapZoom() const { return mInvertMapZoom; }
     bool colouredIcons() const { return mColouredIcons; }
     bool showTabConnectionIndicators() const override { return mShowTabConnectionIndicators; }
