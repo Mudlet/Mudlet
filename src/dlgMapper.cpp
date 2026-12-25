@@ -384,6 +384,12 @@ void dlgMapper::refreshColours()
         setPalette(appPalette);
     }
 
+    refreshChromeColours();
+}
+
+void dlgMapper::refreshChromeColours()
+{
+    const QPalette appPalette = QApplication::palette();
     const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
     const QColor panelTextInk = uiDesign::readableOn(tokens.page, tokens.text, tokens.text, uiDesign::scmTextMinimumRatio);
     const QColor panelMutedInk = uiDesign::readableOn(tokens.page, tokens.mutedText, tokens.text, uiDesign::scmTextMinimumRatio);
@@ -430,7 +436,9 @@ void dlgMapper::refreshColours()
 }
 
 // Under "follow the system" a system theme change emits no signal_appearanceChanged;
-// style and palette changes are the only notice.
+// style and palette changes are the only notice. PaletteChange alone leaves this
+// widget's own palette untouched so explicit palette overrides stay intact until
+// refreshColours() runs.
 void dlgMapper::changeEvent(QEvent* event)
 {
     QWidget::changeEvent(event);
@@ -438,8 +446,14 @@ void dlgMapper::changeEvent(QEvent* event)
         return;
     }
     const auto type = event->type();
-    if (type == QEvent::ApplicationPaletteChange || type == QEvent::PaletteChange || type == QEvent::StyleChange || type == QEvent::ThemeChange) {
+    if (type == QEvent::ApplicationPaletteChange || type == QEvent::StyleChange || type == QEvent::ThemeChange) {
         refreshColours();
+    } else if (type == QEvent::PaletteChange) {
+        mRefreshingColours = true;
+        const auto resetGuard = qScopeGuard([this]() {
+            mRefreshingColours = false;
+        });
+        refreshChromeColours();
     }
 }
 

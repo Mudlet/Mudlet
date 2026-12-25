@@ -129,6 +129,7 @@ private:
     // mappers of the same profile (in a detached window, say) are not drawing it.
     bool drawsTheMap() const;
     void connectMapCues();
+    void refreshChromeColours();
     void setupEmptyStateOverlay();
     void repositionEmptyStateOverlay();
     void setupProgressOverlay();
