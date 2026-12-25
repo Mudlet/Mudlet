@@ -533,7 +533,7 @@ private slots:
             dialog()->mpTabBar->setCurrentIndex(shownTab);
         });
         dialog()->mpTabBar->setCurrentIndex(dlgConnectionProfiles::scmAllGamesTab);
-        selectTestProfile();
+        selectProfile(mUnopenedCatalogProfile);
         QVERIFY(waitForPasswordReadsToSettle());
         selectProfile(game);
         dialog()->mKeychainOperationProfile = game;
