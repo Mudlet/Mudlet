@@ -11716,6 +11716,7 @@ void TBuffer::resetCustomEscapeState()
     mCustomTrackedItalics = false;
     mCustomTrackedUnderline = false;
     mCustomTrackedBlink = false;
+    mCustomTrackedAnsiCarry.clear();
     mCustomEscapeStack.clear();
     mCustomStyleStack.clear();
 }
@@ -11914,19 +11915,47 @@ bool TBuffer::processCustomEscapeStream(std::string& incoming)
                 visibleOut.push_back(ch);
             }
         } else {
-            if (ch == '\x1b' && i < n && sv[i] == '[') {
-                const size_t sgrStart = i + 1;
-                size_t scan = sgrStart;
-                while (scan < n && ((sv[scan] >= '0' && sv[scan] <= '9') || sv[scan] == ';')) {
-                    ++scan;
+            if (!mCustomTrackedAnsiCarry.empty()) {
+                if (mCustomTrackedAnsiCarry.size() == 1) {
+                    if (ch == '[') {
+                        mCustomTrackedAnsiCarry.push_back(ch);
+                    } else {
+                        mCustomTrackedAnsiCarry.clear();
+                        if (ch == '\x1b') {
+                            mCustomTrackedAnsiCarry.push_back(ch);
+                        }
+                    }
+                } else if ((ch >= '0' && ch <= '9') || ch == ';') {
+                    if (mCustomTrackedAnsiCarry.size() < MAX_CSI_SEQUENCE_LENGTH) {
+                        mCustomTrackedAnsiCarry.push_back(ch);
+                    } else {
+                        mCustomTrackedAnsiCarry.clear();
+                    }
+                } else if (ch == 'm') {
+                    updateTrackedAnsiSgr(std::string_view(mCustomTrackedAnsiCarry).substr(2),
+                                         mCustomTrackedFg,
+                                         mCustomTrackedBg,
+                                         mCustomTrackedBold,
+                                         mCustomTrackedItalics,
+                                         mCustomTrackedUnderline,
+                                         mCustomTrackedBlink,
+                                         mpHost);
+                    mCustomTrackedAnsiCarry.clear();
+                } else {
+                    mCustomTrackedAnsiCarry.clear();
+                    if (ch == '\x1b') {
+                        mCustomTrackedAnsiCarry.push_back(ch);
+                    }
                 }
-                if (scan < n && sv[scan] == 'm') {
-                    updateTrackedAnsiSgr(
-                            sv.substr(sgrStart, scan - sgrStart), mCustomTrackedFg, mCustomTrackedBg, mCustomTrackedBold, mCustomTrackedItalics, mCustomTrackedUnderline, mCustomTrackedBlink, mpHost);
-                }
+            } else if (ch == '\x1b') {
+                mCustomTrackedAnsiCarry.push_back(ch);
             }
             visibleOut.push_back(ch);
         }
+    }
+
+    if (strippedPromptMarker) {
+        visibleOut.push_back('\xff');
     }
 
     incoming = std::move(visibleOut);

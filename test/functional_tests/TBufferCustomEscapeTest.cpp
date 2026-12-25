@@ -158,7 +158,7 @@ private slots:
         mpBuffer->translateToPlainText(p1, true);
         mpBuffer->translateToPlainText(p2, true);
 
-        QCOMPARE(p1 + p2, std::string("\x1b>xyAfter\n"));
+        QCOMPARE(p1 + p2, std::string("\xff\x1b>xyAfter\n"));
         QCOMPARE(lastLuaExpr(QStringLiteral("#_testCustomEvents")), QStringLiteral("1"));
         QCOMPARE(lastLuaExpr(QStringLiteral("_testCustomEvents[1].code")), QStringLiteral("10"));
         QCOMPARE(lastLuaExpr(QStringLiteral("_testCustomEvents[1].arg")), QStringLiteral("chan_sales"));
@@ -209,6 +209,45 @@ private slots:
         std::string hugeFrame = "\x1b<50" + std::string(66000, 'X') + "Recovered\n";
         mpBuffer->translateToPlainText(hugeFrame, true);
         QVERIFY(hugeFrame.find("Recovered\n") != std::string::npos);
+    }
+
+    void testPromptMarkerPreservedAfterCustomScanning()
+    {
+        mpHost->setCustomEscapeDelimiters(QStringLiteral("\x1b<"), QStringLiteral("\x1b>"), QStringLiteral("\x1b|"), batVisualCodes());
+
+        // Plain GA/EOR prompt ending with '\xff' when setNextChunkEndsWithPromptMarker(true) was called
+        std::string prompt = "HP: 100/100 > \xff";
+        mpBuffer->setNextChunkEndsWithPromptMarker(true);
+        mpBuffer->translateToPlainText(prompt, true);
+        QCOMPARE(prompt, std::string("HP: 100/100 > \xff"));
+
+        // Prompt containing an inline visual tag must also retain its trailing '\xff'
+        std::string coloredPrompt = "\x1b<20FF0000\x1b|HP\x1b>20: 100 > \xff";
+        mpBuffer->setNextChunkEndsWithPromptMarker(true);
+        mpBuffer->translateToPlainText(coloredPrompt, true);
+        QVERIFY(!coloredPrompt.empty());
+        QCOMPARE(coloredPrompt.back(), '\xff');
+    }
+
+    void testSplitAnsiSgrPreservedAcrossCustomVisualSpan()
+    {
+        mpHost->setCustomEscapeDelimiters(QStringLiteral("\x1b<"), QStringLiteral("\x1b>"), QStringLiteral("\x1b|"), batVisualCodes());
+
+        // Outer red ANSI SGR split across two chunks ("\x1b[3" + "1m") before a custom visual span
+        std::string chunk1 = "\x1b[3";
+        std::string chunk2 = "1m\x1b<2000FF00\x1b|green\x1b>20tail\x1b[0m\n";
+        mpBuffer->translateToPlainText(chunk1, true);
+        mpBuffer->translateToPlainText(chunk2, true);
+
+        const QColor expectedRed = mpHost->mRed;
+        const std::string expectedRedSgr = "\x1b[38;2;" + std::to_string(expectedRed.red()) + ";" + std::to_string(expectedRed.green()) + ";" + std::to_string(expectedRed.blue()) + "m";
+        QVERIFY2(chunk2.find(expectedRedSgr + "tail") != std::string::npos, chunk2.c_str());
+
+        // Long (>64-byte) SGR sequence with leading zero parameters still preserves outer red
+        const std::string longRedSgr = "\x1b[" + std::string(40, '0') + ";0;0;0;0;0;0;0;0;0;0;0;0;0;0;31m";
+        std::string longStream = longRedSgr + "\x1b<2000FF00\x1b|green\x1b>20longtail\x1b[0m\n";
+        mpBuffer->translateToPlainText(longStream, true);
+        QVERIFY2(longStream.find(expectedRedSgr + "longtail") != std::string::npos, longStream.c_str());
     }
 
     void cleanupTestCase()
