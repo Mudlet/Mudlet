@@ -1343,6 +1343,8 @@ void dlgRoomProperties::slot_openRoomColorSelector()
     dialog->setSizePolicy(QSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding));
     dialog->setContentsMargins(0, 0, 0, 0);
     auto listWidget = new QListWidget(dialog);
+    //: Name a screen reader announces for the grid of colors to pick from in the Set room color dialog
+    listWidget->setAccessibleName(tr("Room colors"));
     listWidget->setViewMode(QListView::IconMode);
     listWidget->setResizeMode(QListView::Adjust);
 

@@ -1887,6 +1887,9 @@
      <layout class="QVBoxLayout" name="vBoxLayout_specialExits">
       <item>
        <widget class="ExitsTreeWidget" name="specialExits">
+        <property name="accessibleName">
+         <string extracomment="Name a screen reader announces for the list of the room's special exits in the Room Exits dialog">Special exits</string>
+        </property>
         <property name="focusPolicy">
          <enum>Qt::StrongFocus</enum>
         </property>

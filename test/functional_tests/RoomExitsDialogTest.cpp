@@ -48,6 +48,7 @@
 #include <QTreeWidget>
 #include <QtTest/QtTest>
 
+#include "AccessibleNameTestHelper.h"
 #include "Host.h"
 #include "HostManager.h"
 #include "MudletInstanceCoordinator.h"
@@ -243,6 +244,14 @@ private slots:
             deleteProfileDirectory();
         }
         mSavedXdg.isNull() ? qunsetenv("XDG_CONFIG_HOME") : qputenv("XDG_CONFIG_HOME", mSavedXdg);
+    }
+
+    void screenReadersCanNameTheSpecialExitsList()
+    {
+        buildMap();
+        auto* pDlg = openDialogOn(scmSubjectRoom);
+
+        QCOMPARE(TestAccessibility::unnamedItemViews(pDlg), QStringList());
     }
 
     void aStoredExitFillsItsWholeRowOfControls()

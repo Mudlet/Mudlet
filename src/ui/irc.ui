@@ -89,6 +89,9 @@
           <number>3</number>
          </property>
          <widget class="QListView" name="bufferList">
+          <property name="accessibleName">
+           <string extracomment="Name a screen reader announces for the IRC client list of open channels and conversations">Channels</string>
+          </property>
           <property name="sizePolicy">
            <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
             <horstretch>1</horstretch>
@@ -135,6 +138,9 @@
           </layout>
          </widget>
          <widget class="QListView" name="userList">
+          <property name="accessibleName">
+           <string extracomment="Name a screen reader announces for the IRC client list of people in the current channel">Users</string>
+          </property>
           <property name="sizePolicy">
            <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
             <horstretch>1</horstretch>
