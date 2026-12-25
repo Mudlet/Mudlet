@@ -649,6 +649,7 @@ set(mudlet_app_HDRS
     GripSplitter.h
     HostDialogs.h
     LabelInteractionHandler.h
+    MacArrowKey.h
     MacMenuImageVisibility.h
     MapColourPreview.h
     MiddleMousePanHandler.h

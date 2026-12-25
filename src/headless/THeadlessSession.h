@@ -555,7 +555,8 @@ public:
     // A key pressed as on the GUI's input line, which offers it to the profile's key bindings where that line
     // would: the first that matches runs, or each one when the profile runs them all. The key and modifiers are
     // those of Qt's key event, which a binding must match exactly, so a key on the keypad carries
-    // Qt::KeypadModifier. The binding's script runs before this returns, as an alias does for submit(), and what
+    // Qt::KeypadModifier. Headless input has no native key code and does not apply the macOS GUI's arrow fallback.
+    // The binding's script runs before this returns, as an alias does for submit(), and what
     // it sends goes then. bindingRan: a binding took it. noBinding: none did, and the app does what the GUI's
     // line does then, as type it. keyKept: the GUI's line keeps the key for itself, as Return, Up or a keypad
     // Enter no binding took, or while hidden input is wanted its box does, typing a printable key into the

@@ -446,6 +446,7 @@ headlessTwo = addCommand({name = "Two", shortcut = "Ctrl+J, Ctrl+L"})
 local m = mudlet.keymodifier
 tempKey(m.Control + m.Alt, mudlet.key.K, [[headlessKeys = headlessKeys .. "Ctrl+Alt+K "]])
 tempKey(m.Control + m.Keypad, mudlet.key["8"], [[headlessKeys = headlessKeys .. "Ctrl+Keypad 8 "]])
+tempKey(m.Keypad, mudlet.key.Left, [[headlessArrow = "keypad"]])
 tempKey(m.Control, mudlet.key.A, [[headlessKeys = headlessKeys .. "Ctrl+A "]])
 tempKey(m.None, mudlet.key.F5, [[headlessKeys = headlessKeys .. "F5 "]])
 tempKey(m.Control, mudlet.key.J, [[headlessKeys = headlessKeys .. "Ctrl+J "]])
@@ -464,13 +465,17 @@ tempKey(m.Control, mudlet.key.J, [[headlessKeys = headlessKeys .. "Ctrl+J "]])
 
         // The line claims these, a disabled command's shortcut does not fire, and one of two keys is not offered
 #if defined(Q_OS_MACOS)
-        // The arrows carry the keypad flag there, and the line moves through its history only on that
+        // The headless caller supplies the modifiers explicitly, without the GUI's Cocoa compatibility.
         QCOMPARE(session.pressKey(Qt::Key_Up, Qt::KeypadModifier), KeyResult::keyKept);
         QCOMPARE(session.pressKey(Qt::Key_Up), KeyResult::noBinding);
 #else
         QCOMPARE(session.pressKey(Qt::Key_Up), KeyResult::keyKept);
         QCOMPARE(session.pressKey(Qt::Key_Up, Qt::KeypadModifier), KeyResult::noBinding);
 #endif
+        QCOMPARE(session.pressKey(Qt::Key_Left), KeyResult::noBinding);
+        QCOMPARE(luaGlobalString(session.host(), "headlessArrow"), QString());
+        QCOMPARE(session.pressKey(Qt::Key_Left, Qt::KeypadModifier), KeyResult::bindingRan);
+        QCOMPARE(luaGlobalString(session.host(), "headlessArrow"), qsl("keypad"));
         QCOMPARE(session.pressKey(Qt::Key_A, Qt::ControlModifier), KeyResult::bindingRan);
         QCOMPARE(session.pressKey(Qt::Key_F5), KeyResult::bindingRan);
         QCOMPARE(session.pressKey(Qt::Key_J, Qt::ControlModifier), KeyResult::bindingRan);
