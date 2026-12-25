@@ -41,6 +41,7 @@
 #include "SecureStringUtils.h"
 #include "TBuffer.h"
 #include "TCommandLine.h"
+#include "TCommandPalette.h"
 #include "TConsole.h"
 #include "TDebug.h"
 #include "TDebugFilterBar.h"
@@ -95,6 +96,7 @@
 #include <QSaveFile>
 #include <QAccessible>
 #include <QAccessibleAnnouncementEvent>
+#include <QActionGroup>
 #include <QApplication>
 #include <QtUiTools/quiloader.h>
 #include <QDesktopServices>
@@ -1527,6 +1529,9 @@ void mudlet::init()
     mpMainToolBar->setWindowTitle(tr("Main Toolbar"));
     addToolBar(mpMainToolBar);
     mpMainToolBar->setMovable(false);
+    mpMainToolBar->installEventFilter(this);
+    mpMainToolBar->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(mpMainToolBar, &QWidget::customContextMenuRequested, this, &mudlet::slot_showMainToolBarContextMenu);
 
     addToolBarBreak();
     auto frame = new QWidget(this);
@@ -2089,6 +2094,25 @@ void mudlet::init()
     // The previous line will set an option used in the slot method:
     connect(mpMainToolBar, &QToolBar::visibilityChanged, this, &mudlet::slot_handleToolbarVisibilityChanged);
     connect(mpMainToolBar->toggleViewAction(), &QAction::triggered, this, &mudlet::slot_toolbarToggleActionTriggered);
+
+    // Global Command Palette shortcuts (Ctrl+K and Ctrl+Shift+P)
+    auto* pPaletteShortcutK = new QShortcut(QKeySequence(qsl("Ctrl+K")), this);
+    pPaletteShortcutK->setContext(Qt::ApplicationShortcut);
+    connect(pPaletteShortcutK, &QShortcut::activated, this, &mudlet::showCommandPalette);
+    auto* pPaletteShortcutP = new QShortcut(QKeySequence(qsl("Ctrl+Shift+P")), this);
+    pPaletteShortcutP->setContext(Qt::ApplicationShortcut);
+    connect(pPaletteShortcutP, &QShortcut::activated, this, &mudlet::showCommandPalette);
+
+    // Restore persisted Main Toolbar density preset and hidden button set
+    if (auto* pSettings = MudletApp::getQSettings()) {
+        const QStringList hiddenList = pSettings->value(qsl("mainToolBarHiddenButtons")).toStringList();
+        mHiddenMainToolBarButtons = QSet<QString>(hiddenList.cbegin(), hiddenList.cend());
+        const int savedDensity = qBound(0, pSettings->value(qsl("mainToolBarDensity"), static_cast<int>(MainToolBarDensity::Compact)).toInt(), 2);
+        mMainToolBarDensity = static_cast<MainToolBarDensity>(savedDensity);
+        if (!mHiddenMainToolBarButtons.isEmpty()) {
+            applyMainToolBarCustomization();
+        }
+    }
 
     dactionToggleFullScreen->setToolTip(utils::richText(tr("Toggle Full Screen View")));
 
@@ -5341,6 +5365,7 @@ void mudlet::setToolBarIconSize(const int s)
     // stop using, so every detached button trails one change behind.
     emit signal_setToolBarIconSize(s);
     applyToolBarStyleToAddonCommands();
+    fitMainToolBar();
 }
 
 // popupMode="1" is QToolButton::MenuButtonPopup
@@ -5476,7 +5501,336 @@ void mudlet::restyleMainToolBar()
         }
     }
 
+    fitMainToolBar();
     restyleEmptyMainWindow();
+}
+
+void mudlet::queueFitMainToolBar()
+{
+    if (mFitMainToolBarQueued) {
+        return;
+    }
+    mFitMainToolBarQueued = true;
+    QTimer::singleShot(0, this, [this]() {
+        mFitMainToolBarQueued = false;
+        fitMainToolBar();
+    });
+}
+
+void mudlet::fitMainToolBar(const int overrideWidth)
+{
+    if (!mpMainToolBar || mFittingMainToolBar) {
+        return;
+    }
+    const QScopedValueRollback<bool> guard(mFittingMainToolBar, true);
+
+    QList<QToolButton*> buttons;
+    int otherWidgetsWidth = 0;
+    int separatorWidth = 0;
+    int visibleItemCount = 0;
+    for (QAction* pAction : mpMainToolBar->actions()) {
+        if (!pAction || !pAction->isVisible()) {
+            continue;
+        }
+        QWidget* pWidget = mpMainToolBar->widgetForAction(pAction);
+        if (!pWidget) {
+            continue;
+        }
+        ++visibleItemCount;
+        if (pAction->isSeparator()) {
+            separatorWidth += qMax(5, pWidget->sizeHint().width());
+            continue;
+        }
+        if (auto* pBtn = qobject_cast<QToolButton*>(pWidget)) {
+            if (pBtn->objectName() != qsl("qt_toolbar_ext_button")) {
+                buttons.append(pBtn);
+            }
+            continue;
+        }
+        otherWidgetsWidth += qMax(0, pWidget->sizeHint().width());
+    }
+
+    const bool scriptOwnsBar = sheetStylesToolBars(qApp->styleSheet() + mMainToolBarProfileStyleSheet);
+    const bool compactActive = !scriptOwnsBar && mpMainToolBar->orientation() == Qt::Horizontal && mpMainToolBar->toolButtonStyle() != Qt::ToolButtonIconOnly;
+    bool changed = false;
+
+    if (!compactActive) {
+        for (QToolButton* pBtn : buttons) {
+            if (pBtn->maximumWidth() != QWIDGETSIZE_MAX) {
+                pBtn->setMaximumWidth(QWIDGETSIZE_MAX);
+                changed = true;
+            }
+            if (mMainToolBarFittedPointSize > 0.0 || pBtn->testAttribute(Qt::WA_SetFont)) {
+                pBtn->setFont(QFont());
+                changed = true;
+            }
+        }
+        mMainToolBarFittedPointSize = 0.0;
+        if (changed) {
+            if (QLayout* pLayout = mpMainToolBar->layout()) {
+                pLayout->invalidate();
+            }
+            mpMainToolBar->updateGeometry();
+        }
+        return;
+    }
+
+    // QToolButton::sizeHint() pads every label with two full space characters (2 * horizontalAdvance(' ')),
+    // and QStyleSheetStyle computes styled button widths directly from that without calling baseStyle().
+    // Measure true label/icon widths and bound each button's maximumWidth so buttons stay crisp and fit
+    // without triggering the overflow menu at normal desktop widths.
+    const QFont baseFont = QApplication::font("QToolButton");
+    qreal basePt = baseFont.pointSizeF();
+    if (basePt <= 0.0) {
+        basePt = QFontInfo(baseFont).pointSizeF();
+    }
+    const int padH = uiDesign::scmToolBarButtonPaddingHorizontal;
+    const QMargins margins = mpMainToolBar->contentsMargins();
+    const int spacing = mpMainToolBar->layout() ? qMax(0, mpMainToolBar->layout()->spacing()) : 0;
+    const int barChrome = margins.left() + margins.right() + 4 + (visibleItemCount > 1 ? spacing * (visibleItemCount - 1) : 0);
+
+    const auto buttonWidthFor = [padH](const QToolButton* pBtn, const QFontMetrics& fm, const int air) -> int {
+        const int iconW = pBtn->icon().isNull() ? 0 : pBtn->iconSize().width();
+        const int textW = fm.size(Qt::TextShowMnemonic, pBtn->text()).width();
+        const int contentW = qMax(textW, iconW);
+        const int splitW = (pBtn->popupMode() == QToolButton::MenuButtonPopup) ? uiDesign::scmInputDropDownWidth : 0;
+        // 2px horizontal border (1px each side) + 2*padH + air so text never clips against borders or split seam
+        return contentW + 2 * padH + 2 + air + splitW;
+    };
+
+    const auto totalWidthFor = [&](const QFont& font, const int air) -> int {
+        const QFontMetrics fm(font);
+        int sum = barChrome + separatorWidth + otherWidgetsWidth;
+        for (const QToolButton* pBtn : buttons) {
+            sum += buttonWidthFor(pBtn, fm, air);
+        }
+        return sum;
+    };
+
+    const int availW = overrideWidth > 0 ? overrideWidth : mpMainToolBar->width();
+    QFont chosenFont = baseFont;
+    const int defaultAir = (mMainToolBarDensity == MainToolBarDensity::Standard) ? 10 : 4;
+    int chosenAir = defaultAir;
+    bool isScaled = false;
+    qreal chosenPt = basePt;
+
+    if (availW > 0 && basePt > 0.0 && totalWidthFor(baseFont, chosenAir) > availW) {
+        // Step down gently in 0.5pt increments down to a readable floor so all toolbar buttons fit
+        // without overflow; if even the readable floor cannot fit (e.g. a very narrow split window),
+        // keep the base font and let ToolBarOverflow fold cleanly.
+        const qreal minPt = qMax(7.5, qMin(basePt, 8.0));
+        bool fitted = false;
+        for (qreal pt = basePt; pt >= minPt - 0.01; pt -= 0.5) {
+            QFont candidate = baseFont;
+            candidate.setPointSizeF(pt);
+            const int air = (pt < basePt) ? 2 : defaultAir;
+            if (totalWidthFor(candidate, air) <= availW) {
+                chosenFont = candidate;
+                chosenAir = air;
+                chosenPt = pt;
+                isScaled = (pt < basePt - 0.01);
+                fitted = true;
+                break;
+            }
+        }
+        if (!fitted && totalWidthFor(baseFont, 2) <= availW) {
+            chosenAir = 2;
+        }
+    }
+
+    const QFontMetrics chosenFm(chosenFont);
+    for (QToolButton* pBtn : buttons) {
+        if (isScaled) {
+            if (!pBtn->testAttribute(Qt::WA_SetFont) || std::abs(pBtn->font().pointSizeF() - chosenPt) > 0.05) {
+                pBtn->setFont(chosenFont);
+                changed = true;
+            }
+        } else if (mMainToolBarFittedPointSize > 0.0 || pBtn->testAttribute(Qt::WA_SetFont)) {
+            pBtn->setFont(QFont());
+            changed = true;
+        }
+        const int targetW = buttonWidthFor(pBtn, chosenFm, chosenAir);
+        if (pBtn->maximumWidth() != targetW) {
+            pBtn->setMaximumWidth(targetW);
+            changed = true;
+        }
+    }
+
+    mMainToolBarFittedPointSize = isScaled ? chosenPt : 0.0;
+    if (changed) {
+        if (QLayout* pLayout = mpMainToolBar->layout()) {
+            pLayout->invalidate();
+        }
+        mpMainToolBar->updateGeometry();
+    }
+}
+
+void mudlet::setMainToolBarDensity(const MainToolBarDensity density)
+{
+    mMainToolBarDensity = density;
+    if (auto* pSettings = MudletApp::getQSettings()) {
+        pSettings->setValue(qsl("mainToolBarDensity"), static_cast<int>(density));
+    }
+    if (density == MainToolBarDensity::IconOnly) {
+        if (mToolbarIconSize > 2) {
+            setToolBarIconSize(2);
+        }
+    } else if (mToolbarIconSize <= 2) {
+        setToolBarIconSize(3);
+    }
+    fitMainToolBar();
+}
+
+void mudlet::setMainToolBarButtonHidden(const QString& objectName, const bool hidden)
+{
+    if (objectName.isEmpty() || objectName == qsl("connect")) {
+        return;
+    }
+    if (hidden) {
+        mHiddenMainToolBarButtons.insert(objectName);
+    } else {
+        mHiddenMainToolBarButtons.remove(objectName);
+    }
+    if (auto* pSettings = MudletApp::getQSettings()) {
+        QStringList list(mHiddenMainToolBarButtons.cbegin(), mHiddenMainToolBarButtons.cend());
+        list.sort();
+        pSettings->setValue(qsl("mainToolBarHiddenButtons"), list);
+    }
+    applyMainToolBarCustomization();
+}
+
+QStringList mudlet::mainToolBarHiddenButtons() const
+{
+    QStringList list(mHiddenMainToolBarButtons.cbegin(), mHiddenMainToolBarButtons.cend());
+    list.sort();
+    return list;
+}
+
+void mudlet::resetMainToolBarButtons()
+{
+    mHiddenMainToolBarButtons.clear();
+    if (auto* pSettings = MudletApp::getQSettings()) {
+        pSettings->remove(qsl("mainToolBarHiddenButtons"));
+    }
+    applyMainToolBarCustomization();
+}
+
+void mudlet::applyMainToolBarCustomization()
+{
+    if (!mpMainToolBar) {
+        return;
+    }
+    for (QAction* pAction : mpMainToolBar->actions()) {
+        if (!pAction || pAction->isSeparator()) {
+            continue;
+        }
+        QWidget* pWidget = mpMainToolBar->widgetForAction(pAction);
+        if (!pWidget) {
+            continue;
+        }
+        const QString name = !pWidget->objectName().isEmpty() ? pWidget->objectName() : pAction->objectName();
+        if (name.isEmpty() || name == qsl("connect") || name == qsl("mudlet_discord") || name == qsl("devFeedbackToolBarSpacer") || name == qsl("devFeedbackToolBarHost")) {
+            continue;
+        }
+        pAction->setVisible(!mHiddenMainToolBarButtons.contains(name));
+    }
+    fitMainToolBar();
+}
+
+void mudlet::slot_showMainToolBarContextMenu(const QPoint& pos)
+{
+    if (!mpMainToolBar) {
+        return;
+    }
+    QMenu menu(this);
+    menu.setObjectName(qsl("mainToolBarCustomizeMenu"));
+    const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+    menu.setStyleSheet(uiDesign::menuStyleSheet(tokens));
+    uiDesign::letPopupsTakeTheFieldsCorner(&menu);
+
+    //: Submenu in the main toolbar right-click menu choosing Compact, Standard, or Icon-only toolbar density
+    QMenu* pDensityMenu = menu.addMenu(tr("Toolbar density"));
+    pDensityMenu->setStyleSheet(uiDesign::menuStyleSheet(tokens));
+    uiDesign::letPopupsTakeTheFieldsCorner(pDensityMenu);
+    auto* pDensityGroup = new QActionGroup(pDensityMenu);
+    pDensityGroup->setExclusive(true);
+
+    const auto addDensityOpt = [&](const QString& label, const MainToolBarDensity preset) {
+        QAction* pAct = pDensityMenu->addAction(label);
+        pAct->setCheckable(true);
+        const bool isCurrent = (preset == MainToolBarDensity::IconOnly) ? (mToolbarIconSize <= 2) : (mToolbarIconSize > 2 && mMainToolBarDensity == preset);
+        pAct->setChecked(isCurrent);
+        pDensityGroup->addAction(pAct);
+        connect(pAct, &QAction::triggered, this, [this, preset]() {
+            setMainToolBarDensity(preset);
+        });
+    };
+    //: Main toolbar density preset option for compact text-under-icon buttons
+    addDensityOpt(tr("Compact"), MainToolBarDensity::Compact);
+    //: Main toolbar density preset option for standard text-under-icon buttons
+    addDensityOpt(tr("Standard"), MainToolBarDensity::Standard);
+    //: Main toolbar density preset option showing icons only without text labels
+    addDensityOpt(tr("Icon-only"), MainToolBarDensity::IconOnly);
+
+    //: Submenu in the main toolbar right-click menu to show or hide individual buttons
+    QMenu* pButtonsMenu = menu.addMenu(tr("Show / hide buttons"));
+    pButtonsMenu->setStyleSheet(uiDesign::menuStyleSheet(tokens));
+    uiDesign::letPopupsTakeTheFieldsCorner(pButtonsMenu);
+    for (QAction* pAction : mpMainToolBar->actions()) {
+        if (!pAction || pAction->isSeparator()) {
+            continue;
+        }
+        QWidget* pWidget = mpMainToolBar->widgetForAction(pAction);
+        auto* pBtn = qobject_cast<QToolButton*>(pWidget);
+        if (!pBtn) {
+            continue;
+        }
+        const QString objName = !pBtn->objectName().isEmpty() ? pBtn->objectName() : pAction->objectName();
+        if (objName.isEmpty() || objName == qsl("connect") || objName == qsl("mudlet_discord") || objName == qsl("qt_toolbar_ext_button")) {
+            continue;
+        }
+        const QString label = !pBtn->text().isEmpty() ? pBtn->text() : pAction->text();
+        if (label.isEmpty()) {
+            continue;
+        }
+        QAction* pToggle = pButtonsMenu->addAction(label);
+        pToggle->setCheckable(true);
+        pToggle->setChecked(!mHiddenMainToolBarButtons.contains(objName));
+        connect(pToggle, &QAction::toggled, this, [this, objName](const bool shown) {
+            setMainToolBarButtonHidden(objName, !shown);
+        });
+    }
+    if (!mHiddenMainToolBarButtons.isEmpty()) {
+        pButtonsMenu->addSeparator();
+        //: Menu action to restore all hidden main toolbar buttons
+        pButtonsMenu->addAction(tr("Show all buttons"), this, &mudlet::resetMainToolBarButtons);
+    }
+
+    menu.addSeparator();
+    //: Menu action in the main toolbar right-click menu opening the Ctrl+K fuzzy Command Palette
+    menu.addAction(tr("Command Palette (Ctrl+K)"), this, &mudlet::showCommandPalette);
+
+    if (canHideToolBar()) {
+        //: Menu action in the main toolbar right-click menu to hide the main toolbar
+        menu.addAction(tr("Hide Main Toolbar"), this, [this]() {
+            setToolBarVisibility(enums::visibleNever);
+        });
+    }
+
+    menu.exec(mpMainToolBar->mapToGlobal(pos));
+}
+
+void mudlet::showCommandPalette()
+{
+    if (!mpCommandPalette) {
+        mpCommandPalette = new TCommandPalette(this, this);
+    }
+    mpCommandPalette->openPalette();
+}
+
+TCommandPalette* mudlet::commandPalette() const
+{
+    return mpCommandPalette.data();
 }
 
 void mudlet::buildEmptyMainWindowState()
@@ -11133,6 +11487,25 @@ void mudlet::childEvent(QChildEvent* event)
 
 bool mudlet::eventFilter(QObject* watched, QEvent* event)
 {
+    if (mpMainToolBar && watched == mpMainToolBar) {
+        switch (event->type()) {
+        case QEvent::Resize:
+            fitMainToolBar(static_cast<QResizeEvent*>(event)->size().width());
+            break;
+        case QEvent::Show:
+        case QEvent::FontChange:
+        case QEvent::StyleChange:
+        case QEvent::LanguageChange:
+        case QEvent::ActionAdded:
+        case QEvent::ActionRemoved:
+        case QEvent::ActionChanged:
+            queueFitMainToolBar();
+            break;
+        default:
+            break;
+        }
+        return QMainWindow::eventFilter(watched, event);
+    }
     if (mpSplitter_profileContainer && watched == mpSplitter_profileContainer) {
         if (event->type() == QEvent::ChildAdded) {
             // A console's own moves and resizes are where the splitter's layout, a drag of its handle included, shows

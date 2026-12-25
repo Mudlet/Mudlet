@@ -1831,9 +1831,9 @@ QString toolBarStyleSheet(const QString& toolBarSelector, const ToolBarSeam seam
     const QString seamEdge = seam == ToolBarSeam::Bottom ? qsl("bottom") : qsl("top");
     const qreal buttonPointSize = QApplication::font("QToolButton").pointSizeF();
 
-    return toolBarSelector + qsl(" { background-color: %1; border: none; border-%2: 1px solid %3; spacing: 2px; padding: 4px 6px; }").arg(tokens.page.name(), seamEdge, tokens.border.name())
+    return toolBarSelector + qsl(" { background-color: %1; border: none; border-%2: 1px solid %3; spacing: 0px; padding: 2px 2px; }").arg(tokens.page.name(), seamEdge, tokens.border.name())
            + toolBarSelector
-           + qsl("::separator { background-color: %1; width: 1px; margin: 5px 6px; }").arg(tokens.border.name())
+           + qsl("::separator { background-color: %1; width: 1px; margin: 4px 2px; }").arg(tokens.border.name())
            // background-image, not image: a sub-control's image is stretched to fill it
            + toolBarSelector
            + qsl("::handle { background-image: url(%1); background-repeat: no-repeat; background-position: center; width: %2px; margin: 6px 2px; }")

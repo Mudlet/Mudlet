@@ -254,8 +254,8 @@ QString toolBarStyleSheet(const QString& toolBarSelector, const ToolBarSeam seam
 inline constexpr int scmToolBarGripExtent = 11;
 // Off the radius scale, but named: a split button's menu half on the bar must round to the same corner
 inline constexpr int scmToolBarButtonRadius = 6;
-inline constexpr int scmToolBarButtonPaddingVertical = 3;
-inline constexpr int scmToolBarButtonPaddingHorizontal = 7;
+inline constexpr int scmToolBarButtonPaddingVertical = 2;
+inline constexpr int scmToolBarButtonPaddingHorizontal = 2;
 
 QString disclosureButtonStyleSheet(const QString& buttonSelector, const ThemeTokens& tokens);
 

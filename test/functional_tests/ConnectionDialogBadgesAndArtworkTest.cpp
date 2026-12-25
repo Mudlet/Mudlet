@@ -31,6 +31,7 @@
 #include "MudletApp.h"
 #include "PixelTestHelper.h"
 #include "ProfileSessionTestHelper.h"
+#include "TCommandPalette.h"
 #include "TGameDetails.h"
 #include "dlgConnectionProfiles.h"
 #include "mudlet.h"
@@ -1695,7 +1696,101 @@ private slots:
             QVERIFY2(pRecentsSec && pRecentsSec->isVisibleTo(pMain), "Expected Continue playing recents strip on empty main window");
             QVERIFY2(pRecentBtn0 != nullptr && !pRecentBtn0->property("recentProfileName").toString().isEmpty(), "Expected at least one quick-launch recent profile button");
         }
+    }
 
+    void test_mainToolBarFitCustomizerAndCommandPalette()
+    {
+        auto* pMain = mudlet::self();
+        QVERIFY(pMain && pMain->mpMainToolBar);
+        QToolBar* pBar = pMain->mpMainToolBar;
+        auto* pMore = pBar->findChild<QToolButton*>(qsl("qt_toolbar_ext_button"), Qt::FindDirectChildrenOnly);
+        QVERIFY(pMore);
+
+        const QFont savedToolBtnFont = QApplication::font("QToolButton");
+        const QFont savedAppFont = QApplication::font();
+        const QSize savedMainSize = pMain->size();
+        const int savedIconSize = pMain->mToolbarIconSize;
+        const bool wasVisible = pBar->isVisible();
+        const auto savedDensity = pMain->mainToolBarDensity();
+        const QStringList savedHidden = pMain->mainToolBarHiddenButtons();
+        const auto restore = qScopeGuard([&]() {
+            pMain->resetMainToolBarButtons();
+            for (const QString& name : savedHidden) {
+                pMain->setMainToolBarButtonHidden(name, true);
+            }
+            pMain->setMainToolBarDensity(savedDensity);
+            QApplication::setFont(savedAppFont);
+            QApplication::setFont(savedToolBtnFont, "QToolButton");
+            pMain->setToolBarIconSize(savedIconSize);
+            pMain->restyleMainToolBar();
+            pMain->resize(savedMainSize);
+            pBar->setVisible(wasVisible);
+            QCoreApplication::processEvents();
+        });
+
+        pMain->setToolBarVisibility(enums::visibleAlways);
+        pMain->setToolBarIconSize(3);
+        pMain->show();
+        QVERIFY(QTest::qWaitForWindowExposed(pMain));
+
+        QFont wideMono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+        wideMono.setPointSize(13);
+        wideMono.setWeight(QFont::DemiBold);
+        QApplication::setFont(wideMono);
+        QApplication::setFont(wideMono, "QToolButton");
+        pMain->restyleMainToolBar();
+
+        const auto countHiddenVisibleActions = [pBar]() {
+            int hidden = 0;
+            for (QAction* pAction : pBar->actions()) {
+                const QWidget* pW = pBar->widgetForAction(pAction);
+                if (pW && pAction->isVisible() && !pAction->isSeparator() && pW->isHidden()) {
+                    ++hidden;
+                }
+            }
+            return hidden;
+        };
+
+        // Adaptive toolbar fit keeps all 20 buttons visible without overflow on wide desktop and 1600px widths
+        pMain->resize(2048, 800);
+        QCoreApplication::sendPostedEvents();
+        QCoreApplication::processEvents();
+        QTRY_COMPARE(countHiddenVisibleActions(), 0);
+        QVERIFY2(!pMore->isVisible(), qPrintable(qsl("Expected zero overflow at 2048px with 13pt mono font; overflow text='%1'").arg(pMore->text())));
+
+        pMain->resize(1600, 800);
+        QCoreApplication::sendPostedEvents();
+        QCoreApplication::processEvents();
+        QTRY_COMPARE(countHiddenVisibleActions(), 0);
+        QVERIFY2(!pMore->isVisible(), qPrintable(qsl("Expected adaptive fit to keep zero overflow at 1600px; overflow text='%1'").arg(pMore->text())));
+
+        // Main Toolbar customizer (density presets + hide/reset)
+        pMain->setMainToolBarDensity(mudlet::MainToolBarDensity::IconOnly);
+        QCOMPARE(pMain->mainToolBarDensity(), mudlet::MainToolBarDensity::IconOnly);
+        QCOMPARE(pBar->toolButtonStyle(), Qt::ToolButtonIconOnly);
+
+        pMain->setMainToolBarDensity(mudlet::MainToolBarDensity::Standard);
+        QCOMPARE(pMain->mainToolBarDensity(), mudlet::MainToolBarDensity::Standard);
+        QCOMPARE(pBar->toolButtonStyle(), Qt::ToolButtonTextUnderIcon);
+
+        pMain->setMainToolBarButtonHidden(qsl("mainToolBar_irc"), true);
+        QVERIFY(pMain->mainToolBarHiddenButtons().contains(qsl("mainToolBar_irc")));
+        pMain->resetMainToolBarButtons();
+        QVERIFY(pMain->mainToolBarHiddenButtons().isEmpty());
+
+        // Global Command Palette fuzzy scorer + interactive filter dialog
+        QVERIFY(TCommandPalette::fuzzyMatchScore(qsl("pref"), qsl("Preferences")) > TCommandPalette::fuzzyMatchScore(qsl("pref"), qsl("Open Profile References")));
+        QCOMPARE(TCommandPalette::fuzzyMatchScore(qsl("zzz"), qsl("Preferences")), -1);
+
+        pMain->showCommandPalette();
+        QCoreApplication::processEvents();
+        TCommandPalette* pPalette = pMain->commandPalette();
+        QVERIFY(pPalette && pPalette->isVisible());
+        QVERIFY(pPalette->visibleResultCount() >= 5);
+        pPalette->searchInput()->setText(qsl("toolbar"));
+        QCoreApplication::processEvents();
+        QVERIFY2(pPalette->visibleResultCount() >= 3, "Expected toolbar density actions in Command Palette");
+        pPalette->close();
     }
 };
 

@@ -97,6 +97,7 @@ class TMCPServer;
 class MudletInstanceCoordinator;
 class ShortcutManager;
 struct TelnetUriData;
+class TCommandPalette;
 class TConsole;
 class TDebugFilterBar;
 class TDetachedWindow;
@@ -115,6 +116,7 @@ class mudlet : public QMainWindow, public Ui::main_window, public TAppFrontend
     friend class ConnectionDialogOfflineProfileTest;
     friend class ConsoleSearchBarTest;
     friend class DetachedWindowPlacementTest;
+    friend class TCommandPalette;
 
 public:
     Q_DISABLE_COPY(mudlet)
@@ -280,10 +282,25 @@ public:
         return {true, QString()};
     }
     void setupPreInstallPackages(const QString&, const QString&, const bool);
+    enum class MainToolBarDensity : int {
+        Compact = 0,
+        Standard = 1,
+        IconOnly = 2,
+    };
+
     void setToolBarIconSize(int);
     void restyleToolBarIcons();
     QMenu* replaceAboutWithUpdateButton(const QString& toolTip);
     void restyleMainToolBar();
+    void fitMainToolBar(int overrideWidth = -1);
+    void queueFitMainToolBar();
+    void setMainToolBarDensity(MainToolBarDensity density);
+    MainToolBarDensity mainToolBarDensity() const { return mMainToolBarDensity; }
+    void setMainToolBarButtonHidden(const QString& objectName, bool hidden);
+    QStringList mainToolBarHiddenButtons() const;
+    void resetMainToolBarButtons();
+    void showCommandPalette();
+    TCommandPalette* commandPalette() const;
     void restyleEmptyMainWindow();
     void updateEmptyMainWindowVisibility();
     void refreshEmptyMainWindowRecents();
@@ -429,6 +446,14 @@ public:
     // Never set on the toolbar or the menu bar directly: restyleMainToolBar() and restyleMenuBar() put it after the
     // design's rules on the same widget
     QString mMainToolBarProfileStyleSheet;
+    bool mFittingMainToolBar = false;
+    bool mFitMainToolBarQueued = false;
+    qreal mMainToolBarFittedPointSize = 0.0;
+    MainToolBarDensity mMainToolBarDensity = MainToolBarDensity::Compact;
+    QSet<QString> mHiddenMainToolBarButtons;
+    QPointer<TCommandPalette> mpCommandPalette;
+    void applyMainToolBarCustomization();
+    void slot_showMainToolBarContextMenu(const QPoint& pos);
     QList<uiDesign::ActionGlyph> mToolBarGlyphs;
     QList<uiDesign::ActionGlyph> mMenuGlyphs;
     // As a script's sheet last filled the menus' rows, at rest and under the pointer: restyleMenuBar() walks the outline
