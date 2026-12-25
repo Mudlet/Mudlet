@@ -825,6 +825,7 @@ bool TMainConsole::placeUserWindow(const QString& name, bool loadLayout, bool au
         dockwidget->hasLayoutAlready = true;
     }
     dockwidget->show();
+    mudlet::self()->runCallsAfterDockLayout();
     if (gone()) {
         return false;
     }
@@ -847,6 +848,7 @@ bool TMainConsole::placeUserWindow(const QString& name, bool loadLayout, bool au
         dockwidget->setFloating(false);
         mudlet::self()->addDockWidget(Qt::BottomDockWidgetArea, dockwidget);
     }
+    mudlet::self()->runCallsAfterDockLayout();
     return !gone();
 }
 
@@ -3587,6 +3589,7 @@ bool TMainConsole::showSubConsole(const QString& name)
     if (auto pD = mDockWidgetMap.value(name)) {
         pD->update();
         pD->show();
+        mudlet::self()->runCallsAfterDockLayout();
     }
     return showWindow(name);
 }
@@ -4617,6 +4620,7 @@ void TMainConsole::redockMapWidget(Qt::DockWidgetArea area)
     const bool moving = mpDockableMapWidget->isFloating() || mudlet::self()->dockWidgetArea(mpDockableMapWidget) != area;
     mpDockableMapWidget->setFloating(false);
     dockMapWidget(area);
+    mudlet::self()->runCallsAfterDockLayout();
     if (moving) {
         mudlet::self()->growDockToSizeHint(mpDockableMapWidget, false);
     }
@@ -4630,6 +4634,7 @@ std::pair<bool, QString> TMainConsole::placeMapWidget(const QString& area, int x
     }
 
     pM->show();
+    mudlet::self()->runCallsAfterDockLayout();
     if (area.isEmpty()) {
         return {true, QString()};
     }
