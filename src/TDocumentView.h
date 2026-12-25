@@ -21,6 +21,7 @@
  ***************************************************************************/
 
 #include "TDocumentStyle.h"
+#include "TDocumentTables.h"
 #include "TParagraphIndex.h"
 
 #include <QPointer>
@@ -125,6 +126,7 @@ private:
     friend class DocumentPanesTest;
     friend class DocumentLinksTest;
     friend class DocumentSelectionTest;
+    friend class DocumentTableViewTest;
     friend class DocumentViewTest;
 
     // Where the view is, kept as a line that a trim does not renumber, so a trim or a corrected height above it never
@@ -193,6 +195,7 @@ private:
     TParagraphIndex mIndex;
     // By the line id of the paragraph's head
     std::unordered_map<qint64, std::unique_ptr<TParagraphLayout>> mLayouts;
+    TDocumentTables mTables;
     qint64 mTrimmedSeen = 0;
     bool mRebuildPending = false;
     // The width the index's estimates and the cached layouts were made for

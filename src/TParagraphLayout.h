@@ -27,28 +27,37 @@
 #include <QStringList>
 #include <QTextLayout>
 
+#include <memory>
 #include <vector>
 
 class QPainter;
 class TBuffer;
 class TChar;
+class TTableRowLayout;
+struct TTableColumns;
 
 // One paragraph of a buffer laid out for a document view: a row and the rows word wrapping split off it, put back
 // together and drawn by its Markdown tag. Reads the buffer when made; matches() says whether it still fits.
 class TParagraphLayout
 {
 public:
-    TParagraphLayout(const TBuffer& buffer, int head, const TDocumentStyle& style, int width, bool showTimeStamps);
+    // columns: for a table's header or row, the columns to lay its cells out in; with none, or with no widths, the row
+    // is drawn from its buffer text
+    TParagraphLayout(const TBuffer& buffer, int head, const TDocumentStyle& style, int width, bool showTimeStamps, const TTableColumns* columns = nullptr);
+    ~TParagraphLayout();
     TParagraphLayout(const TParagraphLayout&) = delete;
     TParagraphLayout& operator=(const TParagraphLayout&) = delete;
 
     int rowCount() const { return static_cast<int>(mRowTexts.size()); }
     int height() const { return mHeight; }
-    // The text it draws: the paragraph without the prefix the grid shows
-    QString displayText() const { return mLayout.text(); }
+    // The text it draws: the paragraph without the prefix the grid shows; a table row laid out as cells gives its cells
+    // joined by a tab
+    QString displayText() const;
     // Whether the buffer still has these rows, with this text and Markdown tag, at head
     bool matches(const TBuffer& buffer, int head) const;
     bool hasBlinkingText() const { return mBlinking; }
+    // The serial of the columns given for a table line, 0 for anything else
+    quint32 tableSerial() const { return mTableSerial; }
 
     // Draws with its top left at origin. Selection, search hits and blink are read from the buffer's characters now,
     // so a change of those needs a repaint and no new layout.
@@ -70,8 +79,18 @@ public:
 
     // A height to stand in until the paragraph is laid out
     static int estimatedHeight(const TBuffer& buffer, int head, const TDocumentStyle& style, int width);
+    // The width each cell of a table's header or row wants unwrapped, in pixels; empty for any other line
+    static QList<int> naturalCellWidths(const TBuffer& buffer, int head, const TDocumentStyle& style);
+    // The pixels a view this wide has for a table: from the text's left edge, past the timestamp gutter when shown,
+    // to the side margin on the right. Each cell's padding comes out of it.
+    static int tableTextWidth(const TDocumentStyle& style, int width, bool showTimeStamps);
 
 private:
+    friend class TTableRowLayout;
+
+    // The paragraph's rows put back together, and nothing laid out
+    TParagraphLayout(const TBuffer& buffer, int head, const TDocumentStyle& style);
+
     // A run of the rejoined text that is one buffer row's characters from column on
     struct Segment
     {
@@ -88,6 +107,10 @@ private:
     int textPositionOf(int row, int column) const;
     const TChar* charAt(const TBuffer& buffer, int head, int textPosition) const;
     QTextCharFormat formatOf(const TChar& character, const TBuffer& buffer) const;
+    // The formats of the buffer's characters for this stretch of the rejoined text, counted from its start
+    QList<QTextLayout::FormatRange> formatRuns(const TBuffer& buffer, int head, int from, int length);
+    // The same for what the characters say now and did not when laid out: selected, found, blinking
+    QList<QTextLayout::FormatRange> overlayRuns(const TBuffer& buffer, int head, int from, int length, qreal blinkOpacity, qreal fastBlinkOpacity) const;
     QTextLine lineAtY(qreal y) const;
 
     TDocumentStyle mStyle;
@@ -100,6 +123,10 @@ private:
     QString mText;
     int mDrawStart = 0;
     std::vector<Segment> mSegments;
+    // Of a table's header or row: each cell's content in mText
+    QList<TMarkdownCell> mCells;
+    quint32 mTableSerial = 0;
+    std::unique_ptr<TTableRowLayout> mpRow;
     QTextLayout mLayout;
     int mWidth = 0;
     int mHeight = 0;
