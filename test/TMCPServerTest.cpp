@@ -1285,6 +1285,75 @@ private slots: // NOLINT(readability-redundant-access-specifiers)
 
         QCOMPARE(lua_gettop(L), before);
     }
+
+    void testExtraToolProviderListsAndReturnsMultimodalImageContent()
+    {
+        class MockProvider : public IMCPToolProvider
+        {
+        public:
+            QJsonArray availableTools() const override
+            {
+                QJsonObject tool;
+                tool[qsl("name")] = qsl("mock_snapshot");
+                tool[qsl("description")] = qsl("Returns text metadata plus a base64 PNG image.");
+                tool[qsl("inputSchema")] = QJsonObject{{qsl("type"), qsl("object")}, {qsl("properties"), QJsonObject{{qsl("fail"), QJsonObject{{qsl("type"), qsl("boolean")}}}}}};
+                return QJsonArray{tool};
+            }
+            bool hasTool(const QString& toolName) const override { return toolName == qsl("mock_snapshot"); }
+            MCPExtraToolResult callTool(const QString& toolName, const QJsonObject& arguments) override
+            {
+                Q_UNUSED(toolName)
+                if (arguments.value(qsl("fail")).toBool(false)) {
+                    return {false, {{qsl("text"), qsl("Simulated tool error"), QString(), QString()}}};
+                }
+                return {true,
+                        {
+                                {qsl("text"), qsl("{\"ok\":true}"), QString(), QString()},
+                                {qsl("image"), QString(), qsl("iVBORw0KGgo="), qsl("image/png")},
+                        }};
+            }
+        };
+
+        MockProvider provider;
+        server->registerToolProvider(&provider);
+
+        // 1. tools/list includes both built-in `lua` and registered `mock_snapshot`
+        const MCPReply listReply = server->handleMessage(bodyFor(qsl("tools/list")), headersFor(qsl("tools/list")));
+        QCOMPARE(listReply.status, StatusCode::Ok);
+        const QJsonArray tools = resultOf(listReply).value(qsl("tools")).toArray();
+        QStringList names;
+        for (const QJsonValue& v : tools) {
+            names.append(v.toObject().value(qsl("name")).toString());
+        }
+        QVERIFY(names.contains(qsl("lua")));
+        QVERIFY(names.contains(qsl("mock_snapshot")));
+
+        // 2. tools/call serializes multimodal text + image content blocks cleanly
+        const QJsonObject okParams{{qsl("name"), qsl("mock_snapshot")}, {qsl("arguments"), QJsonObject{}}};
+        const MCPReply callReply = server->handleMessage(bodyFor(qsl("tools/call"), okParams), headersFor(qsl("tools/call"), qsl("mock_snapshot")));
+        QCOMPARE(callReply.status, StatusCode::Ok);
+        const QJsonObject res = resultOf(callReply);
+        QCOMPARE(res.value(qsl("isError")).toBool(), false);
+        const QJsonArray content = res.value(qsl("content")).toArray();
+        QCOMPARE(content.size(), 2);
+        QCOMPARE(content.at(0).toObject().value(qsl("type")).toString(), qsl("text"));
+        QCOMPARE(content.at(0).toObject().value(qsl("text")).toString(), qsl("{\"ok\":true}"));
+        QCOMPARE(content.at(1).toObject().value(qsl("type")).toString(), qsl("image"));
+        QCOMPARE(content.at(1).toObject().value(qsl("data")).toString(), qsl("iVBORw0KGgo="));
+        QCOMPARE(content.at(1).toObject().value(qsl("mimeType")).toString(), qsl("image/png"));
+
+        // 3. Provider error propagates isError: true
+        const QJsonObject failParams{{qsl("name"), qsl("mock_snapshot")}, {qsl("arguments"), QJsonObject{{qsl("fail"), true}}}};
+        const MCPReply failReply = server->handleMessage(bodyFor(qsl("tools/call"), failParams), headersFor(qsl("tools/call"), qsl("mock_snapshot")));
+        QCOMPARE(failReply.status, StatusCode::Ok);
+        QCOMPARE(resultOf(failReply).value(qsl("isError")).toBool(), true);
+        QCOMPARE(resultOf(failReply).value(qsl("content")).toArray().at(0).toObject().value(qsl("text")).toString(), qsl("Simulated tool error"));
+
+        // 4. Unregistering removes the extra tool cleanly
+        server->unregisterToolProvider(&provider);
+        const MCPReply afterUnreg = server->handleMessage(bodyFor(qsl("tools/list")), headersFor(qsl("tools/list")));
+        QCOMPARE(resultOf(afterUnreg).value(qsl("tools")).toArray().size(), 1);
+    }
 };
 
 MUDLET_GROUPED_TEST_MAIN(TMCPServerTest) // NOLINT(misc-use-anonymous-namespace)

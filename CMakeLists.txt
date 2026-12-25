@@ -205,6 +205,10 @@ include_optional_module(ENVIRONMENT_VARIABLE WITH_MCPSERVER
                         OPTION_VARIABLE USE_MCPSERVER
                         READABLE_NAME "MCP server"
                         DEFAULT ${DESKTOP_ONLY_DEFAULT})
+include_optional_module(ENVIRONMENT_VARIABLE WITH_DEV_FEEDBACK_TOOLS
+                        OPTION_VARIABLE USE_DEV_FEEDBACK_TOOLS
+                        READABLE_NAME "in-app Dev Chat and annotation tools"
+                        DEFAULT ${DESKTOP_ONLY_DEFAULT})
 include_optional_module(ENVIRONMENT_VARIABLE WITH_SHADER_HOT_RELOAD
                         OPTION_VARIABLE USE_SHADER_HOT_RELOAD
                         READABLE_NAME "shader hot-reloading"

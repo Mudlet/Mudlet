@@ -46,6 +46,11 @@ struct GameDetail
     OwnUi ownUi = OwnUi::None;
     // other hostnames the game is reachable under:
     QStringList alternateHostUrls;
+    // structured catalog taxonomy for Discover games facet filters:
+    QStringList languages{qsl("en")};
+    QStringList genres;
+    QStringList playstyleTags;
+    bool screenReaderFriendly = false;
 };
 
 class TGameDetails
@@ -95,7 +100,8 @@ public:
             qsl("Mudlet provides a simple tutorial to help you get familiar with playing MUDs using Mudlet."
                  "\n\n"
                  "You play a young adventurer who has recently graduated from the adventuring school.  "
-                 "You must aid the Sheriff in a series of tasks for the townfolk and become a local hero.")
+                 "You must aid the Sheriff in a series of tasks for the townfolk and become a local hero."),
+            GameDetail::OwnUi::None, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("PvE")}, false
             },
             { qsl("Abandoned Realms"),
             qsl("abandonedrealms.com"),
@@ -125,14 +131,15 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "with lore/intrigue, where you can forge long-lasting friendships and bitter rivalries, and have an "
                  "opportunity to leave your lasting mark and be remembered forever, then welcome ye to the "
                  "Abandoned Realms."),
-            GameDetail::OwnUi::ClientGui},
+            GameDetail::OwnUi::ClientGui, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("Roleplay"), qsl("PvP")}, false},
             {qsl("Avalon.de"), // Name
              qsl("avalon.mud.de"), // address to connect to
              23, // port to connect on
              false, // secure connection possible?
              qsl("<a href='http://avalon.mud.de'>http://avalon.mud.de</a>"), // Website or other URLs
              qsl(":/icons/avalon.png"), // path to the profile icon
-             QString()}, // Text to use for description
+             QString(), // Text to use for description
+             GameDetail::OwnUi::None, {}, {qsl("de")}, {qsl("Fantasy")}, {qsl("Roleplay"), qsl("PvE")}, false},
 
             {qsl("Achaea"),
              qsl("achaea.com"),
@@ -148,7 +155,8 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "\n\n"
                  "Reputation matters here. History lingers. What you do shapes how people know you."
                  "\n\n"
-                 "Come back to a world where identity means more than a build.")},
+                 "Come back to a world where identity means more than a build."),
+             GameDetail::OwnUi::None, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("Roleplay"), qsl("PvP"), qsl("PvE")}, false},
 
             {qsl("3Kingdoms"),
              qsl("3k.org"),
@@ -168,7 +176,8 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "opportunity to join any of well over a dozen different guilds, which grant "
                  "special, unique powers to the player, furthering their abilities as they explore "
                  "the vast expanses of each realm. Add in the comprehensive skill system that 3K "
-                 "offers and you are able to extensively customize your characters.")},
+                 "offers and you are able to extensively customize your characters."),
+             GameDetail::OwnUi::None, {}, {qsl("en")}, {qsl("Fantasy"), qsl("Sci-Fi")}, {qsl("PvE")}, false},
 
             {qsl("3Scapes"),
              qsl("3k.org"),
@@ -178,7 +187,8 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
              qsl(":/icons/3Scapes.png"),
              qsl("3Scapes is an alternative dimension to 3Kingdoms, similar in many respects, but "
                  "unique and twisted in so many ways.  3Scapes offers a faster pace of play, along "
-                 "with an assortment of new guilds, features, and areas.")},
+                 "with an assortment of new guilds, features, and areas."),
+             GameDetail::OwnUi::None, {}, {qsl("en")}, {qsl("Fantasy"), qsl("Sci-Fi")}, {qsl("PvE")}, false},
 
             {qsl("Lusternia"),
              qsl("lusternia.com"),
@@ -195,7 +205,8 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "\n\n"
                  "Veterans do not come back to Lusternia for comfort. They come back for discovery."
                  "\n\n"
-                 "Enter a world that keeps revealing more of itself.")},
+                 "Enter a world that keeps revealing more of itself."),
+             GameDetail::OwnUi::None, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("Roleplay"), qsl("PvP"), qsl("PvE")}, false},
 
             {qsl("BatMUD"),
              qsl("batmud.bat.org"),
@@ -203,7 +214,8 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
              false,
              qsl("<a href='http://www.bat.org'>http://www.bat.org</a>"),
              qsl(":/icons/batmud_mud.png"),
-             QString()},
+             QString(),
+             GameDetail::OwnUi::None, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("PvE")}, false},
 
             {qsl("DarkMists"),
              qsl("darkmists.org"),
@@ -225,7 +237,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "wit, courage, and ambition. The world continues to evolve with "
                  "new discoveries and challenges. Come carve out your legacy in "
                  "Dark Mists."),
-             GameDetail::OwnUi::ClientGui},
+             GameDetail::OwnUi::ClientGui, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("Roleplay"), qsl("PvP")}, false},
 
             {qsl("DreamLand"),
              qsl("dreamland.rocks"),
@@ -251,7 +263,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "connect: bars, chat tabs and the panels from our web client."
                  "\n\n"
                  "Dying is part of the tutorial."),
-             GameDetail::OwnUi::ClientGui},
+             GameDetail::OwnUi::ClientGui, {}, {qsl("en"), qsl("uk"), qsl("ru")}, {qsl("Fantasy")}, {qsl("PvE"), qsl("PvP")}, true},
 
             {qsl("God Wars II"),
              qsl("godwars2.org"),
@@ -263,7 +275,8 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "terms of pre-battle preparation and on-the-spot reflexes, as well as the ability "
                  "to adapt quickly to new situations. Take on the role of a godlike supernatural "
                  "being in a fight for supremacy.\n\nRoomless world. Manual combat. Endless "
-                 "possibilities.")},
+                 "possibilities."),
+             GameDetail::OwnUi::None, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("PvP")}, false},
 
             {qsl("Slothmud"),
              qsl("slothmud.org"),
@@ -276,7 +289,8 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "continuously by players worldwide. With over 27,500 uniquely described rooms, "
                  "9,300 distinct creatures, 14,200 characters, and 87,100 pieces of equipment, "
                  "charms, trinkets and other items, our online rpg world is absolutely enormous and "
-                 "ready to explore.")},
+                 "ready to explore."),
+             GameDetail::OwnUi::None, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("PvE")}, false},
 
             {qsl("Aardwolf"),
              qsl("aardmud.org"),
@@ -284,7 +298,8 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
              false,
              qsl("<a href='http://www.aardwolf.com/'>http://www.aardwolf.com</a>"),
              qsl(":/icons/aardwolf_mud.png"),
-             QString()},
+             QString(),
+             GameDetail::OwnUi::None, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("PvE"), qsl("PvP")}, false},
 
             {qsl("Materia Magica"),
              qsl("materiamagica.com"),
@@ -292,7 +307,8 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
              false,
              qsl("<a href='http://www.materiamagica.com'>http://www.materiamagica.com</a>"),
              qsl(":/materiaMagicaIcon"),
-             QString()},
+             QString(),
+             GameDetail::OwnUi::None, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("Roleplay"), qsl("PvE"), qsl("PvP")}, false},
 
             {qsl("Mudren"),
              qsl("mud.ren"),
@@ -314,7 +330,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "尘事如潮人如水，只叹江湖几人回。"
                  "\n\n"
                  "中文开源武侠MUD炎黄群侠传，游戏包括25大门派和5大世家，正邪只在一念间；近千门武学等你学习，上百种任务随你体验；让自己成为一代宗师，江湖笑，恩怨了。"),
-             GameDetail::OwnUi::ClientGui},
+             GameDetail::OwnUi::ClientGui, {}, {qsl("zh")}, {qsl("Martial Arts")}, {qsl("Roleplay"), qsl("PvE"), qsl("PvP")}, false},
 
             {qsl("Petria"),
              qsl("game.petriamud.com"),
@@ -336,7 +352,8 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "• Gratis y en Español.\n"
                  "• Eventos dinámicos: Torneos, Asaltos de Clanes, BattleGrounds (War of Flags), Quests, entre otros.\n"
                  "• Más de dos décadas de historia, con constantes mejoras y nuevos contenidos.\n\n"
-                 "En Petria podrás forjar tu camino, defender a tu clan y escribir tu propia leyenda.")},
+                 "En Petria podrás forjar tu camino, defender a tu clan y escribir tu propia leyenda."),
+             GameDetail::OwnUi::None, {}, {qsl("es")}, {qsl("Fantasy")}, {qsl("PvE"), qsl("PvP")}, false},
 
             {qsl("Realms of Despair"),
              qsl("realmsofdespair.com"),
@@ -358,7 +375,8 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "councils that actively work toward helping players: The Symposium hears ideas "
                  "for changes, and the Newbie Council assists new players. Our team of Immortals "
                  "are always willing to answer questions and to help out however necessary. Best "
-                 "of all, playing the Realms of Despair is totally FREE!")},
+                 "of all, playing the Realms of Despair is totally FREE!"),
+             GameDetail::OwnUi::None, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("Roleplay"), qsl("PvE"), qsl("PvP")}, false},
 
             {qsl("Rites of Passage MUD"),
              qsl("play.ropmud.com"),
@@ -383,7 +401,8 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "- it's encouraged. Killing enemies earns warpoints, experience, and their "
                  "gear. Climb the ranks. Make the topten list. Build your reputation through "
                  "conquest. If you want the risk of PvP combined with challenging "
-                 "environment combat, you've found your home.")},
+                 "environment combat, you've found your home."),
+             GameDetail::OwnUi::None, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("PvE"), qsl("PvP")}, false},
 
             {qsl("ZombieMUD"),
              qsl("zombiemud.org"),
@@ -396,7 +415,8 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "players logging in from all over the globe to test their skill in our medieval "
                  "role-playing environment. With 15 separate guilds and 41 races to choose from, "
                  "as a player the only limitation to your achievements on the game is your own "
-                 "imagination and will to succeed.")},
+                 "imagination and will to succeed."),
+             GameDetail::OwnUi::None, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("Roleplay"), qsl("PvE")}, false},
 
             {qsl("Aetolia"),
              qsl("aetolia.com"),
@@ -412,7 +432,8 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "This is a world of darkness, pressure, factional loyalty, and choices that leave scars. "
                  "Allegiance matters. Hostility kills. The atmosphere is not decoration. It is part of the threat."
                  "\n\n"
-                 "Step back into a world that does not let you stay comfortable.")},
+                 "Step back into a world that does not let you stay comfortable."),
+             GameDetail::OwnUi::None, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("Roleplay"), qsl("PvP")}, false},
 
             {qsl("Astaria"),
              qsl("astaria.net"),
@@ -423,7 +444,8 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
              qsl("Once more unto the breach, dear friends...\n\n"
                  "Welcome Traveller, your sojourn awaits. Only one step remains between you and a realm where your mind can soar, unbound from the fetters of the mundane world.\n\n"
                  "Let your spirit take shape in one of fifteen races, cast your will into one of nine guilds and begin your journey towards destiny. Forge friendships. Gain power. Vanquish enemies. Work with your allies toward goals greater than yourself. Become part of the rich history of adventurers who have made their home in a world that is immediately fun and will continue to challenge and stimulate for years to come. Step through the portal, and immerse yourself in the mythical world, Astaria.\n\n"
-                 "Astaria is a free-to-play MUD with an RP-optional atmosphere, set in a medieval fantasy world with a touch of cosmic horror. Active since 1994, it's a realm where dragons still roam, adventures await around every corner, and new heroes are always welcome.")},
+                 "Astaria is a free-to-play MUD with an RP-optional atmosphere, set in a medieval fantasy world with a touch of cosmic horror. Active since 1994, it's a realm where dragons still roam, adventures await around every corner, and new heroes are always welcome."),
+             GameDetail::OwnUi::None, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("Roleplay"), qsl("PvE")}, false},
 
             {qsl("Federation 2 Community Edition"),
              qsl("play.federation2.com"),
@@ -432,7 +454,8 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
              qsl("<a href='https://federation2.com'>Website</a><br>"
                  "<a href='https://discord.gg/FB2xzAc5CT'>Discord</a>"),
              qsl(":/icons/fed2-logo.png"),
-             qsl("Federation 2, the space trading game, is a massively multi-player game set within an exciting world of interstellar commerce and intrigue, in which you interact and collaborate with lots of other players in real-time, and compete against them to climb the ranks. The aim of the game is to amass a larger fortune (in Imperial Groats) than any other player, and to climb the ranks by forging alliances and making friends with the right people. Cooperation is the name of the game in Federation.\n")},
+             qsl("Federation 2, the space trading game, is a massively multi-player game set within an exciting world of interstellar commerce and intrigue, in which you interact and collaborate with lots of other players in real-time, and compete against them to climb the ranks. The aim of the game is to amass a larger fortune (in Imperial Groats) than any other player, and to climb the ranks by forging alliances and making friends with the right people. Cooperation is the name of the game in Federation.\n"),
+             GameDetail::OwnUi::None, {}, {qsl("en")}, {qsl("Sci-Fi")}, {qsl("Roleplay"), qsl("PvE")}, false},
 
             {qsl("Imperian"),
              qsl("imperian.com"),
@@ -448,7 +471,8 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "\n\n"
                  "Imperian has always been about conflict with teeth and reputation earned the hard way."
                  "\n\n"
-                 "If you want fantasy that hits harder and asks more of you, start here.")},
+                 "If you want fantasy that hits harder and asks more of you, start here."),
+             GameDetail::OwnUi::None, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("Roleplay"), qsl("PvP")}, false},
 
             {qsl("WoTMUD"),
              qsl("game.wotmud.org"),
@@ -478,7 +502,8 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "\n\n"
                  "Very definitely a Player Verses Player (PvP) world but with strong Role Playing "
                  "(RP) too; nowhere is totally safe but some parts are much more dangerous than "
-                 "others - once you enter you may never leave...")},
+                 "others - once you enter you may never leave..."),
+             GameDetail::OwnUi::None, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("Roleplay"), qsl("PvP")}, false},
 
             {qsl("Midnight Sun 2"),
              qsl("midnightsun2.org"),
@@ -489,7 +514,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
              qsl("Midnight Sun is a medieval fantasy LPmud that has been around since 1991. We are a "
                  "non-PK, hack-and-slash game, cooperative rather than competitive in nature, and "
                  "with a strong sense of community."),
-             GameDetail::OwnUi::ClientGui},
+             GameDetail::OwnUi::ClientGui, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("PvE")}, false},
 
             {qsl("Luminari"),
              qsl("luminarimud.com"),
@@ -501,7 +526,8 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "magic is entwined with the fabric of reality and the forces of evil and "
                  "destruction are rising from a long slumber to again wreak havoc on the realm.  "
                  "The gameplay of Luminari will be familiar to anyone who has played Dungeons and "
-                 "Dragons, Pathfinder or any of the many RPG systems based on the d20 ruleset.")},
+                 "Dragons, Pathfinder or any of the many RPG systems based on the d20 ruleset."),
+             GameDetail::OwnUi::None, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("Roleplay"), qsl("PvE")}, false},
 
             {qsl("Starmourn"),
              qsl("starmourn.com"),
@@ -516,7 +542,8 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "Starmourn feel different from the usual fantasy loop. It is a universe built around danger, "
                  "ambition, and the chance to carve out a name where safety was never promised."
                  "\n\n"
-                 "The future is open. Take your place in it.")},
+                 "The future is open. Take your place in it."),
+             GameDetail::OwnUi::None, {}, {qsl("en")}, {qsl("Sci-Fi")}, {qsl("Roleplay"), qsl("PvP"), qsl("PvE")}, false},
 
             {qsl("StickMUD"),
              qsl("stickmud.com"),
@@ -541,7 +568,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "room descriptions, every command can be said aloud, and its displays are colorblind-friendly. "
                  "Connect securely, sign in once and stay signed in, and optionally load StickMUD's own "
                  "Mudlet interface, with maps, gauges and sound."),
-             GameDetail::OwnUi::ClientGui},
+             GameDetail::OwnUi::ClientGui, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("PvE"), qsl("PvP")}, true},
 
             {qsl("Clessidra"),
              qsl("mud.clessidra.it"),
@@ -571,7 +598,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "mercenari in caso di poca utenza, sistema di produzione/mercato per ottenere "
                  "esclusivi oggetti, un interfaccia grafica per aiutarti a giocare, sia per i novizi "
                  "che gli esperti. Un MUD che si evolve di continuo."),
-             GameDetail::OwnUi::ClientGui},
+             GameDetail::OwnUi::ClientGui, {}, {qsl("it")}, {qsl("Fantasy")}, {qsl("PvE"), qsl("PvP")}, false},
 
             {qsl("Reinos de Leyenda"),
              qsl("reinosdeleyenda.es"),
@@ -621,7 +648,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "encargan de gobernar para explorar un mundo viviente, sumergirte en los misterios "
                  "del océano, dar forma a tu legado, forjar maravillas olvidadas para ti -o tus "
                  "aliados- y luchar por fe, gloria o dinero."),
-             GameDetail::OwnUi::ClientGui},
+             GameDetail::OwnUi::ClientGui, {}, {qsl("es")}, {qsl("Fantasy")}, {qsl("Roleplay"), qsl("PvP")}, false},
 
             {qsl("Fierymud"),
              qsl("fierymud.org"),
@@ -634,7 +661,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "inflicting certain death on unsuspecting players. FieryMUD will continue to grow "
                  "and change through the coming years and those players who seek challenge and "
                  "possess imagination will come in search of what the 3D world fails to offer them."),
-             GameDetail::OwnUi::ClientGui},
+             GameDetail::OwnUi::ClientGui, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("PvE"), qsl("PvP")}, false},
 
             // Deliberately without artwork: the connection dialog draws an entry only as its artwork, so this
             // testing aid (it needs Busted, which players lack) is listed and selectable yet invisible, while a
@@ -649,7 +676,8 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
              QString(), // empty on purpose - see the note above
              qsl("This isn't a game profile, but a special one for testing Mudlet itself using "
                  "Busted. You can also use it as a starting point to create automated tests for your "
-                 "own profiles!")},
+                 "own profiles!"),
+             GameDetail::OwnUi::None, {}, {qsl("en")}, {}, {}, false},
 
             {qsl("Accursed Lands"),
              qsl("mud.accursed-lands.com"),
@@ -672,7 +700,8 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
              "\n\n"
              "If you enjoy a slower-paced, skill-based MUD with a richly detailed world and a "
              "strong emphasis on role-playing,  Accursed Lands may be the perfect fit for you. "
-             "We would be happy to have you!")},
+             "We would be happy to have you!"),
+             GameDetail::OwnUi::None, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("Roleplay"), qsl("PvE")}, true},
 
             {qsl("BlackMUD"),
              qsl("blackmud.com"),
@@ -688,7 +717,8 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
              "participate. The story of Entia revolves around a continuing war in which the "
              "forces of chaos seek to Unmake the universe itself. It is a time of fear and "
              "darkness. It is a time for those with courage, to step forward and defend their "
-             "beliefs, and their very existence.")},
+             "beliefs, and their very existence."),
+             GameDetail::OwnUi::None, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("Roleplay"), qsl("PvE")}, false},
 
             {qsl("Carrion Fields"),
              qsl("carrionfields.net"),
@@ -710,7 +740,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "real challenge and real rewards: adrenaline-pumping battles, memorable quests run "
                  "by our volunteer immortal staff, and stories that will stick with you for a "
                  "lifetime."),
-             GameDetail::OwnUi::BundledLoader}, // CF-loader installs CFGUI
+             GameDetail::OwnUi::BundledLoader, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("Roleplay"), qsl("PvP")}, false}, // CF-loader installs CFGUI
 
             {qsl("Cleft of Dimensions"),
              qsl("cleftofdimensions.net"),
@@ -736,7 +766,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "The Cleft opened in July 2000 and has been in active development ever since. We're "
                  "always innovating. Recent features include Discord integration "
                  "and areas written with artificial intelligence. Check us out!"),
-             GameDetail::OwnUi::ClientGui},
+             GameDetail::OwnUi::ClientGui, {}, {qsl("en")}, {qsl("Retro / LitRPG"), qsl("Fantasy")}, {qsl("PvE")}, false},
 
             {qsl("Legends of the Jedi"),
              qsl("legendsofthejedi.com"),
@@ -763,7 +793,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "minimize griefing and ensure that all kills have sufficient in-character cause."
                  "\n\n"
                  "What role will you play? The legend awaits!"),
-             GameDetail::OwnUi::ClientGui},
+             GameDetail::OwnUi::ClientGui, {}, {qsl("en")}, {qsl("Sci-Fi")}, {qsl("Roleplay"), qsl("PvP")}, false},
 
             {qsl("Multi-Users in Middle-earth"),
              qsl("mume.org"),
@@ -780,7 +810,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "Rivendell, Goblin-town, Mirkwood, Dol Guldur, and the Mines of Moria. The game is "
                  "completely at no cost to play and has been continually enhanced since its "
                  "inception in the fall of 1991."),
-             GameDetail::OwnUi::ClientGui},
+             GameDetail::OwnUi::ClientGui, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("Roleplay"), qsl("PvP")}, false},
 
             {qsl("MorgenGrauen"),
              qsl("mud.morgengrauen.info"),
@@ -813,7 +843,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "\n\n"
                  "Spiel jetzt oder nie!"),
              GameDetail::OwnUi::BundledLoader, // mg-loader installs MorgenGrauen's own interface
-             {qsl("mg.mud.de"), qsl("mg.morgengrauen.info"), qsl("morgengrauen.info")}},
+             {qsl("mg.mud.de"), qsl("mg.morgengrauen.info"), qsl("morgengrauen.info")}, {qsl("de")}, {qsl("Fantasy")}, {qsl("PvE")}, false},
 
             {qsl("Infinity"),
              qsl("infinitymud.com"),
@@ -827,7 +857,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "venue of original ideas, mind boggling quests, and bloodcurdling "
                  "beasts, spinning into realms of power, magic, and technology, "
                  "and many players with which to share your adventures."),
-             GameDetail::OwnUi::ClientGui},
+             GameDetail::OwnUi::ClientGui, {}, {qsl("en")}, {qsl("Fantasy"), qsl("Sci-Fi")}, {qsl("PvE")}, false},
 
             {qsl("Medievia"),
              qsl("medievia.com"),
@@ -858,7 +888,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "but it is the most dynamic game ever attempted. The wind affects the ships, where "
                  "fire spreads, and even how some critters smell you if you are upwind from them.\n\n"
                  "Do you dare enter?"),
-             GameDetail::OwnUi::BundledLoader}, // MedBootstrap installs MedUI
+             GameDetail::OwnUi::BundledLoader, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("PvE"), qsl("PvP")}, false}, // MedBootstrap installs MedUI
 
             {qsl("Dragonfire MUD"),
              qsl("dragonfiremud.com"),
@@ -874,7 +904,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "Explore realms spanning fantasy, modern, future, and shadowy secrets, hunt dragons "
                  "for experience and loot, and discover hidden areas and guilds. Optional player "
                  "killing is allowed, and the community welcomes new adventurers and builders alike."),
-             GameDetail::OwnUi::ClientGui},
+             GameDetail::OwnUi::ClientGui, {}, {qsl("en")}, {qsl("Fantasy"), qsl("Sci-Fi")}, {qsl("PvE"), qsl("PvP")}, false},
 
             {qsl("Beyond the Void MUD"),
              qsl("voidmud.com"),
@@ -891,7 +921,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "combat in a modern text-only experience. Build a character with up to three "
                  "classes, pursue epic quests and rebirth bonuses, and enjoy quality-of-life "
                  "features like a custom Mudlet UI and real-time maps."),
-             GameDetail::OwnUi::ClientGui},
+             GameDetail::OwnUi::ClientGui, {}, {qsl("en")}, {qsl("Fantasy"), qsl("Sci-Fi")}, {qsl("PvE")}, false},
 
             {qsl("Pku XKX MUD"),
              qsl("pkuxkx.net"),
@@ -909,7 +939,8 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "每日活跃用户有200多人。是华人社区中历史最悠久玩家最多的中文MUD。\n"
                  "官网: https://pkuxkx.net/；论坛：https://pkuxkx.net/forum/forum.php；WIKI：https://pkuxkx.net/wiki/\n"
                  "国内(GBK编码) mud.pkuxkx.net:8080； 国内(UTF编码) mud.pkuxkx.net 8081；\n"
-                 "海外转发：https://pkuxkx.net/proxy_status.php 查找推荐线路")},
+                 "海外转发：https://pkuxkx.net/proxy_status.php 查找推荐线路"),
+             GameDetail::OwnUi::None, {}, {qsl("zh")}, {qsl("Martial Arts")}, {qsl("PvE"), qsl("PvP")}, false},
 
             {qsl("Icesus"),
              qsl("icesus.org"),
@@ -926,7 +957,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "player-driven provinces."
                  "\n\n"
                  "Old-school depth. Modern access. New players welcome."),
-             GameDetail::OwnUi::BundledLoader}, // icesus-loader installs Icesus' own interface
+             GameDetail::OwnUi::BundledLoader, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("PvE")}, false}, // icesus-loader installs Icesus' own interface
             {qsl("PhoenixMUD"),
              qsl("phoenixmud.net"),
              4000,
@@ -945,7 +976,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "\n\n"
                  "No payment of any kind, and character creation is open. Actively developed, with "
                  "a friendly community that makes room for newcomers. New players welcome."),
-             GameDetail::OwnUi::ClientGui},
+             GameDetail::OwnUi::ClientGui, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("PvE")}, false},
             {qsl("ClamberMUD"),
              qsl("clambermud.com"),
              4445,
@@ -965,7 +996,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "draws itself as you explore, health, mana, and movement gauges, a hotbar for "
                  "your specials, and chat tabs. Free, in live development, for ages 16 and up. "
                  "New climbers welcome."),
-             GameDetail::OwnUi::ClientGui},
+             GameDetail::OwnUi::ClientGui, {}, {qsl("en")}, {qsl("Retro / LitRPG"), qsl("Sci-Fi")}, {qsl("PvE")}, false},
             {qsl("Fablerift"),
              qsl("mud.fablerift.net"),
              4443,
@@ -998,7 +1029,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "\n\n"
                  "The server is MIT-licensed and self-hostable, so you can run your own world "
                  "and invite people to it. New players welcome."),
-             GameDetail::OwnUi::ClientGui},
+             GameDetail::OwnUi::ClientGui, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("PvE")}, true},
             {qsl("Realm of Magic"),
              qsl("realmofmagic.org"),
              4000,
@@ -1017,7 +1048,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "\n\n"
                  "Role play is encouraged, with detailed character descriptions and an extended emote "
                  "command. A reduced-text port, 4002, is there for players using a screen reader."),
-             GameDetail::OwnUi::ClientGui},
+             GameDetail::OwnUi::ClientGui, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("Roleplay"), qsl("PvE")}, true},
             {qsl("RetroMUD"),
              qsl("retromud.org"),
              3000,
@@ -1033,7 +1064,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "them updating themselves."
                  "\n\n"
                  "It's not just a game, it's an attitude. New players welcome."),
-             GameDetail::OwnUi::BundledLoader}, // RetroBootstrap installs retromud-mapper and retromud-gui
+             GameDetail::OwnUi::BundledLoader, {}, {qsl("en")}, {qsl("Fantasy"), qsl("Sci-Fi")}, {qsl("PvE")}, false}, // RetroBootstrap installs retromud-mapper and retromud-gui
             {qsl("Times of Chaos"),
              qsl("timesofchaos.com"),
              9443,
@@ -1055,7 +1086,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "turns the interface off again."
                  "\n\n"
                  "New players welcome."),
-             GameDetail::OwnUi::ClientGui},
+             GameDetail::OwnUi::ClientGui, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("PvE")}, false},
             {qsl("Efferdland"),
              qsl("efferdland.de"),
              31416,
@@ -1085,7 +1116,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "blindmud.de instead, which starts in a screen-reader friendly mode. A "
                  "channel is mirrored to Discord, and the MUD is connected to Intermud 2 "
                  "and 3. Players should understand German."),
-             GameDetail::OwnUi::ClientGui},
+             GameDetail::OwnUi::ClientGui, {qsl("blindmud.de")}, {qsl("de")}, {qsl("Fantasy")}, {qsl("PvE")}, true},
             {qsl("Vampire Wars - The Final Sunset"),
              qsl("godwars.net"),
              4888,
@@ -1115,7 +1146,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "off turns the interface off again."
                  "\n\n"
                  "New players welcome."),
-             GameDetail::OwnUi::ClientGui},
+             GameDetail::OwnUi::ClientGui, {}, {qsl("en")}, {qsl("Fantasy")}, {qsl("PvP"), qsl("PvE")}, false},
             };
     // clang-format on
 };

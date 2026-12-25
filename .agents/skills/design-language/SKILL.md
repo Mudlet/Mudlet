@@ -191,28 +191,30 @@ Adopted (styled through `uiDesign`, guarded by the tests below):
   `applyNoticeGlyph()` on every appearance change - its own frame, its own three glyphs - rather
   than being written to by the window holding it; the editor keeps only the cross that dismisses it
 - About dialog `dlgAboutDialog` (`AboutLinkButton`, `AboutSupporterBanner`)
-- Connection dialog `dlgConnectionProfiles` - both strips of tabs (`gamesTabBar` and
-  `tabWidget_connectionInfo`'s) on the tab recipe, the form under the second starting on the
-  tab widget's own edge, the two tabs' fields, marks and labels, every
-  button on the window (`profileAdminArea` and `widget_bottom`, Copy through
-  `scmProp_menuButton`; Connect is a plain button marked by a semibold word, since an accent fill beside plain buttons read as pressed; the first-launch invitation's Start Tutorial, which stands in for Connect, is the window's one `scmProp_primaryButton`), the notice under the games list through the shared notice recipe, and
-  the games-list chips cut to `scmRadiusChip` at the screen's pixel ratio - the generated
-  ones, every shipped game banner and a user's own picture - which carry a halo on that same
-  corner: under the pointer a 2px accent ring standing 2px off the picture, and while it is the
-  chosen one the same ring in the update green (`scmStateHue_update`) - a solid frame filling the
-  gap met the picture's rounded corner, and the list showed through both antialiased edges there.
-  Both inks are walked with `readableOn()` to `scmQuietMinimumRatio` against the list's field
-  tone, since on the light appearance the platform's accent is a pastel that reads as nothing on
-  a white list. Both come
-  from `ProfileChipDelegate`, which paints the pictures itself rather than calling the base
-  delegate - that is what drew the platform's own selection - and is painted rather than written
-  as `::item:hover` / `::item:selected` rules, since those hand the whole list to Qt's stylesheet
-  style. The item's rectangle is the delegate's own `sizeHint()`, 4px larger than the picture on
-  every side, or the view leaves halo fragments behind when the pointer moves off a row. The
-  list's own surface is still platform-drawn. The information box is a plain widget with a label for
-  its title, not a group box: the description inside is a field through `inputStyleSheet()` scoped to
-  `#informationArea`, so a group box frame round it read as a second frame, and a styled group box
-  title is centred in the platform's wider title box and sits off the field's edge
+- Connection dialog `dlgConnectionProfiles` - full `uiDesign` three-tone depth (`page` window and
+  inspector column, `pane` left profile column via `scmProp_paneTone`, `card` inspector panels /
+  Quick Connect bar / filter chips, `field` list well and inputs) split by a resizable
+  `uiDesign::GripSplitter` (`connectionSplitter`, sizes saved under `connectionDialogGeometry` /
+  `connectionDialogSplitterState`). `gamesTabBar` ("My profiles (N)" / "Discover games (M)") on the
+  tab recipe above `connectionListControls` (live search bar with `/` and `Ctrl+F` focus, per-tab
+  natural sort selector, 3-way view density switcher for List / Compact / Visual Cards persisted per
+  tab, pinned/open/server-grouping/tag quick filters, and locale-prioritized Discover catalog facets).
+  `ProfileChipDelegate` paints font-metric-sized structured 2-line rows, compact single-line rows,
+  or responsive 1–3 column cards using `itemRowStyleSheet()` + `paintAccentBar()`, curated 12-hue
+  WCAG AA muted monogram badges, and aspect-safe center-cropped hairline-framed banner thumbnails.
+  The right pane is a single-scroll inspector (`connectionInspectorScroll`) replacing the legacy
+  two-tab split (kept hidden): full-width banner header with recency/pin/archive actions, clean
+  `connectionNewProfileBanner` draft creation sheet with optional settings template, unified
+  `connectionCardCredentials` with `connectionKeychainBadge` and zero-shift `connectionInlineError`
+  captions (`retainSizeWhenHidden`, ink walked from `errorInk()` against `card`), personal tags via
+  `uiDesign::ChipRow` (`connectionTagsCard`), collapsible `connectionStartupDisclosure` (`disclosureButtonStyleSheet()`),
+  read-only `connectionAboutGameCard`, and separate `connectionPersonalNotesCard`. Inline Quick Connect
+  footer (`connectionQuickConnectBar`) parses `host:port`, `host port`, `[ipv6]:port`, and
+  `telnet://`/`telnets://`/`tls://`/`ssl://` URIs; `profileAdminArea` carries `Remove`, `Copy`, `New`,
+  and a visible `Import .zip` button (`connectionImportButton`), plus dashed-accent drag-drop highlight
+  and a full desktop-grade row context menu (including secret-free `.zip` export and Open profile folder).
+  All containers are audited in both appearances by `ReadabilityAuditTest`, `ConnectionDialogStyleTest`,
+  and `ConnectionDialogBadgesAndArtworkTest`
 - Notepad `dlgNotepad` - the strip of notes on the tab recipe with its + at the far end of the
   line, the notes as fields, the find bar, and the bottom toolbar with the seam on its top,
   carrying the send strip in its three readings (reach, sending, no prefix)
