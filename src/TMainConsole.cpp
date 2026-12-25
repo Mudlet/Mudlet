@@ -3463,6 +3463,60 @@ bool TMainConsole::resetLabelSvgTransform(const QString& name)
     return true;
 }
 
+bool TMainConsole::setLabelCanvas(const QString& name, int width, int height)
+{
+    auto pL = mLabelMap.value(name);
+    if (!pL) {
+        return false;
+    }
+    return pL->setCanvas(width, height);
+}
+
+bool TMainConsole::setLabelCanvasFromImage(const QString& name, const QString& path)
+{
+    auto pL = mLabelMap.value(name);
+    if (!pL) {
+        return false;
+    }
+    return pL->setCanvasFromImage(path);
+}
+
+bool TMainConsole::blitLabelTile(const QString& name, int destX, int destY, const QImage& tileset, const QRect& srcRect)
+{
+    auto pL = mLabelMap.value(name);
+    if (!pL) {
+        return false;
+    }
+    return pL->blitTile(destX, destY, tileset, srcRect);
+}
+
+bool TMainConsole::setLabelCanvasView(const QString& name, double centerX, double centerY, double zoom)
+{
+    auto pL = mLabelMap.value(name);
+    if (!pL) {
+        return false;
+    }
+    return pL->setCanvasView(centerX, centerY, zoom);
+}
+
+std::optional<QPointF> TMainConsole::getLabelCanvasCoord(const QString& name, double labelX, double labelY) const
+{
+    auto pL = mLabelMap.value(name);
+    if (!pL) {
+        return std::nullopt;
+    }
+    return pL->canvasCoordFromLabelPos(labelX, labelY);
+}
+
+bool TMainConsole::saveLabelCanvas(const QString& name, const QString& filePath) const
+{
+    auto pL = mLabelMap.value(name);
+    if (!pL) {
+        return false;
+    }
+    return pL->saveCanvas(filePath);
+}
+
 bool TMainConsole::setLabelFont(const QString& name, const QFont& font)
 {
     auto pL = mLabelMap.value(name);

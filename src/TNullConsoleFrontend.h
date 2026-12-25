@@ -31,8 +31,11 @@
 
 #include <QColor>
 #include <QElapsedTimer>
+#include <QHash>
+#include <QImage>
 #include <QObject>
 #include <QPoint>
+#include <QPointF>
 #include <QPointer>
 #include <QRect>
 #include <QSet>
@@ -278,6 +281,12 @@ public:
     bool setLabelSvgShear(const QString& name, double shearX, double shearY) override;
     bool resetLabelSvgShear(const QString& name) override { return setLabelSvgShear(name, 0.0, 0.0); }
     bool resetLabelSvgTransform(const QString& name) override { return setLabelSvgRotation(name, 0.0) && setLabelSvgShear(name, 0.0, 0.0); }
+    bool setLabelCanvas(const QString& name, int width, int height) override;
+    bool setLabelCanvasFromImage(const QString& name, const QString& path) override;
+    bool blitLabelTile(const QString& name, int destX, int destY, const QImage& tileset, const QRect& srcRect) override;
+    bool setLabelCanvasView(const QString& name, double centerX, double centerY, double zoom) override;
+    std::optional<QPointF> getLabelCanvasCoord(const QString& name, double labelX, double labelY) const override;
+    bool saveLabelCanvas(const QString& name, const QString& filePath) const override;
     bool setLabelFont(const QString& name, const QFont& font) override;
     std::optional<bool> labelShowsMovie(const QString& name) const override;
     bool startLabelMovie(const QString& name) override;
@@ -887,6 +896,15 @@ private:
     std::optional<qint64> mNewLinesHeldAt;
     // Incoming texts under way, one inside another for what a trigger feeds
     int mIncomingTexts = 0;
+    struct HeadlessLabelCanvas
+    {
+        QImage image;
+        bool hasView = false;
+        double centerX = 0.0;
+        double centerY = 0.0;
+        double zoom = 1.0;
+    };
+    QHash<QString, HeadlessLabelCanvas> mLabelCanvases;
     void holdNewLinesAtEnd();
 };
 

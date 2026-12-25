@@ -740,6 +740,11 @@ public:
     static int setSvgShear(lua_State*);
     static int resetSvgShear(lua_State*);
     static int resetSvgTransform(lua_State*);
+    static int setLabelCanvas(lua_State*);
+    static int blitLabelTile(lua_State*);
+    static int setLabelCanvasView(lua_State*);
+    static int getLabelCanvasCoord(lua_State*);
+    static int saveLabelCanvas(lua_State*);
     static int setLinkStyle(lua_State*);
     static int resetLinkStyle(lua_State*);
     static int clearVisitedLinks(lua_State*);

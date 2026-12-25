@@ -1869,6 +1869,9 @@ void Host::resetProfile_phase2()
         return;
     }
 
+    mLabelTilesetCache.clear();
+    mLabelTilesetOrder.clear();
+
     // The Lua state goes with the reset, taking every id a package was holding
     // with it, so the commands those ids named have to go too - otherwise a
     // package that places its command from a script adds another on every
@@ -8050,6 +8053,90 @@ bool Host::resetSvgTransform(const QString& name)
     }
 
     return consoleFrontend()->resetLabelSvgTransform(name);
+}
+
+bool Host::setLabelCanvas(const QString& name, int width, int height)
+{
+    if (!mWindowRegistry.hasLabel(name)) {
+        return false;
+    }
+    return consoleFrontend()->setLabelCanvas(name, width, height);
+}
+
+bool Host::setLabelCanvasFromImage(const QString& name, const QString& path)
+{
+    if (!mWindowRegistry.hasLabel(name)) {
+        return false;
+    }
+    return consoleFrontend()->setLabelCanvasFromImage(name, path);
+}
+
+bool Host::blitLabelTile(const QString& name, int destX, int destY, const QString& tilesetPath, int srcX, int srcY, int width, int height)
+{
+    if (!mWindowRegistry.hasLabel(name) || width <= 0 || height <= 0) {
+        return false;
+    }
+
+    auto it = mLabelTilesetCache.find(tilesetPath);
+    bool needsReload = (it == mLabelTilesetCache.end());
+    QDateTime modified;
+
+    if (!needsReload && it->lastChecked.elapsed() >= 2000) {
+        it->lastChecked.restart();
+        modified = QFileInfo(tilesetPath).lastModified();
+        if (it->lastModified != modified) {
+            needsReload = true;
+        }
+    }
+
+    if (needsReload) {
+        if (!modified.isValid()) {
+            modified = QFileInfo(tilesetPath).lastModified();
+        }
+        QImage loaded(tilesetPath);
+        if (loaded.isNull()) {
+            return false;
+        }
+        if (loaded.format() != QImage::Format_ARGB32_Premultiplied) {
+            loaded = std::move(loaded).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        }
+        if (it == mLabelTilesetCache.end()) {
+            constexpr int maxCachedTilesets = 16;
+            while (mLabelTilesetOrder.size() >= maxCachedTilesets) {
+                mLabelTilesetCache.remove(mLabelTilesetOrder.takeFirst());
+            }
+            mLabelTilesetOrder.append(tilesetPath);
+        }
+        QElapsedTimer timer;
+        timer.start();
+        it = mLabelTilesetCache.insert(tilesetPath, CachedTileset{std::move(loaded), modified, timer});
+    }
+
+    return consoleFrontend()->blitLabelTile(name, destX, destY, it->image, QRect(srcX, srcY, width, height));
+}
+
+bool Host::setLabelCanvasView(const QString& name, double centerX, double centerY, double zoom)
+{
+    if (!mWindowRegistry.hasLabel(name)) {
+        return false;
+    }
+    return consoleFrontend()->setLabelCanvasView(name, centerX, centerY, zoom);
+}
+
+std::optional<QPointF> Host::getLabelCanvasCoord(const QString& name, double labelX, double labelY) const
+{
+    if (!mWindowRegistry.hasLabel(name)) {
+        return std::nullopt;
+    }
+    return consoleFrontend()->getLabelCanvasCoord(name, labelX, labelY);
+}
+
+bool Host::saveLabelCanvas(const QString& name, const QString& filePath) const
+{
+    if (!mWindowRegistry.hasLabel(name)) {
+        return false;
+    }
+    return consoleFrontend()->saveLabelCanvas(name, filePath);
 }
 
 bool Host::setCommandBackgroundColor(const QString& name, int r, int g, int b, int alpha)

@@ -36,6 +36,7 @@
 #include <QMap>
 #include <QMovie>
 #include <QObject>
+#include <QPainter>
 #include <QScopedValueRollback>
 #include <QStringList>
 #include <QSvgRenderer>
@@ -49,7 +50,9 @@
 
 #include <algorithm>
 #include <climits>
+#include <cmath>
 #include <tuple>
+
 
 namespace {
 
@@ -1463,6 +1466,7 @@ void TNullConsoleFrontend::deleteLabel(const QString& name)
 void TNullConsoleFrontend::removeLabel(const QString& name)
 {
     mWindowNotifier.note();
+    mLabelCanvases.remove(name);
     const auto it = mLabels.find(name);
     if (it == mLabels.end()) {
         return;
@@ -3980,6 +3984,7 @@ bool TNullConsoleFrontend::resetLabelBackgroundImage(const QString& name)
     }
     Label& label = it->second;
     label.svgSize.reset();
+    mLabelCanvases.remove(name);
     // Text is not an image, so it stays
     if (label.pixmapSize || label.showsMovie) {
         if (label.showsMovie) {
@@ -4365,6 +4370,47 @@ bool TNullConsoleFrontend::setLabelSvgShear(const QString& name, const double sh
     pLabel->mSvgShearX = shearX;
     pLabel->mSvgShearY = shearY;
     return true;
+}
+
+bool TNullConsoleFrontend::setLabelCanvas(const QString& name, int width, int height)
+{
+    mWindowNotifier.note();
+    return width > 0 && height > 0 && labelModel(name) != nullptr;
+}
+
+bool TNullConsoleFrontend::setLabelCanvasFromImage(const QString& name, const QString& path)
+{
+    mWindowNotifier.note();
+    return !path.isEmpty() && labelModel(name) != nullptr;
+}
+
+bool TNullConsoleFrontend::blitLabelTile(const QString& name, int destX, int destY, const QImage& tileset, const QRect& srcRect)
+{
+    Q_UNUSED(destX)
+    Q_UNUSED(destY)
+    mWindowNotifier.note();
+    return !tileset.isNull() && srcRect.isValid() && labelModel(name) != nullptr;
+}
+
+bool TNullConsoleFrontend::setLabelCanvasView(const QString& name, double centerX, double centerY, double zoom)
+{
+    Q_UNUSED(centerX)
+    Q_UNUSED(centerY)
+    mWindowNotifier.note();
+    return zoom > 0.0 && labelModel(name) != nullptr;
+}
+
+std::optional<QPointF> TNullConsoleFrontend::getLabelCanvasCoord(const QString& name, double labelX, double labelY) const
+{
+    if (!labelModel(name)) {
+        return std::nullopt;
+    }
+    return QPointF(labelX, labelY);
+}
+
+bool TNullConsoleFrontend::saveLabelCanvas(const QString& name, const QString& filePath) const
+{
+    return !filePath.isEmpty() && labelModel(name) != nullptr;
 }
 
 bool TNullConsoleFrontend::setLabelFont(const QString& name, const QFont& font)
