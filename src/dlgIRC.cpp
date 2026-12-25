@@ -85,6 +85,10 @@ dlgIRC::dlgIRC(Host* pHost)
 
     // set the title here to pick up the previously loaded nick and host values.
     setClientWindowTitle();
+    if (mudlet::self()) {
+        connect(mudlet::self(), &mudlet::signal_appearanceChanged, this, &dlgIRC::applyDesignStyle);
+    }
+    applyDesignStyle();
 }
 
 dlgIRC::~dlgIRC()
@@ -615,6 +619,31 @@ void dlgIRC::showEvent(QShowEvent* event)
 {
     startClient();
     event->ignore();
+}
+
+void dlgIRC::changeEvent(QEvent* event)
+{
+    QMainWindow::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange || event->type() == QEvent::StyleChange) {
+        applyDesignStyle();
+    }
+}
+
+void dlgIRC::applyDesignStyle()
+{
+    const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+    const QColor mutedInk = uiDesign::readableOn(tokens.page, tokens.mutedText, tokens.text, uiDesign::scmTextMinimumRatio);
+    const QString sheet =
+            uiDesign::inputStyleSheet(tokens, uiDesign::inputContentHeight(this), qsl("QWidget#viewportWidget")) + uiDesign::itemRowStyleSheet(qsl("QListView#bufferList"), tokens, tokens.pane, 0)
+            + uiDesign::itemRowStyleSheet(qsl("QListView#userList"), tokens, tokens.pane, 0) + uiDesign::scrollBarStyleSheet(qsl("QWidget#ircWidget"), tokens, tokens.pane)
+            + qsl("QMainWindow#irc, QWidget#ircWidget { background-color: %1; color: %2; }"
+                  "QTextBrowser#ircBrowser { background-color: %3; color: %2; border: 1px solid %4; border-radius: %5px; }"
+                  "QSplitter#splitter::handle { background-color: %6; }"
+                  "QStatusBar#statusBar { background-color: %1; color: %7; border-top: 1px solid %4; }")
+                      .arg(tokens.page.name(), tokens.text.name(), tokens.field.name(), tokens.border.name(), QString::number(uiDesign::scmRadiusInput), tokens.separator.name(), mutedInk.name());
+    if (styleSheet() != sheet) {
+        setStyleSheet(sheet);
+    }
 }
 
 void dlgIRC::writeQSettings()

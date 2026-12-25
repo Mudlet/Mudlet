@@ -189,6 +189,9 @@ private slots:
     {
         startDebuggingProfile();
 
+        QVERIFY2(mudlet::smpDebugFilterBar && mudlet::smpDebugFilterBar->styleSheet().contains(qsl("QToolBar#debugFilterBar")),
+                 qPrintable(qsl("expected uiDesign stylesheet on debugFilterBar, got: %1").arg(mudlet::smpDebugFilterBar ? mudlet::smpDebugFilterBar->styleSheet() : QString())));
+
         QAction* pAction = barAction(qsl("Pause"));
         QVERIFY2(pAction, "the debug filter bar has no action reading 'Pause'");
         const QPalette savedPalette = QApplication::palette();

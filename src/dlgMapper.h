@@ -119,6 +119,7 @@ public slots:
     void slot_saveErrorChanged(bool hasError);
 
 protected:
+    void changeEvent(QEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
     void keyPressEvent(QKeyEvent*) override;
 
@@ -128,6 +129,7 @@ private:
     // mappers of the same profile (in a detached window, say) are not drawing it.
     bool drawsTheMap() const;
     void connectMapCues();
+    void refreshChromeColours();
     void setupEmptyStateOverlay();
     void repositionEmptyStateOverlay();
     void setupProgressOverlay();
@@ -151,6 +153,7 @@ private:
     QPushButton* mpProgressCancelButton = nullptr;
     bool mEmptyStateDismissed = false;
     bool mIs3DMode = false;
+    bool mRefreshingColours = false;
 };
 
 #endif // MUDLET_DLGMAPPER_H

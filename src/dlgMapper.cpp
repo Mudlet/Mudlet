@@ -33,6 +33,7 @@
 #include "TRoomDB.h"
 #include "mapInfoContributorManager.h"
 #include "mudlet.h"
+#include "uiDesign.h"
 
 #include <QApplication>
 #include <QCursor>
@@ -51,6 +52,7 @@
 #include <QScopeGuard>
 #include <QSettings>
 #include <QSignalBlocker>
+#include <QStyleHints>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -131,15 +133,22 @@ dlgMapper::dlgMapper(QWidget* parent, Host* pH, TMap* pM)
     } else {
         qDebug() << "dlgMapper::dlgMapper(...) INFO constructor called, mpHost is null";
     }
-    refreshColours();
-
     connect(mpMap->mMapInfoContributorManager, &MapInfoContributorManager::signal_contributorsUpdated, this, &dlgMapper::slot_updateInfoContributors);
     slot_updateInfoContributors();
 
     setupEmptyStateOverlay();
     setupProgressOverlay();
     connect(mpMap, &TMap::signal_mmpMapLocationChanged, this, &dlgMapper::updateEmptyStateOverlay);
+    if (mudlet::self()) {
+        connect(mudlet::self(), &mudlet::signal_appearanceChanged, this, &dlgMapper::refreshColours);
+    }
+    if (auto* hints = QGuiApplication::styleHints()) {
+        connect(hints, &QStyleHints::colorSchemeChanged, this, [this](Qt::ColorScheme) {
+            refreshColours();
+        });
+    }
     connectMapCues();
+    refreshColours();
     updateEmptyStateOverlay();
 }
 
@@ -335,6 +344,15 @@ static void centerOverlayIn(QFrame* overlay, QWidget* parent, int minWidth, QWid
     for (int step = 0; step < steps; ++step) {
         layout->setContentsMargins(step ? scmTightOverlayMargins : scmOverlayMargins);
         layout->setSpacing(step ? scmTightOverlaySpacing : scmOverlaySpacing);
+        const bool compact = step > 0;
+        if (overlay->property("compact").toBool() != compact) {
+            overlay->setProperty("compact", compact);
+            uiDesign::repolish(overlay);
+            for (QPushButton* pBtn : overlay->findChildren<QPushButton*>()) {
+                uiDesign::repolish(pBtn);
+            }
+            layout->invalidate();
+        }
         if (droppable && droppable->isHidden() != (step == 2)) {
             droppable->setHidden(step == 2);
             layout->invalidate();
@@ -353,7 +371,90 @@ static void centerOverlayIn(QFrame* overlay, QWidget* parent, int minWidth, QWid
 // Set explicitly, or the mapper inherits mpConsole->mpMainFrame's palette.
 void dlgMapper::refreshColours()
 {
-    setPalette(QApplication::palette());
+    if (mRefreshingColours) {
+        return;
+    }
+    mRefreshingColours = true;
+    const auto resetGuard = qScopeGuard([this]() {
+        mRefreshingColours = false;
+    });
+
+    const QPalette appPalette = QApplication::palette();
+    if (palette() != appPalette) {
+        setPalette(appPalette);
+    }
+
+    refreshChromeColours();
+}
+
+void dlgMapper::refreshChromeColours()
+{
+    const QPalette appPalette = QApplication::palette();
+    const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+    const QColor panelTextInk = uiDesign::readableOn(tokens.page, tokens.text, tokens.text, uiDesign::scmTextMinimumRatio);
+    const QColor panelMutedInk = uiDesign::readableOn(tokens.page, tokens.mutedText, tokens.text, uiDesign::scmTextMinimumRatio);
+
+    // Style widget_panel via QPalette rather than a parent QStyleSheet so compact 20px controls
+    // keep their geometry and comboBox_showArea updates do not trigger QStyleSheetStyle re-layouts
+    // that shrink mp2dMap.
+    if (widget_panel) {
+        QPalette panelPalette = appPalette;
+        panelPalette.setColor(QPalette::Window, tokens.page);
+        panelPalette.setColor(QPalette::WindowText, panelMutedInk);
+        panelPalette.setColor(QPalette::Base, tokens.field);
+        panelPalette.setColor(QPalette::Text, panelTextInk);
+        panelPalette.setColor(QPalette::Button, tokens.card);
+        panelPalette.setColor(QPalette::ButtonText, panelTextInk);
+        panelPalette.setColor(QPalette::Mid, tokens.border);
+        panelPalette.setColor(QPalette::Highlight, tokens.accent);
+        panelPalette.setColor(QPalette::HighlightedText, uiDesign::readableOn(tokens.accent, tokens.text, tokens.page, uiDesign::scmTextMinimumRatio));
+        if (widget_panel->palette() != panelPalette) {
+            widget_panel->setAutoFillBackground(true);
+            widget_panel->setPalette(panelPalette);
+        }
+    }
+
+    const auto styleOverlay = [&tokens](QFrame* pOverlay) {
+        if (!pOverlay) {
+            return;
+        }
+        const QColor cardInk = uiDesign::readableOn(tokens.card, tokens.text, tokens.text, uiDesign::scmTextMinimumRatio);
+        const QString sel = qsl("QFrame#%1").arg(pOverlay->objectName());
+        const QString sheet = uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(pOverlay), sel)
+                              + qsl("%1 { background-color: %2; border: 1px solid %3; border-radius: %4px; }"
+                                    "%1 QLabel { color: %5; background: transparent; }"
+                                    "%1[compact=\"true\"] QPushButton { padding: 1px 4px; min-height: 0px; }"
+                                    "%1[compact=\"true\"] QPushButton:focus { padding: 0px 3px; }")
+                                        .arg(sel, tokens.card.name(), tokens.border.name(), QString::number(uiDesign::scmRadiusPanel), cardInk.name());
+        if (pOverlay->styleSheet() != sheet) {
+            pOverlay->setStyleSheet(sheet);
+            uiDesign::keepClickFocusOffControls(pOverlay);
+        }
+    };
+    styleOverlay(mpEmptyStateOverlay);
+    styleOverlay(mpProgressOverlay);
+}
+
+// Under "follow the system" a system theme change emits no signal_appearanceChanged;
+// style and palette changes are the only notice. PaletteChange alone leaves this
+// widget's own palette untouched so explicit palette overrides stay intact until
+// refreshColours() runs.
+void dlgMapper::changeEvent(QEvent* event)
+{
+    QWidget::changeEvent(event);
+    if (mRefreshingColours || !mpEmptyStateOverlay) {
+        return;
+    }
+    const auto type = event->type();
+    if (type == QEvent::ApplicationPaletteChange || type == QEvent::StyleChange || type == QEvent::ThemeChange) {
+        refreshColours();
+    } else if (type == QEvent::PaletteChange) {
+        mRefreshingColours = true;
+        const auto resetGuard = qScopeGuard([this]() {
+            mRefreshingColours = false;
+        });
+        refreshChromeColours();
+    }
 }
 
 void dlgMapper::setupEmptyStateOverlay()
@@ -367,6 +468,7 @@ void dlgMapper::setupEmptyStateOverlay()
 
     //: Button in the mapper empty-state. Downloads a shared map offered by the game server via MMP.
     mpEmptyStateDownloadButton = new QPushButton(tr("Download from game"), mpEmptyStateOverlay);
+    mpEmptyStateDownloadButton->setProperty(uiDesign::scmProp_primaryButton, true);
     mpEmptyStateDownloadButton->setDefault(true);
     mpEmptyStateDownloadButton->setAutoDefault(true);
 
