@@ -168,6 +168,25 @@ private slots:
         TestProfile::removeProfileDirectory(mpHostname);
     }
 
+    void test_theProseFontIsTheMainWindowFont()
+    {
+        const QFont console = mpConsole->font();
+        QCOMPARE(mpView->style().prose.family(), console.family());
+        QCOMPARE(mpView->style().prose.pointSizeF(), console.pointSizeF());
+        QCOMPARE(mpView->style().mono.family(), console.family());
+        QCOMPARE(mpView->style().mono.pointSizeF(), console.pointSizeF());
+    }
+
+    void test_aNewMainWindowFontRestylesTheView()
+    {
+        QFont display = mpHost->getDisplayFont();
+        display.setPointSize(display.pointSize() + 3);
+        QVERIFY(mpHost->setDisplayFont(display, Host::DisplayFontChange::UserChoice).first);
+        mpView->restyle();
+        QCOMPARE(mpView->style().prose.family(), mpConsole->font().family());
+        QCOMPARE(mpView->style().prose.pointSizeF(), mpConsole->font().pointSizeF());
+    }
+
     void test_itFollowsNewLines()
     {
         feed(numbered(200));

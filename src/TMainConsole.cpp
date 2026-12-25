@@ -1759,6 +1759,11 @@ QList<TLabel*> TMainConsole::keyboardButtons() const
     return labels;
 }
 
+void TMainConsole::showPageLayout(const bool wanted)
+{
+    setDocumentShown(wanted || TDocumentPanes::wanted());
+}
+
 bool TMainConsole::focusKeyboardButton(bool forward)
 {
     const QList<TLabel*> buttons = keyboardButtons();

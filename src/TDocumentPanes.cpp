@@ -69,7 +69,7 @@ bool TDocumentPanes::wanted()
     }
     const std::optional<bool> on = switchValue(value);
     if (!on) {
-        qWarning().noquote() << qsl("TDocumentPanes::wanted() - %1 is \"%2\", which is none of 1, true, on, yes, 0, false, off or no, so the document view stays off").arg(source, value);
+        qWarning().noquote() << qsl("TDocumentPanes::wanted() - %1 is \"%2\", which is none of 1, true, on, yes, 0, false, off or no, so the view is left to the profile").arg(source, value);
     }
     return on.value_or(false);
 }
@@ -170,6 +170,7 @@ void TDocumentPanes::setShown(const bool shown)
     mpUpper->hide();
     disconnect(mScrollBarConnection);
     mpSplitter->refresh();
+    emit splitChanged();
 }
 
 int TDocumentPanes::lineHeight() const
@@ -455,7 +456,9 @@ void TDocumentPanes::restyle()
 
 void TDocumentPanes::reportSize()
 {
-    if (!mShown || !mpConsole) {
+    // A console hidden by a tab switch keeps views of a size the window may no longer have; it is told the size it
+    // comes back to instead, and its views report again on being shown
+    if (!mShown || !mpConsole || mpConsole->isHidden()) {
         return;
     }
     mpConsole->model().mGridSize = mpUpper->nominalGridSize();

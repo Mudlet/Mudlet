@@ -20,6 +20,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QMenu>
+#include <QMenuBar>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -296,6 +297,36 @@ private slots:
         menu = openMenu();
         QVERIFY(menu);
         QVERIFY(menu->findChild<QAction*>(qsl("consoleCopy")));
+        menu->close();
+    }
+
+    void test_withTheControlsHiddenTheMenuRestoresThem()
+    {
+        const int row = feed({qsl("Nothing to click here")});
+        mudlet::self()->setMenuBarVisibility(enums::visibleNever);
+        mudlet::self()->setToolBarVisibility(enums::visibleNever);
+        settle();
+        QVERIFY(!mudlet::self()->isControlsVisible());
+        for (QMenu* stale : upper()->findChildren<QMenu*>()) {
+            delete stale;
+        }
+        click(upper(), pointOf(upper(), row, 0), Qt::RightButton);
+        QPointer<QMenu> menu = openMenu();
+        QVERIFY(menu);
+        QVERIFY(menu->findChild<QAction*>(qsl("consoleRestoreMainToolBar")));
+        QAction* restoreMenu = menu->findChild<QAction*>(qsl("consoleRestoreMainMenu"));
+        QVERIFY(restoreMenu);
+        restoreMenu->trigger();
+        menu->close();
+        settle();
+        QVERIFY(mudlet::self()->menuBar()->isVisible());
+        mudlet::self()->setToolBarVisibility(enums::visibleAlways);
+        delete menu.data();
+
+        click(upper(), pointOf(upper(), row, 0), Qt::RightButton);
+        menu = openMenu();
+        QVERIFY(menu);
+        QVERIFY(!menu->findChild<QAction*>(qsl("consoleRestoreMainMenu")));
         menu->close();
     }
 

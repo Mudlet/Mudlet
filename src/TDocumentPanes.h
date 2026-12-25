@@ -36,8 +36,8 @@ class TDocumentPanes : public QObject
     Q_OBJECT
 
 public:
-    // Whether a main console made now shows the document view: MUDLET_DOCUMENT_VIEW if set, else documentView in
-    // Mudlet.ini; off by default
+    // Whether every main console shows the document view whatever its profile asks, for testing: MUDLET_DOCUMENT_VIEW
+    // if set, else documentView in Mudlet.ini; off by default
     static bool wanted();
 
     TDocumentPanes(TConsole* pConsole, QSplitter* pSplitter, QScrollBar* pScrollBar);

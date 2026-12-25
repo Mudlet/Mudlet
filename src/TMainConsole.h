@@ -107,6 +107,8 @@ public:
     void setF3SearchEnabled(bool enabled) override { TConsole::setF3SearchEnabled(enabled); }
     void setCompactInputLine(bool state) override { TConsole::setCompactInputLine(state); }
     void setCaretMode(bool enabled) override { TConsole::setCaretMode(enabled); }
+    void showPageLayout(bool wanted) override;
+    bool pageLayoutShown() const override { return documentShown(); }
     void showNewLines() override { TConsole::showNewLines(); }
     void showCommandEcho(const TConsoleModel::CommandEcho& echo) override { TConsole::showCommandEcho(echo); }
     void markSelectionDirty() override { TConsole::markSelectionDirty(); }

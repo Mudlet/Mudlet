@@ -414,6 +414,31 @@ private slots:
         QVERIFY(upper()->mIndex.height(line) > 0);
     }
 
+    // Nothing but an empty header and the delimiter in a cleared window gives the whole document no height until laid out
+    void test_aTableOfOnlyAnEmptyHeaderAsSentIsDrawn()
+    {
+        QVERIFY(connected());
+        QVERIFY(lua(qsl("clearWindow()")));
+        QStringList header;
+        QStringList delimiter;
+        for (int column = 1; column <= 64; ++column) {
+            header << QString();
+            delimiter << qsl("---");
+        }
+        feed({qsl("| %1 |").arg(header.join(qsl(" | "))), qsl("| %1 |").arg(delimiter.join(qsl(" | ")))});
+        const TBuffer& buffer = mpConsole->buffer;
+        const int line = buffer.paragraphHead(rowContaining(qsl("─┼─")));
+        QVERIFY(line > 0);
+        const int top = buffer.paragraphHead(line - 1);
+        QVERIFY2(buffer.markdownBlock(top) && buffer.markdownBlock(top)->emptyTableHeader(), "the header is not an empty one");
+        upper()->scrollToOffset(0);
+        paintSettled();
+        QVERIFY2(upper()->cachedLayout(top), "the empty header was passed over");
+        QVERIFY2(!upper()->cachedLayout(top)->laidOutAsCells(), "the table fits, so it cannot test this");
+        QVERIFY(upper()->mIndex.height(top) > 0);
+        QVERIFY(upper()->mIndex.height(line) > 0);
+    }
+
     void test_rowsThatArriveLaterJoinTheTable()
     {
         QVERIFY(connected());

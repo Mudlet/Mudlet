@@ -143,12 +143,8 @@ int TDocumentView::estimateFor(const int head) const
 
 void TDocumentView::restyle()
 {
-    QFont prose = QApplication::font();
     const QFont display = mpConsole->font();
-    if (display.pointSizeF() > 0) {
-        prose.setPointSizeF(display.pointSizeF());
-    }
-    mStyle = TDocumentStyle::make(display, prose, mpConsole->model().mFgColor, mpConsole->model().mBgColor);
+    mStyle = TDocumentStyle::make(display, display, mpConsole->model().mFgColor, mpConsole->model().mBgColor);
     mTables.clear();
     mRebuildPending = true;
     if (!deferredWhileHidden()) {
@@ -511,9 +507,9 @@ void TDocumentView::paintEvent(QPaintEvent* event)
     const TBuffer& rows = buffer();
     const int drawable = std::min(mIndex.rowCount(), wantedRows());
     // rowAt() passes over rows of no height at the top edge, as a table's delimiter and empty header are estimated, but
-    // a table drawn as sent gives them a height once they are laid out
+    // a table drawn as sent gives them a height once they are laid out; with only those rows, none has any height yet
     const auto firstToDraw = [this, &rows]() {
-        int row = mIndex.rowAt(mOffset);
+        int row = mIndex.totalHeight() > 0 ? mIndex.rowAt(mOffset) : 0;
         while (row > 0 && mIndex.top(row) >= mOffset) {
             const int above = rows.paragraphHead(row - 1);
             if (mIndex.height(above) != 0) {
@@ -579,15 +575,6 @@ void TDocumentView::resizeEvent(QResizeEvent* event)
     mRebuildPending = true;
     if (!deferredWhileHidden()) {
         catchUp();
-    }
-}
-
-void TDocumentView::changeEvent(QEvent* event)
-{
-    QWidget::changeEvent(event);
-    // The prose font is the application's
-    if (event->type() == QEvent::ApplicationFontChange) {
-        restyle();
     }
 }
 
@@ -1038,6 +1025,24 @@ void TDocumentView::showContextMenu(const QPoint& globalPosition)
     popup->addAction(selectAllAction);
     popup->addSeparator();
     popup->addAction(search);
+    // With both hidden, this menu is the only way back to them
+    if (!mudlet::self()->isControlsVisible()) {
+        //: Console context menu entry, shown only while the main menu and the main toolbar are both hidden, that shows the main menu again
+        auto* restoreMenu = new QAction(QCoreApplication::translate("TTextEdit", "restore Main menu"), popup);
+        restoreMenu->setObjectName(qsl("consoleRestoreMainMenu"));
+        //: Tooltip for the console context menu's "restore Main menu" entry
+        restoreMenu->setToolTip(utils::richText(QCoreApplication::translate("TTextEdit", "Use this to restore the Main menu to get access to controls.")));
+        connect(restoreMenu, &QAction::triggered, mudlet::self(), &mudlet::slot_restoreMainMenu);
+        //: Console context menu entry, shown only while the main menu and the main toolbar are both hidden, that shows the main toolbar again
+        auto* restoreToolBar = new QAction(QCoreApplication::translate("TTextEdit", "restore Main Toolbar"), popup);
+        restoreToolBar->setObjectName(qsl("consoleRestoreMainToolBar"));
+        //: Tooltip for the console context menu's "restore Main Toolbar" entry
+        restoreToolBar->setToolTip(utils::richText(QCoreApplication::translate("TTextEdit", "Use this to restore the Main Toolbar to get access to controls.")));
+        connect(restoreToolBar, &QAction::triggered, mudlet::self(), &mudlet::slot_restoreMainToolBar);
+        popup->addSeparator();
+        popup->addAction(restoreMenu);
+        popup->addAction(restoreToolBar);
+    }
     if (Host* pHost = mpConsole->mpHost) {
         for (auto entry = pHost->mConsoleActions.cbegin(); entry != pHost->mConsoleActions.cend(); ++entry) {
             const QString uniqueName = entry.key();
