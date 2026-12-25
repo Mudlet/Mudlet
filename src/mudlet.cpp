@@ -6099,7 +6099,7 @@ void mudlet::refreshEmptyMainWindowRecents()
         //: Tooltip for a one-click recent profile button on the empty main window; %1 is profile name
         pBtn->setToolTip(utils::richText(tr("Connect to \"%1\"").arg(entry.name)));
         connect(pBtn, &QToolButton::clicked, this, [this, name = entry.name]() {
-            slot_connectionDialogueFinished(name, true);
+            openProfile(name, true);
         });
         mpEmptyRecentsRow->addWidget(pBtn);
     }

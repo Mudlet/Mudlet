@@ -76,6 +76,7 @@ public:
     QRect pinHitRect(const QRect& itemRect) const;
     void setHighlightQuery(const QString& query);
     QString highlightQuery() const;
+    void clearPixmapCache();
 
     void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override;
     // Holds the halo inside the item: a view repaints only the item's rectangle on hover
@@ -338,6 +339,9 @@ private:
     void sortProfileListItems();
     void recordProfileLaunch(const QString& profileName);
     void updateQuickFiltersVisibility();
+    bool profileHasKnownPassword(const QString& profileName) const;
+    void setKnownKeychainPassword(const QString& profileName, bool hasPassword);
+    void refreshProfileFilterFlags(const QString& profileName);
     void updateInspectorPinButton(const QString& profileName);
     void refreshPersonalNoteLinks(const QString& notesText);
     void updateTabLabels();
