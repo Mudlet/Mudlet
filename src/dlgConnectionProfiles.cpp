@@ -5427,6 +5427,7 @@ void dlgConnectionProfiles::continueProfileSave(QListWidgetItem* pItem, const QS
         settings.setValue(qsl("deletedDefaultMuds"), deletedDefaultMuds);
         // run fillout_form to re-create the default profile icon and description
         fillout_form();
+        pItem = nullptr;
         // and re-select the profile since focus is lost
         auto pRestoredItems = findData(*listWidget_profiles, newProfileName, csmNameRole);
         Q_ASSERT_X(pRestoredItems.count() == 1, "dlgConnectionProfiles::continueProfileSave", "Couldn't find exactly 1 restored profile to select");
@@ -5478,13 +5479,19 @@ void dlgConnectionProfiles::continueProfileSave(QListWidgetItem* pItem, const QS
             const QSignalBlocker portBlocker(port_entry);
             const QSignalBlocker tlsBlocker(port_ssl_tsl);
             profile_name_entry->setText(newProfileName);
-            host_name_entry->setText(newProfileHost);
-            port_entry->setText(newProfilePort);
+            if (!newProfileHost.isEmpty()) {
+                host_name_entry->setText(newProfileHost);
+            }
+            if (!newProfilePort.isEmpty()) {
+                port_entry->setText(newProfilePort);
+            }
             port_ssl_tsl->setChecked(newProfileSslTsl == Qt::Checked);
         }
-        if (listWidget_profiles->currentItem() != pItem) {
+        // Look up by saved name because deletedDefaultMuds or a tab switch may have rebuilt the list and deleted pItem
+        const auto savedItems = findData(*listWidget_profiles, newProfileName, csmNameRole);
+        if (!savedItems.isEmpty() && listWidget_profiles->currentItem() != savedItems.first()) {
             const QScopedValueRollback programmaticSelection(mProgrammaticProfileSelection, true);
-            listWidget_profiles->setCurrentItem(pItem);
+            listWidget_profiles->setCurrentItem(savedItems.first());
         }
         ensurePasswordLoadedThenConnect(*pendingLaunch);
     }
