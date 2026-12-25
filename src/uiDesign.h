@@ -636,8 +636,9 @@ QString cardStyleSheet(const CardMetrics& metrics, const ThemeTokens& tokens);
 // measuredCardTitleHeight() measures under these rules alone.
 QString cardIndicatorStyleSheet(const char* cardProperty, const ThemeTokens& tokens);
 
-// Measured rather than added up: the room a style leaves round a title and its check indicator is the style's own
-int measuredCardTitleHeight(QWidget* pParent, const QString& indicatorRules, const char* cardProperty = scmProp_settingsCard);
+// Measured rather than added up: the room a style leaves round a title and its check indicator is the style's own.
+// pShell is the widget the card sheet is about to be set on; the box is measured under its ancestors' sheets alone.
+int measuredCardTitleHeight(QWidget* pShell, const QString& indicatorRules, const char* cardProperty = scmProp_settingsCard);
 
 inline constexpr int scmCardTitleGap = 8;
 
