@@ -7664,6 +7664,7 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "wait", TLuaInterpreter::Wait);
     lua_register(pGlobalLua, "expandAlias", TLuaInterpreter::expandAlias);
     lua_register(pGlobalLua, "echo", TLuaInterpreter::echo);
+    lua_register(pGlobalLua, "silentEcho", TLuaInterpreter::silentEcho);
     lua_register(pGlobalLua, "selectString", TLuaInterpreter::selectString);
     lua_register(pGlobalLua, "selectSection", TLuaInterpreter::selectSection);
     lua_register(pGlobalLua, "replace", TLuaInterpreter::replace);
