@@ -383,6 +383,8 @@ private:
     void applyTextSize(int size, const QString& notice);
     void raiseFontChangeEvent();
     void raiseResizeEvents(const int overallWidth, const int overallHeight);
+    void raiseConsoleSizeEvent();
+    bool resizedByDockLayout() const;
     void restoreCommandSearchSettings();
     void updateScrollBarStyle();
     void applyFootSeamColour();
@@ -395,6 +397,8 @@ private:
     ConsoleType mType = UnknownType;
     // the size the last resize reported to Lua
     QSize mOldSize;
+    // The size resizeEvent() last dealt with; the panes are resized before it runs
+    QSize mLaidOutSize;
     // MainConsole only: a hidden profile is resized at most every 100 ms, however fast a drag steps
     QTimer* mpHiddenSyncTimer = nullptr;
     // only ever written from a size that was really measured, so what
