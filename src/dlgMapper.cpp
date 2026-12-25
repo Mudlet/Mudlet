@@ -33,6 +33,7 @@
 #include "TRoomDB.h"
 #include "mapInfoContributorManager.h"
 #include "mudlet.h"
+#include "uiDesign.h"
 
 #include <QApplication>
 #include <QCursor>
@@ -139,7 +140,11 @@ dlgMapper::dlgMapper(QWidget* parent, Host* pH, TMap* pM)
     setupEmptyStateOverlay();
     setupProgressOverlay();
     connect(mpMap, &TMap::signal_mmpMapLocationChanged, this, &dlgMapper::updateEmptyStateOverlay);
+    if (mudlet::self()) {
+        connect(mudlet::self(), &mudlet::signal_appearanceChanged, this, &dlgMapper::refreshColours);
+    }
     connectMapCues();
+    refreshColours();
     updateEmptyStateOverlay();
 }
 
@@ -354,6 +359,55 @@ static void centerOverlayIn(QFrame* overlay, QWidget* parent, int minWidth, QWid
 void dlgMapper::refreshColours()
 {
     setPalette(QApplication::palette());
+
+    const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+    const QColor panelTextInk = uiDesign::readableOn(tokens.page, tokens.text, tokens.text, uiDesign::scmTextMinimumRatio);
+    const QColor panelMutedInk = uiDesign::readableOn(tokens.page, tokens.mutedText, tokens.text, uiDesign::scmTextMinimumRatio);
+
+    if (widget_panel) {
+        const QString panelPrefix = qsl("QWidget#widget_panel");
+        const QString panelSheet = uiDesign::inputStyleSheet(tokens, uiDesign::inputContentHeight(widget_panel), panelPrefix)
+                                   + uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(widget_panel), panelPrefix) + uiDesign::choiceStyleSheet(tokens, panelPrefix)
+                                   + uiDesign::menuStyleSheet(tokens, panelPrefix)
+                                   + qsl("QWidget#widget_panel { background-color: %1; border-top: 1px solid %2; }"
+                                         "QWidget#widget_panel QLabel { color: %3; background: transparent; }"
+                                         "QWidget#widget_panel QToolButton { color: %4; border: 1px solid transparent; border-radius: %5px; padding: %6px %7px; background: transparent; }"
+                                         "QWidget#widget_panel QToolButton:hover { color: %8; background-color: %9; }"
+                                         "QWidget#widget_panel QToolButton:pressed, QWidget#widget_panel QToolButton:checked { color: %8; background-color: %10; }")
+                                             .arg(tokens.page.name(),
+                                                  tokens.border.name(),
+                                                  panelMutedInk.name(),
+                                                  panelTextInk.name(),
+                                                  QString::number(uiDesign::scmToolBarButtonRadius),
+                                                  QString::number(uiDesign::scmToolBarButtonPaddingVertical),
+                                                  QString::number(uiDesign::scmToolBarButtonPaddingHorizontal),
+                                                  tokens.accentText.name(),
+                                                  tokens.hoverSoft,
+                                                  tokens.accentSoft);
+        if (widget_panel->styleSheet() != panelSheet) {
+            widget_panel->setStyleSheet(panelSheet);
+            uiDesign::letPopupsTakeTheFieldsCorner(widget_panel);
+            uiDesign::keepClickFocusOffControls(widget_panel);
+        }
+    }
+
+    const auto styleOverlay = [&tokens](QFrame* pOverlay) {
+        if (!pOverlay) {
+            return;
+        }
+        const QColor cardInk = uiDesign::readableOn(tokens.card, tokens.text, tokens.text, uiDesign::scmTextMinimumRatio);
+        const QString sel = qsl("QFrame#%1").arg(pOverlay->objectName());
+        const QString sheet = uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(pOverlay), sel)
+                              + qsl("%1 { background-color: %2; border: 1px solid %3; border-radius: %4px; }"
+                                    "%1 QLabel { color: %5; background: transparent; }")
+                                        .arg(sel, tokens.card.name(), tokens.border.name(), QString::number(uiDesign::scmRadiusPanel), cardInk.name());
+        if (pOverlay->styleSheet() != sheet) {
+            pOverlay->setStyleSheet(sheet);
+            uiDesign::keepClickFocusOffControls(pOverlay);
+        }
+    };
+    styleOverlay(mpEmptyStateOverlay);
+    styleOverlay(mpProgressOverlay);
 }
 
 void dlgMapper::setupEmptyStateOverlay()
@@ -367,6 +421,7 @@ void dlgMapper::setupEmptyStateOverlay()
 
     //: Button in the mapper empty-state. Downloads a shared map offered by the game server via MMP.
     mpEmptyStateDownloadButton = new QPushButton(tr("Download from game"), mpEmptyStateOverlay);
+    mpEmptyStateDownloadButton->setProperty(uiDesign::scmProp_primaryButton, true);
     mpEmptyStateDownloadButton->setDefault(true);
     mpEmptyStateDownloadButton->setAutoDefault(true);
 

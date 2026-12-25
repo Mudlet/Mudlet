@@ -184,6 +184,15 @@ void TDebugFilterBar::restyleIcons()
     uiDesign::ToolBarOverflow::restyle(this, tokens);
     // A widget, not an action, so restyleActionGlyphs() does not reach it
     mpCategoryButton->setIcon(uiDesign::tintedIcon(qsl(":/icons/editor-filter.svg"), tokens));
+
+    const QColor mutedInk = uiDesign::readableOn(tokens.page, tokens.mutedText, tokens.text, uiDesign::scmTextMinimumRatio);
+    const QString barSelector = qsl("QToolBar#debugFilterBar");
+    const QString sheet = uiDesign::toolBarStyleSheet(barSelector, uiDesign::ToolBarSeam::Bottom, tokens) + uiDesign::inputStyleSheet(tokens, uiDesign::inputContentHeight(this), barSelector)
+                          + uiDesign::menuStyleSheet(tokens, barSelector) + qsl("QToolBar#debugFilterBar QLabel { color: %1; background: transparent; }").arg(mutedInk.name());
+    if (styleSheet() != sheet) {
+        setStyleSheet(sheet);
+        uiDesign::letPopupsTakeTheFieldsCorner(this);
+    }
 }
 
 void TDebugFilterBar::changeEvent(QEvent* event)
