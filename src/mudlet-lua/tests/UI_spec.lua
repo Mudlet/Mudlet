@@ -9533,7 +9533,8 @@ describe("Main window size and saved layout", function()
       assert.are.same({getUserWindowSize(resized)}, reported[resized])
     end)
 
-    -- what a handler for each resize event finds the geometry of every named window to be, by event then window
+    -- the geometry of every named window as the handlers of each resize event find it, by event then window. All are kept,
+    -- as the last one can be right after an earlier one was not
     local function watchGeometries(names)
       local seen, handlers = {}, {}
       -- the argument each event names the window in
@@ -9548,7 +9549,8 @@ describe("Main window size and saved layout", function()
           for _, window in ipairs(names) do
             geometries[window] = {getWindowGeometry(window)}
           end
-          seen[event][name] = geometries
+          seen[event][name] = seen[event][name] or {}
+          table.insert(seen[event][name], geometries)
         end)
       end
       return seen, handlers
@@ -9581,7 +9583,9 @@ describe("Main window size and saved layout", function()
       seen, handlers = watchGeometries(names)
       local toldOfDocksFirst
       handlers[#handlers + 1] = registerAnonymousEventHandler("sysWindowResizeEvent", function()
-        toldOfDocksFirst = seen.sysUserWindowResizeEvent[names[1]] ~= nil
+        if toldOfDocksFirst == nil then
+          toldOfDocksFirst = seen.sysUserWindowResizeEvent[names[1]] ~= nil
+        end
       end)
       setMainWindowSize(1200, 900)
       local placed = {}
@@ -9591,7 +9595,10 @@ describe("Main window size and saved layout", function()
       -- not pumped, as scripts may count on the handlers having run once setMainWindowSize() returns
       for event, byWindow in pairs(seen) do
         for _, name in ipairs(names) do
-          assert.are.same(placed, byWindow[name], event .. " for " .. name)
+          assert.is_truthy(byWindow[name], "no " .. event .. " for " .. name)
+          for _, geometries in ipairs(byWindow[name]) do
+            assert.are.same(placed, geometries, event .. " for " .. name)
+          end
         end
       end
       assert.is_true(toldOfDocksFirst, "sysWindowResizeEvent came before those of the docked windows")
@@ -9621,7 +9628,9 @@ describe("Main window size and saved layout", function()
       assert.is_true(showWindow(names[2]))
       for event, byWindow in pairs(seen) do
         assert.is_truthy(byWindow[names[1]], event)
-        assert.are.same({getWindowGeometry(names[1])}, byWindow[names[1]][names[1]], event)
+        for _, geometries in ipairs(byWindow[names[1]]) do
+          assert.are.same({getWindowGeometry(names[1])}, geometries[names[1]], event)
+        end
       end
     end)
 
