@@ -438,6 +438,8 @@ dlgProfilePreferences::dlgProfilePreferences(QWidget* pParentWidget, Host* pHost
     connect(checkBox_monospacedFontsOnly, &QCheckBox::toggled, this, [this]() {
         showDisplayFont(fontComboBox_displayFont->currentFont());
     });
+    // After the font list's own refill for a font package coming or going, which QFontComboBox connected first
+    connect(qApp, &QGuiApplication::fontDatabaseChanged, fontComboBox_displayFont->view(), &QAbstractItemView::doItemsLayout);
 
     connect(checkBox_showTabConnectionIndicators, &QCheckBox::toggled, this, [=](bool checked) {
         mudlet::self()->setShowTabConnectionIndicators(checked);
@@ -10620,6 +10622,8 @@ void dlgProfilePreferences::showDisplayFont(const QFont& font)
     const bool monospacedOnly = checkBox_monospacedFontsOnly->isChecked() && QFontDatabase::isFixedPitch(font.family());
     const QSignalBlocker blocker(fontComboBox_displayFont);
     fontComboBox_displayFont->setFontFilters(monospacedOnly ? QFontComboBox::MonospacedFonts : QFontComboBox::AllFonts);
+    // QFontComboBox refills its model with the model's signals blocked, so its list keeps the old row layout
+    fontComboBox_displayFont->view()->doItemsLayout();
     fontComboBox_displayFont->setCurrentFont(font);
 }
 
