@@ -140,10 +140,13 @@ private:
     // have no placeholder, and with no saved sessions the history picker is empty
     static constexpr int scmLeastAuditedOnTheConnectTab = 6;
     static constexpr int scmLeastAuditedOnTheOptionsTab = 4;
-    // Measured at 2 (Copy, New) and 1 (Cancel): the selected profile is the one
+    // Measured at 3 (Copy, New, Import .zip) and 1 (Cancel): the selected profile is the one
     // already open, so Remove, Offline and Connect are disabled and skipped
     static constexpr int scmLeastAuditedOnTheAdminRow = 2;
     static constexpr int scmLeastAuditedOnTheButtonRow = 1;
+    // Measured at 6+ (search field, sort combo, density switcher, quick filter chips) and 2 (quick connect input, Save checkbox)
+    static constexpr int scmLeastAuditedOnTheListControls = 4;
+    static constexpr int scmLeastAuditedOnTheQuickConnectBar = 2;
     // Measured at 6: Send selection is disabled with nothing selected, Stop and
     // the progress are hidden with nothing sending, and icon-only buttons have no words
     static constexpr int scmLeastAuditedInTheNotepad = 6;
@@ -733,18 +736,25 @@ private:
             auditWithinFor(qsl("variables"), mpEditor, mpEditor->mpVarsMainArea, qsl("the editor's variables form"), appearance, scmLeastAuditedOnTheVariablesForm);
         }
 
-        // Only the tabs have adopted the design, and only one is on show at a time, so each is walked with its own tab current
-        if (!mpConnection->tabWidget_connectionInfo->isVisible()) {
-            mCases[qsl("connection")].setupFailure = qsl("the connection dialog is showing the first-launch invitation rather than the tabs this walks");
+        // Single-scroll inspector: expand Startup & restore history so all inspector cards are audited in both appearances
+        QWidget* pInspector = mpConnection->findChild<QWidget*>(qsl("connectionInspectorScroll"));
+        if (!pInspector || !pInspector->isVisible()) {
+            mCases[qsl("connection")].setupFailure = qsl("the connection dialog is showing the first-launch invitation rather than the single-scroll inspector this walks");
         } else {
-            for (const auto& tab : QList<QPair<QWidget*, int>>{{mpConnection->tab_connection_info, scmLeastAuditedOnTheConnectTab}, {mpConnection->tab_options, scmLeastAuditedOnTheOptionsTab}}) {
-                mpConnection->tabWidget_connectionInfo->setCurrentIndex(mpConnection->tabWidget_connectionInfo->indexOf(tab.first));
+            if (auto* pDisclosure = mpConnection->findChild<QToolButton*>(qsl("connectionStartupDisclosure"))) {
+                pDisclosure->setChecked(true);
                 QCoreApplication::processEvents();
-                auditWithinFor(qsl("connection"), mpConnection, tab.first, qsl("the connection dialog's %1 tab").arg(tab.first->objectName()), appearance, tab.second);
             }
-            // The button sheet is set on these two containers, which the tab pages do not reach
-            for (const auto& row : QList<QPair<QWidget*, int>>{{mpConnection->profileAdminArea, scmLeastAuditedOnTheAdminRow}, {mpConnection->widget_bottom, scmLeastAuditedOnTheButtonRow}}) {
-                auditWithinFor(qsl("connection"), mpConnection, row.first, qsl("the connection dialog's %1").arg(row.first->objectName()), appearance, row.second);
+            auditWithinFor(
+                    qsl("connection"), mpConnection, pInspector, qsl("the connection dialog's single-scroll inspector"), appearance, scmLeastAuditedOnTheConnectTab + scmLeastAuditedOnTheOptionsTab);
+            // The button and toolbar sheets are set on these containers, which the inspector scroll area does not reach
+            for (const auto& row : QList<QPair<QWidget*, int>>{{mpConnection->profileAdminArea, scmLeastAuditedOnTheAdminRow},
+                                                               {mpConnection->widget_bottom, scmLeastAuditedOnTheButtonRow},
+                                                               {mpConnection->findChild<QWidget*>(qsl("connectionListControls")), scmLeastAuditedOnTheListControls},
+                                                               {mpConnection->findChild<QWidget*>(qsl("connectionQuickConnectBar")), scmLeastAuditedOnTheQuickConnectBar}}) {
+                if (row.first && row.first->isVisible()) {
+                    auditWithinFor(qsl("connection"), mpConnection, row.first, qsl("the connection dialog's %1").arg(row.first->objectName()), appearance, row.second);
+                }
             }
         }
 

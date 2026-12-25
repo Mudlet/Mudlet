@@ -269,8 +269,7 @@ private slots:
 
         QVERIFY2(!QDir(MudletApp::getMudletPath(enums::profileHomePath, mGame)).exists(), "profile data should be removed from disk");
         QVERIFY2(gameListed(dlg, mGame), "the catalog still offers the game, which is what makes the removal invisible");
-        QVERIFY2(!MudletApp::getQSettings()->value(qsl("deletedDefaultMuds"), QStringList()).toStringList().contains(mGame),
-                 "a removed game must not be recorded in a list nothing reads for games");
+        QVERIFY2(!MudletApp::getQSettings()->value(qsl("deletedDefaultMuds"), QStringList()).toStringList().contains(mGame), "a removed game must not be recorded in a list nothing reads for games");
         QVERIFY2(dlg->notificationArea->isVisibleTo(dlg), "the confirmation has to be on screen");
         QVERIFY2(dlg->notificationAreaIconLabelInformation->isVisibleTo(dlg), "a completed removal is news, not a warning");
         QVERIFY2(dlg->notificationAreaMessageBox->text().contains(mGame), "the removal has to be confirmed when the list cannot show it");
@@ -297,15 +296,15 @@ private slots:
     {
         MudletApp::getQSettings()->setValue(qsl("deletedDefaultMuds"), QStringList{});
 
+        // With explicit developer opt-in, the self-test entry appears in Discover games and stays dismissable
+        MudletApp::getQSettings()->setValue(qsl("connectionDialogShowSelfTest"), true);
         auto* dlg = new dlgConnectionProfiles();
         dlg->show();
         auto* tabBar = gamesTabBar(dlg);
         QVERIFY(tabBar);
-        tabBar->setCurrentIndex(1); // "All games"
+        tabBar->setCurrentIndex(1); // "Discover games"
         dlg->fillout_form();
 
-        // the catalog offers the self-test entry whatever the build type; only
-        // its extra "My games" entry is debug-only
         QVERIFY(gameListed(dlg, mSelfTest));
         QVERIFY(selectProfile(dlg, mSelfTest));
         QVERIFY2(dlg->remove_profile_button->isEnabled(), "the self-test entry has to stay dismissable");
@@ -313,6 +312,7 @@ private slots:
 
         QVERIFY(MudletApp::getQSettings()->value(qsl("deletedDefaultMuds"), QStringList()).toStringList().contains(mSelfTest));
         QVERIFY2(!gameListed(dlg, mSelfTest), "a dismissed self-test entry must not come back");
+        MudletApp::getQSettings()->remove(qsl("connectionDialogShowSelfTest"));
 
         dlg->deleteLater();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
@@ -323,22 +323,20 @@ private slots:
     void test_selfTestListedOnce()
     {
         MudletApp::getQSettings()->setValue(qsl("deletedDefaultMuds"), QStringList{});
+        MudletApp::getQSettings()->setValue(qsl("connectionDialogShowSelfTest"), true);
 
         auto* dlg = new dlgConnectionProfiles();
         dlg->show();
         auto* tabBar = gamesTabBar(dlg);
         QVERIFY(tabBar);
 
-        for (const int tab : {1, 0}) { // "All games", then "My games"
+        for (const int tab : {1, 0}) { // "Discover games", then "My profiles"
             tabBar->setCurrentIndex(tab);
             dlg->fillout_form();
             const auto items = dlg->findData(*dlg->listWidget_profiles, mSelfTest, dlgConnectionProfiles::csmNameRole);
-#if defined(QT_DEBUG)
             QCOMPARE(items.size(), 1);
-#else
-            QVERIFY2(items.size() <= 1, "the self-test entry must never be listed twice");
-#endif
         }
+        MudletApp::getQSettings()->remove(qsl("connectionDialogShowSelfTest"));
 
         dlg->deleteLater();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);

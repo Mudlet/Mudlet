@@ -41,6 +41,7 @@
 #include "SecureStringUtils.h"
 #include "TBuffer.h"
 #include "TCommandLine.h"
+#include "TCommandPalette.h"
 #include "TConsole.h"
 #include "TDebug.h"
 #include "TDebugFilterBar.h"
@@ -95,6 +96,7 @@
 #include <QSaveFile>
 #include <QAccessible>
 #include <QAccessibleAnnouncementEvent>
+#include <QActionGroup>
 #include <QApplication>
 #include <QtUiTools/quiloader.h>
 #include <QDesktopServices>
@@ -113,6 +115,7 @@
 #include <QPoint>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QScrollArea>
 #include <QScopeGuard>
 #include <QScopedValueRollback>
 #include <QScreen>
@@ -1527,6 +1530,9 @@ void mudlet::init()
     mpMainToolBar->setWindowTitle(tr("Main Toolbar"));
     addToolBar(mpMainToolBar);
     mpMainToolBar->setMovable(false);
+    mpMainToolBar->installEventFilter(this);
+    mpMainToolBar->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(mpMainToolBar, &QWidget::customContextMenuRequested, this, &mudlet::slot_showMainToolBarContextMenu);
 
     addToolBarBreak();
     auto frame = new QWidget(this);
@@ -1571,6 +1577,7 @@ void mudlet::init()
     mpSplitter_profileContainer->installEventFilter(this);
 
     mpHBoxLayout_profileContainer->addWidget(mpSplitter_profileContainer);
+    buildEmptyMainWindowState();
 
     mpButtonConnect = new QToolButton(this);
     mpButtonConnect->setText(tr("Connect"));
@@ -2088,6 +2095,25 @@ void mudlet::init()
     // The previous line will set an option used in the slot method:
     connect(mpMainToolBar, &QToolBar::visibilityChanged, this, &mudlet::slot_handleToolbarVisibilityChanged);
     connect(mpMainToolBar->toggleViewAction(), &QAction::triggered, this, &mudlet::slot_toolbarToggleActionTriggered);
+
+    // Global Command Palette shortcuts (Ctrl+K and Ctrl+Shift+P)
+    auto* pPaletteShortcutK = new QShortcut(QKeySequence(qsl("Ctrl+K")), this);
+    pPaletteShortcutK->setContext(Qt::ApplicationShortcut);
+    connect(pPaletteShortcutK, &QShortcut::activated, this, &mudlet::showCommandPalette);
+    auto* pPaletteShortcutP = new QShortcut(QKeySequence(qsl("Ctrl+Shift+P")), this);
+    pPaletteShortcutP->setContext(Qt::ApplicationShortcut);
+    connect(pPaletteShortcutP, &QShortcut::activated, this, &mudlet::showCommandPalette);
+
+    // Restore persisted Main Toolbar density preset and hidden button set
+    if (auto* pSettings = MudletApp::getQSettings()) {
+        const QStringList hiddenList = pSettings->value(qsl("mainToolBarHiddenButtons")).toStringList();
+        mHiddenMainToolBarButtons = QSet<QString>(hiddenList.cbegin(), hiddenList.cend());
+        const int savedDensity = qBound(0, pSettings->value(qsl("mainToolBarDensity"), static_cast<int>(MainToolBarDensity::Compact)).toInt(), 2);
+        mMainToolBarDensity = static_cast<MainToolBarDensity>(savedDensity);
+        if (!mHiddenMainToolBarButtons.isEmpty()) {
+            applyMainToolBarCustomization();
+        }
+    }
 
     dactionToggleFullScreen->setToolTip(utils::richText(tr("Toggle Full Screen View")));
 
@@ -3577,6 +3603,7 @@ void mudlet::closeHost(const QString& name)
     }
     emit signal_adjustAccessibleNames();
     updateMultiViewControls();
+    updateEmptyMainWindowVisibility();
     // Update main window title since a profile was closed
     updateMainWindowTitle();
 }
@@ -4066,6 +4093,7 @@ void mudlet::addConsoleForNewHost(Host* pH)
         mpCurrentActiveHost->mainConsoleView()->hide();
     }
     mpSplitter_profileContainer->addWidget(pConsole);
+    updateEmptyMainWindowVisibility();
 
     pConsole->show();
 
@@ -5338,6 +5366,7 @@ void mudlet::setToolBarIconSize(const int s)
     // stop using, so every detached button trails one change behind.
     emit signal_setToolBarIconSize(s);
     applyToolBarStyleToAddonCommands();
+    fitMainToolBar();
 }
 
 // popupMode="1" is QToolButton::MenuButtonPopup
@@ -5472,6 +5501,633 @@ void mudlet::restyleMainToolBar()
             mpToolBarReplay->setStyleSheet(replaySheet);
         }
     }
+
+    fitMainToolBar();
+    restyleEmptyMainWindow();
+}
+
+void mudlet::queueFitMainToolBar()
+{
+    if (mFitMainToolBarQueued) {
+        return;
+    }
+    mFitMainToolBarQueued = true;
+    QTimer::singleShot(0, this, [this]() {
+        mFitMainToolBarQueued = false;
+        fitMainToolBar();
+    });
+}
+
+void mudlet::fitMainToolBar(const int overrideWidth)
+{
+    if (!mpMainToolBar || mFittingMainToolBar) {
+        return;
+    }
+    const QScopedValueRollback<bool> guard(mFittingMainToolBar, true);
+
+    QList<QToolButton*> buttons;
+    int otherWidgetsWidth = 0;
+    int separatorWidth = 0;
+    int visibleItemCount = 0;
+    for (QAction* pAction : mpMainToolBar->actions()) {
+        if (!pAction || !pAction->isVisible()) {
+            continue;
+        }
+        QWidget* pWidget = mpMainToolBar->widgetForAction(pAction);
+        if (!pWidget) {
+            continue;
+        }
+        ++visibleItemCount;
+        if (pAction->isSeparator()) {
+            separatorWidth += qMax(5, pWidget->sizeHint().width());
+            continue;
+        }
+        if (auto* pBtn = qobject_cast<QToolButton*>(pWidget)) {
+            if (pBtn->objectName() != qsl("qt_toolbar_ext_button")) {
+                buttons.append(pBtn);
+            }
+            continue;
+        }
+        otherWidgetsWidth += qMax(0, pWidget->sizeHint().width());
+    }
+
+    const bool scriptOwnsBar = sheetStylesToolBars(qApp->styleSheet() + mMainToolBarProfileStyleSheet);
+    const bool compactActive = !scriptOwnsBar && mpMainToolBar->orientation() == Qt::Horizontal && mpMainToolBar->toolButtonStyle() != Qt::ToolButtonIconOnly;
+    bool changed = false;
+
+    if (!compactActive) {
+        for (QToolButton* pBtn : buttons) {
+            if (pBtn->maximumWidth() != QWIDGETSIZE_MAX) {
+                pBtn->setMaximumWidth(QWIDGETSIZE_MAX);
+                changed = true;
+            }
+            if (mMainToolBarFittedPointSize > 0.0 || pBtn->testAttribute(Qt::WA_SetFont)) {
+                pBtn->setFont(QFont());
+                changed = true;
+            }
+        }
+        mMainToolBarFittedPointSize = 0.0;
+        if (changed) {
+            if (QLayout* pLayout = mpMainToolBar->layout()) {
+                pLayout->invalidate();
+            }
+            mpMainToolBar->updateGeometry();
+        }
+        return;
+    }
+
+    // QToolButton::sizeHint() pads every label with two full space characters (2 * horizontalAdvance(' ')),
+    // and QStyleSheetStyle computes styled button widths directly from that without calling baseStyle().
+    // Measure true label/icon widths and bound each button's maximumWidth so buttons stay crisp and fit
+    // without triggering the overflow menu at normal desktop widths.
+    const QFont baseFont = QApplication::font("QToolButton");
+    qreal basePt = baseFont.pointSizeF();
+    if (basePt <= 0.0) {
+        basePt = QFontInfo(baseFont).pointSizeF();
+    }
+    const int padH = uiDesign::scmToolBarButtonPaddingHorizontal;
+    const QMargins margins = mpMainToolBar->contentsMargins();
+    const int spacing = mpMainToolBar->layout() ? qMax(0, mpMainToolBar->layout()->spacing()) : 0;
+    const int barChrome = margins.left() + margins.right() + 4 + (visibleItemCount > 1 ? spacing * (visibleItemCount - 1) : 0);
+
+    const auto buttonWidthFor = [padH](const QToolButton* pBtn, const QFontMetrics& fm, const int air) -> int {
+        const int iconW = pBtn->icon().isNull() ? 0 : pBtn->iconSize().width();
+        const int textW = fm.size(Qt::TextShowMnemonic, pBtn->text()).width();
+        const int contentW = qMax(textW, iconW);
+        const int splitW = (pBtn->popupMode() == QToolButton::MenuButtonPopup) ? uiDesign::scmInputDropDownWidth : 0;
+        // 2px horizontal border (1px each side) + 2*padH + air so text never clips against borders or split seam
+        return contentW + 2 * padH + 2 + air + splitW;
+    };
+
+    const auto totalWidthFor = [&](const QFont& font, const int air) -> int {
+        const QFontMetrics fm(font);
+        int sum = barChrome + separatorWidth + otherWidgetsWidth;
+        for (const QToolButton* pBtn : buttons) {
+            sum += buttonWidthFor(pBtn, fm, air);
+        }
+        return sum;
+    };
+
+    const int availW = overrideWidth > 0 ? overrideWidth : mpMainToolBar->width();
+    QFont chosenFont = baseFont;
+    const int defaultAir = (mMainToolBarDensity == MainToolBarDensity::Standard) ? 10 : 4;
+    int chosenAir = defaultAir;
+    bool isScaled = false;
+    qreal chosenPt = basePt;
+
+    if (availW > 0 && basePt > 0.0 && totalWidthFor(baseFont, chosenAir) > availW) {
+        // Step down gently in 0.5pt increments down to a readable floor so all toolbar buttons fit
+        // without overflow; if even the readable floor cannot fit (e.g. a very narrow split window),
+        // keep the base font and let ToolBarOverflow fold cleanly.
+        const qreal minPt = qMax(7.5, qMin(basePt, 8.0));
+        bool fitted = false;
+        for (qreal pt = basePt; pt >= minPt - 0.01; pt -= 0.5) {
+            QFont candidate = baseFont;
+            candidate.setPointSizeF(pt);
+            const int air = (pt < basePt) ? 2 : defaultAir;
+            if (totalWidthFor(candidate, air) <= availW) {
+                chosenFont = candidate;
+                chosenAir = air;
+                chosenPt = pt;
+                isScaled = (pt < basePt - 0.01);
+                fitted = true;
+                break;
+            }
+        }
+        if (!fitted && totalWidthFor(baseFont, 2) <= availW) {
+            chosenAir = 2;
+        }
+    }
+
+    const QFontMetrics chosenFm(chosenFont);
+    for (QToolButton* pBtn : buttons) {
+        if (isScaled) {
+            if (!pBtn->testAttribute(Qt::WA_SetFont) || std::abs(pBtn->font().pointSizeF() - chosenPt) > 0.05) {
+                pBtn->setFont(chosenFont);
+                changed = true;
+            }
+        } else if (mMainToolBarFittedPointSize > 0.0 || pBtn->testAttribute(Qt::WA_SetFont)) {
+            pBtn->setFont(QFont());
+            changed = true;
+        }
+        const int targetW = buttonWidthFor(pBtn, chosenFm, chosenAir);
+        if (pBtn->maximumWidth() != targetW) {
+            pBtn->setMaximumWidth(targetW);
+            changed = true;
+        }
+    }
+
+    mMainToolBarFittedPointSize = isScaled ? chosenPt : 0.0;
+    if (changed) {
+        if (QLayout* pLayout = mpMainToolBar->layout()) {
+            pLayout->invalidate();
+        }
+        mpMainToolBar->updateGeometry();
+    }
+}
+
+void mudlet::setMainToolBarDensity(const MainToolBarDensity density)
+{
+    mMainToolBarDensity = density;
+    if (auto* pSettings = MudletApp::getQSettings()) {
+        pSettings->setValue(qsl("mainToolBarDensity"), static_cast<int>(density));
+    }
+    if (density == MainToolBarDensity::IconOnly) {
+        if (mToolbarIconSize > 2) {
+            setToolBarIconSize(2);
+        }
+    } else if (mToolbarIconSize <= 2) {
+        setToolBarIconSize(3);
+    }
+    fitMainToolBar();
+}
+
+void mudlet::setMainToolBarButtonHidden(const QString& objectName, const bool hidden)
+{
+    if (objectName.isEmpty() || objectName == qsl("connect")) {
+        return;
+    }
+    if (hidden) {
+        mHiddenMainToolBarButtons.insert(objectName);
+    } else {
+        mHiddenMainToolBarButtons.remove(objectName);
+    }
+    if (auto* pSettings = MudletApp::getQSettings()) {
+        QStringList list(mHiddenMainToolBarButtons.cbegin(), mHiddenMainToolBarButtons.cend());
+        list.sort();
+        pSettings->setValue(qsl("mainToolBarHiddenButtons"), list);
+    }
+    applyMainToolBarCustomization();
+}
+
+QStringList mudlet::mainToolBarHiddenButtons() const
+{
+    QStringList list(mHiddenMainToolBarButtons.cbegin(), mHiddenMainToolBarButtons.cend());
+    list.sort();
+    return list;
+}
+
+void mudlet::resetMainToolBarButtons()
+{
+    mHiddenMainToolBarButtons.clear();
+    if (auto* pSettings = MudletApp::getQSettings()) {
+        pSettings->remove(qsl("mainToolBarHiddenButtons"));
+    }
+    applyMainToolBarCustomization();
+}
+
+void mudlet::applyMainToolBarCustomization()
+{
+    if (!mpMainToolBar) {
+        return;
+    }
+    for (QAction* pAction : mpMainToolBar->actions()) {
+        if (!pAction || pAction->isSeparator()) {
+            continue;
+        }
+        QWidget* pWidget = mpMainToolBar->widgetForAction(pAction);
+        if (!pWidget) {
+            continue;
+        }
+        const QString name = !pWidget->objectName().isEmpty() ? pWidget->objectName() : pAction->objectName();
+        if (name.isEmpty() || name == qsl("connect") || name == qsl("mudlet_discord") || name == qsl("devFeedbackToolBarSpacer") || name == qsl("devFeedbackToolBarHost")) {
+            continue;
+        }
+        pAction->setVisible(!mHiddenMainToolBarButtons.contains(name));
+    }
+    fitMainToolBar();
+}
+
+void mudlet::slot_showMainToolBarContextMenu(const QPoint& pos)
+{
+    if (!mpMainToolBar) {
+        return;
+    }
+    QMenu menu(this);
+    menu.setObjectName(qsl("mainToolBarCustomizeMenu"));
+    const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+    menu.setStyleSheet(uiDesign::menuStyleSheet(tokens));
+    uiDesign::letPopupsTakeTheFieldsCorner(&menu);
+
+    //: Submenu in the main toolbar right-click menu choosing Compact, Standard, or Icon-only toolbar density
+    QMenu* pDensityMenu = menu.addMenu(tr("Toolbar density"));
+    pDensityMenu->setStyleSheet(uiDesign::menuStyleSheet(tokens));
+    uiDesign::letPopupsTakeTheFieldsCorner(pDensityMenu);
+    auto* pDensityGroup = new QActionGroup(pDensityMenu);
+    pDensityGroup->setExclusive(true);
+
+    const auto addDensityOpt = [&](const QString& label, const MainToolBarDensity preset) {
+        QAction* pAct = pDensityMenu->addAction(label);
+        pAct->setCheckable(true);
+        const bool isCurrent = (preset == MainToolBarDensity::IconOnly) ? (mToolbarIconSize <= 2) : (mToolbarIconSize > 2 && mMainToolBarDensity == preset);
+        pAct->setChecked(isCurrent);
+        pDensityGroup->addAction(pAct);
+        connect(pAct, &QAction::triggered, this, [this, preset]() {
+            setMainToolBarDensity(preset);
+        });
+    };
+    //: Main toolbar density preset option for compact text-under-icon buttons
+    addDensityOpt(tr("Compact"), MainToolBarDensity::Compact);
+    //: Main toolbar density preset option for standard text-under-icon buttons
+    addDensityOpt(tr("Standard"), MainToolBarDensity::Standard);
+    //: Main toolbar density preset option showing icons only without text labels
+    addDensityOpt(tr("Icon-only"), MainToolBarDensity::IconOnly);
+
+    //: Submenu in the main toolbar right-click menu to show or hide individual buttons
+    QMenu* pButtonsMenu = menu.addMenu(tr("Show / hide buttons"));
+    pButtonsMenu->setStyleSheet(uiDesign::menuStyleSheet(tokens));
+    uiDesign::letPopupsTakeTheFieldsCorner(pButtonsMenu);
+    for (QAction* pAction : mpMainToolBar->actions()) {
+        if (!pAction || pAction->isSeparator()) {
+            continue;
+        }
+        QWidget* pWidget = mpMainToolBar->widgetForAction(pAction);
+        auto* pBtn = qobject_cast<QToolButton*>(pWidget);
+        if (!pBtn) {
+            continue;
+        }
+        const QString objName = !pBtn->objectName().isEmpty() ? pBtn->objectName() : pAction->objectName();
+        if (objName.isEmpty() || objName == qsl("connect") || objName == qsl("mudlet_discord") || objName == qsl("qt_toolbar_ext_button")) {
+            continue;
+        }
+        const QString label = !pBtn->text().isEmpty() ? pBtn->text() : pAction->text();
+        if (label.isEmpty()) {
+            continue;
+        }
+        QAction* pToggle = pButtonsMenu->addAction(label);
+        pToggle->setCheckable(true);
+        pToggle->setChecked(!mHiddenMainToolBarButtons.contains(objName));
+        connect(pToggle, &QAction::toggled, this, [this, objName](const bool shown) {
+            setMainToolBarButtonHidden(objName, !shown);
+        });
+    }
+    if (!mHiddenMainToolBarButtons.isEmpty()) {
+        pButtonsMenu->addSeparator();
+        //: Menu action to restore all hidden main toolbar buttons
+        pButtonsMenu->addAction(tr("Show all buttons"), this, &mudlet::resetMainToolBarButtons);
+    }
+
+    menu.addSeparator();
+    //: Menu action in the main toolbar right-click menu opening the Ctrl+K fuzzy Command Palette
+    menu.addAction(tr("Command Palette (Ctrl+K)"), this, &mudlet::showCommandPalette);
+
+    if (canHideToolBar()) {
+        //: Menu action in the main toolbar right-click menu to hide the main toolbar
+        menu.addAction(tr("Hide Main Toolbar"), this, [this]() {
+            setToolBarVisibility(enums::visibleNever);
+        });
+    }
+
+    menu.exec(mpMainToolBar->mapToGlobal(pos));
+}
+
+void mudlet::showCommandPalette()
+{
+    if (!mpCommandPalette) {
+        mpCommandPalette = new TCommandPalette(this, this);
+    }
+    mpCommandPalette->openPalette();
+}
+
+TCommandPalette* mudlet::commandPalette() const
+{
+    return mpCommandPalette.data();
+}
+
+void mudlet::buildEmptyMainWindowState()
+{
+    if (!mpWidget_profileContainer || !mpHBoxLayout_profileContainer || mpEmptyMainWindowState) {
+        return;
+    }
+
+    auto* pScrollArea = new QScrollArea(mpWidget_profileContainer);
+    pScrollArea->setObjectName(qsl("mainWindowEmptyState"));
+    pScrollArea->setFrameShape(QFrame::NoFrame);
+    pScrollArea->setWidgetResizable(true);
+    pScrollArea->setMinimumSize(0, 0);
+    pScrollArea->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+    mpEmptyMainWindowState = pScrollArea;
+
+    auto* pContent = new QWidget(pScrollArea);
+    pContent->setObjectName(qsl("mainWindowEmptyStateContent"));
+    pContent->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+
+    auto* pOuterLayout = new QVBoxLayout(pContent);
+    pOuterLayout->setContentsMargins(24, 24, 24, 24);
+    pOuterLayout->addStretch(1);
+
+    auto* pCenterRow = new QHBoxLayout();
+    pCenterRow->setContentsMargins(0, 0, 0, 0);
+    pCenterRow->addStretch(1);
+
+    auto* pCard = new QFrame(pContent);
+    pCard->setObjectName(qsl("mainWindowEmptyCard"));
+    pCard->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+    pCard->setMaximumWidth(580);
+
+    auto* pCardLayout = new QVBoxLayout(pCard);
+    pCardLayout->setContentsMargins(28, 26, 28, 24);
+    pCardLayout->setSpacing(12);
+
+    mpEmptyStateEmblem = new QLabel(pCard);
+    mpEmptyStateEmblem->setObjectName(qsl("mainWindowEmptyEmblem"));
+    mpEmptyStateEmblem->setFixedSize(64, 64);
+    mpEmptyStateEmblem->setAlignment(Qt::AlignCenter);
+    pCardLayout->addWidget(mpEmptyStateEmblem, 0, Qt::AlignHCenter);
+
+    //: Heading displayed in the empty main window before any game profile is open
+    auto* pTitle = new QLabel(tr("Welcome to Mudlet"), pCard);
+    pTitle->setObjectName(qsl("mainWindowEmptyTitle"));
+    pTitle->setAlignment(Qt::AlignCenter);
+    pTitle->setWordWrap(true);
+    pCardLayout->addWidget(pTitle);
+
+    //: Subtitle displayed in the empty main window explaining how to open a saved profile or quick-connect
+    auto* pSubtitle = new QLabel(tr("Choose a saved world or explore Featured Games in Profile Manager, or jump straight in with Quick Connect."), pCard);
+    pSubtitle->setObjectName(qsl("mainWindowEmptySubtitle"));
+    pSubtitle->setAlignment(Qt::AlignCenter);
+    pSubtitle->setWordWrap(true);
+    pCardLayout->addWidget(pSubtitle);
+
+    auto* pActionRow = new QHBoxLayout();
+    pActionRow->setContentsMargins(0, 6, 0, 4);
+    pActionRow->setSpacing(10);
+    pActionRow->addStretch(1);
+
+    //: Primary button in the empty main window to open the Profile Manager dialog
+    mpEmptyOpenProfilesBtn = new QPushButton(tr("Open Profile Manager"), pCard);
+    mpEmptyOpenProfilesBtn->setObjectName(qsl("mainEmptyOpenProfilesBtn"));
+    mpEmptyOpenProfilesBtn->setProperty(uiDesign::scmProp_primaryButton, true);
+    mpEmptyOpenProfilesBtn->setAutoDefault(false);
+    connect(mpEmptyOpenProfilesBtn, &QPushButton::clicked, this, &mudlet::slot_showConnectionDialog);
+    pActionRow->addWidget(mpEmptyOpenProfilesBtn);
+
+    //: Secondary button in the empty main window to open Profile Manager focused directly on Quick Connect
+    mpEmptyQuickConnectBtn = new QPushButton(tr("Quick Connect"), pCard);
+    mpEmptyQuickConnectBtn->setObjectName(qsl("mainEmptyQuickConnectBtn"));
+    mpEmptyQuickConnectBtn->setAutoDefault(false);
+    connect(mpEmptyQuickConnectBtn, &QPushButton::clicked, this, &mudlet::openQuickConnectFromEmptyState);
+    pActionRow->addWidget(mpEmptyQuickConnectBtn);
+
+    pActionRow->addStretch(1);
+    pCardLayout->addLayout(pActionRow);
+
+    // "Continue playing" recent profiles strip (populated dynamically from saved profiles on disk)
+    mpEmptyRecentsSection = new QWidget(pCard);
+    mpEmptyRecentsSection->setObjectName(qsl("mainEmptyRecentsSection"));
+    auto* pRecentsLayout = new QVBoxLayout(mpEmptyRecentsSection);
+    pRecentsLayout->setContentsMargins(0, 4, 0, 2);
+    pRecentsLayout->setSpacing(6);
+    //: Small section heading on the empty main window above one-click buttons for recently played profiles
+    auto* pRecentsHeading = new QLabel(tr("Continue playing"), mpEmptyRecentsSection);
+    pRecentsHeading->setObjectName(qsl("mainEmptyRecentsHeading"));
+    pRecentsHeading->setAlignment(Qt::AlignCenter);
+    pRecentsLayout->addWidget(pRecentsHeading);
+    mpEmptyRecentsRow = new QHBoxLayout();
+    mpEmptyRecentsRow->setContentsMargins(0, 0, 0, 0);
+    mpEmptyRecentsRow->setSpacing(8);
+    pRecentsLayout->addLayout(mpEmptyRecentsRow);
+    mpEmptyRecentsSection->hide();
+    pCardLayout->addWidget(mpEmptyRecentsSection);
+
+    auto* pDivider = new QFrame(pCard);
+    pDivider->setObjectName(qsl("mainWindowEmptyDivider"));
+    pDivider->setFixedHeight(1);
+    pCardLayout->addWidget(pDivider);
+
+    mpEmptyStateHints = new QLabel(pCard);
+    mpEmptyStateHints->setObjectName(qsl("mainWindowEmptyHints"));
+    mpEmptyStateHints->setAlignment(Qt::AlignCenter);
+    mpEmptyStateHints->setWordWrap(true);
+    pCardLayout->addWidget(mpEmptyStateHints);
+
+    pCenterRow->addWidget(pCard);
+    pCenterRow->addStretch(1);
+    pOuterLayout->addLayout(pCenterRow);
+    pOuterLayout->addStretch(1);
+
+    pScrollArea->setWidget(pContent);
+    mpHBoxLayout_profileContainer->addWidget(mpEmptyMainWindowState);
+    restyleEmptyMainWindow();
+    updateEmptyMainWindowVisibility();
+}
+
+void mudlet::restyleEmptyMainWindow()
+{
+    if (!mpEmptyMainWindowState) {
+        return;
+    }
+
+    const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+    const QColor cardBodyInk = uiDesign::readableOn(tokens.card, tokens.text, tokens.text, uiDesign::scmTextMinimumRatio);
+    const QColor cardMutedInk = uiDesign::readableOn(tokens.card, tokens.mutedText, tokens.text, uiDesign::scmTextMinimumRatio);
+    const QColor emblemBg = uiDesign::blend(tokens.card, tokens.accent, uiDesign::scmSoftWashStrength);
+    const QColor emblemInk = uiDesign::readableOn(emblemBg, tokens.accentText, tokens.text, uiDesign::scmQuietMinimumRatio);
+
+    if (mpEmptyStateEmblem) {
+        mpEmptyStateEmblem->setPixmap(uiDesign::themedGlyphPixmap(qsl(":/icons/about-mudlet.svg"), emblemInk, 52, 42, devicePixelRatioF()));
+    }
+
+    if (mpEmptyStateHints) {
+        const QString connectShortcut = mKeySequenceConnect.isEmpty() ? QString() : keySequenceForProse(mKeySequenceConnect);
+        if (!connectShortcut.isEmpty()) {
+            //: Shortcut and import tip shown at the bottom of the empty main window card; %1 is the keyboard shortcut to open Profile Manager (e.g. Alt+C)
+            mpEmptyStateHints->setText(tr("Shortcut: %1 opens Profile Manager \u00b7 Drag a .zip archive onto Profile Manager to import a profile.").arg(connectShortcut));
+        } else {
+            //: Tip shown at the bottom of the empty main window card when no Connect keyboard shortcut is assigned
+            mpEmptyStateHints->setText(tr("Tip: Drag a .zip archive onto Profile Manager to import an existing profile."));
+        }
+    }
+
+    const QString selectorPrefix = qsl("QWidget#mainWindowEmptyState");
+    const QString sheet = uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(mpEmptyMainWindowState), selectorPrefix)
+                          + qsl("QWidget#mainWindowEmptyState, QWidget#mainWindowEmptyStateContent { background-color: %1; }"
+                                "QFrame#mainWindowEmptyCard { background-color: %2; border: 1px solid %3; border-radius: %4px; }"
+                                "QLabel#mainWindowEmptyEmblem { background-color: %5; border: 1px solid %6; border-radius: %4px; }"
+                                "QLabel#mainWindowEmptyTitle { color: %7; font-size: %8pt; font-weight: 600; background: transparent; }"
+                                "QLabel#mainWindowEmptySubtitle { color: %9; font-size: %10pt; background: transparent; }"
+                                "QLabel#mainEmptyRecentsHeading { color: %9; font-size: %12pt; font-weight: 600; background: transparent; }"
+                                "QToolButton[mainEmptyRecent=\"true\"] { background-color: %13; color: %7; border: 1px solid %3; border-radius: %14px; padding: 6px 8px; font-size: %12pt; }"
+                                "QToolButton[mainEmptyRecent=\"true\"]:hover { background-color: %15; border-color: %6; }"
+                                "QFrame#mainWindowEmptyDivider { background-color: %11; border: none; }"
+                                "QLabel#mainWindowEmptyHints { color: %9; font-size: %12pt; background: transparent; }")
+                                    .arg(tokens.page.name(),
+                                         tokens.card.name(),
+                                         tokens.border.name(),
+                                         QString::number(uiDesign::scmRadiusPanel),
+                                         emblemBg.name(),
+                                         tokens.accent.name(),
+                                         cardBodyInk.name(),
+                                         QString::number(uiDesign::typeSize(uiDesign::TypeStep::Title)),
+                                         cardMutedInk.name(),
+                                         QString::number(uiDesign::typeSize(uiDesign::TypeStep::Body)),
+                                         tokens.separator.name(),
+                                         QString::number(uiDesign::typeSize(uiDesign::TypeStep::Caption)),
+                                         tokens.pane.name(),
+                                         QString::number(uiDesign::scmRadiusInput),
+                                         tokens.hoverSoft);
+    if (mpEmptyMainWindowState->styleSheet() != sheet) {
+        mpEmptyMainWindowState->setStyleSheet(sheet);
+    }
+    uiDesign::keepClickFocusOffControls(mpEmptyMainWindowState);
+    refreshEmptyMainWindowRecents();
+}
+
+void mudlet::refreshEmptyMainWindowRecents()
+{
+    if (!mpEmptyRecentsSection || !mpEmptyRecentsRow) {
+        return;
+    }
+    while (QLayoutItem* pItem = mpEmptyRecentsRow->takeAt(0)) {
+        if (pItem->widget()) {
+            pItem->widget()->deleteLater();
+        }
+        delete pItem;
+    }
+
+    const QString profilesRoot = MudletApp::getMudletPath(enums::profilesPath);
+    const QDir dir(profilesRoot);
+    if (!dir.exists()) {
+        mpEmptyRecentsSection->hide();
+        return;
+    }
+
+    QStringList archivedList;
+    if (auto* pSettings = MudletApp::getQSettings()) {
+        archivedList = pSettings->value(qsl("connectionDialogArchivedProfiles")).toStringList();
+    }
+
+    struct RecentEntry
+    {
+        QString name;
+        QDateTime lastPlayed;
+    };
+    QList<RecentEntry> candidates;
+    for (const QString& prof : dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+        if (prof == dlgConnectionProfiles::scmSelfTestProfile || archivedList.contains(prof, Qt::CaseInsensitive)) {
+            continue;
+        }
+        const QDateTime played = dlgConnectionProfiles::lastPlayedForProfile(prof);
+        candidates.append({prof, played});
+    }
+    std::sort(candidates.begin(), candidates.end(), [](const RecentEntry& a, const RecentEntry& b) {
+        if (a.lastPlayed.isValid() != b.lastPlayed.isValid()) {
+            return a.lastPlayed.isValid();
+        }
+        if (a.lastPlayed.isValid() && a.lastPlayed != b.lastPlayed) {
+            return a.lastPlayed > b.lastPlayed;
+        }
+        return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
+    });
+
+    if (candidates.isEmpty()) {
+        mpEmptyRecentsSection->hide();
+        return;
+    }
+
+    const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+    const qreal dpr = devicePixelRatioF();
+    const int limit = qMin<int>(4, static_cast<int>(candidates.size()));
+    mpEmptyRecentsRow->addStretch(1);
+    for (int i = 0; i < limit; ++i) {
+        const RecentEntry& entry = candidates.at(i);
+        auto* pBtn = new QToolButton(mpEmptyRecentsSection);
+        pBtn->setObjectName(qsl("mainEmptyRecentBtn_%1").arg(i));
+        pBtn->setProperty("mainEmptyRecent", true);
+        pBtn->setProperty("recentProfileName", entry.name);
+        pBtn->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        pBtn->setIconSize(QSize(32, 32));
+        pBtn->setMinimumWidth(112);
+        pBtn->setMaximumWidth(132);
+        pBtn->setCursor(Qt::PointingHandCursor);
+
+        QPixmap badge;
+        const QString customIconPath = MudletApp::getMudletPath(enums::profileDataItemPath, entry.name, qsl("profileicon"));
+        if (QFileInfo::exists(customIconPath)) {
+            const QPixmap src(customIconPath);
+            if (!src.isNull()) {
+                badge = dlgConnectionProfiles::framedBannerPixmap(src, QSize(32, 32), dpr, tokens.border);
+            }
+        }
+        if (badge.isNull()) {
+            badge = dlgConnectionProfiles::monogramBadgePixmap(entry.name, std::nullopt, QSize(32, 32), dpr, tokens);
+        }
+        pBtn->setIcon(QIcon(badge));
+        const QString rel = entry.lastPlayed.isValid() ? dlgConnectionProfiles::formatRelativeTimestamp(entry.lastPlayed) : QString();
+        const QString shortName = entry.name.size() > 16 ? entry.name.left(15) + QStringLiteral("\u2026") : entry.name;
+        pBtn->setText(rel.isEmpty() ? shortName : qsl("%1\n%2").arg(shortName, rel));
+        //: Tooltip for a one-click recent profile button on the empty main window; %1 is profile name
+        pBtn->setToolTip(utils::richText(tr("Connect to \"%1\"").arg(entry.name)));
+        connect(pBtn, &QToolButton::clicked, this, [this, name = entry.name]() {
+            openProfile(name, true);
+        });
+        mpEmptyRecentsRow->addWidget(pBtn);
+    }
+    mpEmptyRecentsRow->addStretch(1);
+    mpEmptyRecentsSection->show();
+}
+
+void mudlet::updateEmptyMainWindowVisibility()
+{
+    if (!mpEmptyMainWindowState || !mpSplitter_profileContainer) {
+        return;
+    }
+    const bool hasProfileInMainWindow = mpSplitter_profileContainer->count() > 0;
+    if (!hasProfileInMainWindow) {
+        refreshEmptyMainWindowRecents();
+    }
+    mpEmptyMainWindowState->setVisible(!hasProfileInMainWindow);
+    mpSplitter_profileContainer->setVisible(hasProfileInMainWindow);
+}
+
+void mudlet::openQuickConnectFromEmptyState()
+{
+    slot_showConnectionDialog();
+    QTimer::singleShot(0ms, this, [this]() {
+        if (mpConnectionDialog) {
+            mpConnectionDialog->focusQuickConnect();
+        }
+    });
 }
 
 void mudlet::setEditorTreeWidgetIconSize(const int s)
@@ -6447,6 +7103,7 @@ void mudlet::assignKeySequences()
         mpShortcutConnect = new QShortcut(mKeySequenceConnect, this);
         connect(mpShortcutConnect.data(), &QShortcut::activated, this, &mudlet::slot_showConnectionDialog);
         dactionConnect->setShortcut(QKeySequence());
+        restyleEmptyMainWindow();
 
         delete mpShortcutDisconnect.data();
         mpShortcutDisconnect = new QShortcut(mKeySequenceDisconnect, this);
@@ -10014,6 +10671,9 @@ TMainConsole* mudlet::removeConsoleFromSplitter(const QString& profileName)
         }
     }
 
+    if (mpSplitter_profileContainer->count() == 0) {
+        updateEmptyMainWindowVisibility();
+    }
     return console;
 }
 
@@ -10038,6 +10698,7 @@ void mudlet::addConsoleToSplitter(TMainConsole* console, int index)
     } else {
         mpSplitter_profileContainer->insertWidget(index, console);
     }
+    updateEmptyMainWindowVisibility();
 
     // Always show the console initially when adding to main window
     // The proper hide/show logic will be handled by activateProfile() later
@@ -10836,13 +11497,34 @@ void mudlet::childEvent(QChildEvent* event)
 
 bool mudlet::eventFilter(QObject* watched, QEvent* event)
 {
+    if (mpMainToolBar && watched == mpMainToolBar) {
+        switch (event->type()) {
+        case QEvent::Resize:
+            fitMainToolBar(static_cast<QResizeEvent*>(event)->size().width());
+            break;
+        case QEvent::Show:
+        case QEvent::FontChange:
+        case QEvent::StyleChange:
+        case QEvent::LanguageChange:
+        case QEvent::ActionAdded:
+        case QEvent::ActionRemoved:
+        case QEvent::ActionChanged:
+            queueFitMainToolBar();
+            break;
+        default:
+            break;
+        }
+        return QMainWindow::eventFilter(watched, event);
+    }
     if (mpSplitter_profileContainer && watched == mpSplitter_profileContainer) {
         if (event->type() == QEvent::ChildAdded) {
             // A console's own moves and resizes are where the splitter's layout, a drag of its handle included, shows
             static_cast<QChildEvent*>(event)->child()->installEventFilter(this);
+            QMetaObject::invokeMethod(this, &mudlet::updateEmptyMainWindowVisibility, Qt::QueuedConnection);
         } else if (event->type() == QEvent::ChildRemoved) {
             // Queued: the splitter still lists the child until it has seen the event, and a deleted one is half gone
             QMetaObject::invokeMethod(this, &mudlet::updateProfileTabColumns, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(this, &mudlet::updateEmptyMainWindowVisibility, Qt::QueuedConnection);
         }
         return QMainWindow::eventFilter(watched, event);
     }

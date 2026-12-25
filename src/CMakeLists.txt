@@ -302,6 +302,7 @@ set(mudlet_app_SRCS
     TAccessibleLabel.cpp
     TAccessibleTextEdit.cpp
     TCommandLine.cpp
+    TCommandPalette.cpp
     TPasswordEntry.cpp
     TConsole.cpp
     TConsoleFootStyle.cpp
@@ -673,6 +674,7 @@ set(mudlet_app_HDRS
     TAccessibleLabel.h
     TAccessibleTextEdit.h
     TCommandLine.h
+    TCommandPalette.h
     TPasswordEntry.h
     TConsole.h
     TDebugFilterBar.h

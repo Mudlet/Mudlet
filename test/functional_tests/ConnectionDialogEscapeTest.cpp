@@ -152,22 +152,23 @@ private slots:
         QVERIFY2(list->isVisible(), "The games list is not on screen, so this is not the dialog the test is about");
         QVERIFY2(focusOn(list), "Could not put the focus on the games list");
 
-        // the search lapses after a second, and a slow runner must not see a
-        // lapsed search close the dialog where this test expects a clear
-        dialog->mSearchTextTimer.setInterval(1h);
         QSignalSpy rejected(dialog, &QDialog::rejected);
 
-        // a letter only the second profile starts with, so the first gets greyed out
+        // Typing while the games list has focus routes into the always-visible live filter bar
+        // and hides non-matching items rather than greying them out on a timer
         QTest::keyClick(dialog->windowHandle(), static_cast<Qt::Key>(mSecondProfile.at(0).toUpper().unicode()));
+        QCoreApplication::processEvents();
         const auto firstItems = dialog->findData(*list, mFirstProfile, dlgConnectionProfiles::csmNameRole);
         QVERIFY2(!firstItems.isEmpty(), "The first test profile is missing from the games list");
-        QVERIFY2(!(firstItems.first()->flags() & Qt::ItemIsEnabled), "Typing did not start a search, so this test cannot tell a clear from a close");
+        QVERIFY2(firstItems.first()->isHidden(), "Typing did not filter out non-matching profiles");
+        QVERIFY2(dialog->hasActiveFilters(), "Typing did not populate the live filter bar");
 
         pressEscape(dialog);
         QTest::qWait(50ms);
         QVERIFY2(dialog->isVisible(), "The first Escape closed the dialog instead of clearing the search");
         QCOMPARE(rejected.count(), 0);
-        QVERIFY2(firstItems.first()->flags() & Qt::ItemIsEnabled, "Escape did not clear the search");
+        QVERIFY2(!firstItems.first()->isHidden(), "Escape did not restore hidden profiles");
+        QVERIFY2(!dialog->hasActiveFilters(), "Escape did not clear the live filter bar");
 
         // the key held down after clearing the search, rather than pressed again
         QKeyEvent autoRepeat(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier, QString(), true);
@@ -181,7 +182,7 @@ private slots:
         QCOMPARE(rejected.count(), 1);
     }
 
-    void test_escapeClosesTheDialogOnceASearchHasLapsed()
+    void test_liveFilterDoesNotAutoClearOnATimer()
     {
         auto* dialog = openDialog();
         QVERIFY2(dialog, "The connection dialog never came up");
@@ -191,17 +192,19 @@ private slots:
 
         QSignalSpy rejected(dialog, &QDialog::rejected);
         QTest::keyClick(dialog->windowHandle(), static_cast<Qt::Key>(mSecondProfile.at(0).toUpper().unicode()));
+        QCoreApplication::processEvents();
+        QVERIFY(dialog->hasActiveFilters());
 
-        // let the search lapse now rather than after its usual second
-        dialog->mSearchTextTimer.start(0ms);
-        QVERIFY(QTest::qWaitFor(
-                [dialog]() {
-                    return !dialog->mSearchTextTimer.isActive();
-                },
-                2s));
+        // Unlike the retired 1-second dim timer, the visible filter bar stays active until cleared
+        QTest::qWait(1100ms);
+        QVERIFY2(dialog->hasActiveFilters(), "The live filter bar cleared itself on a timer");
+
+        dialog->clearAllFilters();
+        QVERIFY(!dialog->hasActiveFilters());
+        QVERIFY(focusOn(list));
 
         pressEscape(dialog);
-        QVERIFY2(waitForClosed(), "Escape after a search had lapsed only cleared it rather than closing the dialog");
+        QVERIFY2(waitForClosed(), "Escape after clearing the filter did not close the dialog");
         QCOMPARE(rejected.count(), 1);
     }
 };
