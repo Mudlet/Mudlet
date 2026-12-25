@@ -119,6 +119,7 @@ public slots:
     void slot_saveErrorChanged(bool hasError);
 
 protected:
+    void changeEvent(QEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
     void keyPressEvent(QKeyEvent*) override;
 
@@ -151,6 +152,7 @@ private:
     QPushButton* mpProgressCancelButton = nullptr;
     bool mEmptyStateDismissed = false;
     bool mIs3DMode = false;
+    bool mRefreshingColours = false;
 };
 
 #endif // MUDLET_DLGMAPPER_H

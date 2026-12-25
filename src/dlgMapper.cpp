@@ -52,6 +52,7 @@
 #include <QScopeGuard>
 #include <QSettings>
 #include <QSignalBlocker>
+#include <QStyleHints>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -140,6 +141,11 @@ dlgMapper::dlgMapper(QWidget* parent, Host* pH, TMap* pM)
     connect(mpMap, &TMap::signal_mmpMapLocationChanged, this, &dlgMapper::updateEmptyStateOverlay);
     if (mudlet::self()) {
         connect(mudlet::self(), &mudlet::signal_appearanceChanged, this, &dlgMapper::refreshColours);
+    }
+    if (auto* hints = QGuiApplication::styleHints()) {
+        connect(hints, &QStyleHints::colorSchemeChanged, this, [this](Qt::ColorScheme) {
+            refreshColours();
+        });
     }
     connectMapCues();
     refreshColours();
@@ -365,6 +371,14 @@ static void centerOverlayIn(QFrame* overlay, QWidget* parent, int minWidth, QWid
 // Set explicitly, or the mapper inherits mpConsole->mpMainFrame's palette.
 void dlgMapper::refreshColours()
 {
+    if (mRefreshingColours) {
+        return;
+    }
+    mRefreshingColours = true;
+    const auto resetGuard = qScopeGuard([this]() {
+        mRefreshingColours = false;
+    });
+
     const QPalette appPalette = QApplication::palette();
     if (palette() != appPalette) {
         setPalette(appPalette);
@@ -413,6 +427,20 @@ void dlgMapper::refreshColours()
     };
     styleOverlay(mpEmptyStateOverlay);
     styleOverlay(mpProgressOverlay);
+}
+
+// Under "follow the system" a system theme change emits no signal_appearanceChanged;
+// style and palette changes are the only notice.
+void dlgMapper::changeEvent(QEvent* event)
+{
+    QWidget::changeEvent(event);
+    if (mRefreshingColours || !mpEmptyStateOverlay) {
+        return;
+    }
+    const auto type = event->type();
+    if (type == QEvent::ApplicationPaletteChange || type == QEvent::PaletteChange || type == QEvent::StyleChange || type == QEvent::ThemeChange) {
+        refreshColours();
+    }
 }
 
 void dlgMapper::setupEmptyStateOverlay()
