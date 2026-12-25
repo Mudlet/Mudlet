@@ -1316,6 +1316,12 @@ bool MudletApp::publicTest()
     return buildSuffix().startsWith(qsl("-ptb"));
 }
 
+QString MudletApp::desktopFileName()
+{
+    const QString flatpakId = qEnvironmentVariable("FLATPAK_ID");
+    return flatpakId.isEmpty() ? qsl("mudlet") : flatpakId;
+}
+
 bool MudletApp::development()
 {
     return !release() && !publicTest();

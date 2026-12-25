@@ -597,6 +597,7 @@ int main(int argc, char* argv[])
         QAccessible::installFactory(TAccessibleConsole::consoleFactory);
         QAccessible::installFactory(TAccessibleTextEdit::textEditFactory);
         QAccessible::installFactory(TAccessibleLabel::labelFactory);
+        QGuiApplication::setDesktopFileName(MudletApp::desktopFileName());
 
         // Turn the cursor into the waiting one during startup, so something shows
         // activity even if the quiet, no splashscreen startup has been used
