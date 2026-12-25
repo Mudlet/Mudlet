@@ -29,6 +29,7 @@
 #include <QStyleOptionViewItem>
 #include <QTreeWidget>
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -69,6 +70,8 @@ public:
     [[nodiscard]] QStyleOptionViewItem viewItemOption() const;
     void setHost(Host* pH);
     void setTreeType(TreeType type);
+    // Asked with each dragged row and the row it would land under; a non-empty answer refuses the drop and is shown to the user
+    void setMoveGuard(std::function<QString(QTreeWidgetItem* pItem, QTreeWidgetItem* pNewParent)> guard);
     void beginInsertRows(const QModelIndex& parent, int first, int last);
     void getAllChildren(QTreeWidgetItem*, QList<QTreeWidgetItem*>&);
     // For a caller that made a row current with the selection model's signals blocked, which keeps the
@@ -142,6 +145,8 @@ private:
     static void setOwnCheckState(QTreeWidgetItem* pItem, Qt::CheckState state);
     void setMemberRowsKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem, bool tableWritten, const QString& globalName);
     bool memberRowsKeptWhereSaveable(VarUnit* pVarUnit, QTreeWidgetItem* pItem, bool tableWritten, const QString& globalName);
+    QTreeWidgetItem* dropParent(QTreeWidgetItem* pItem, const QPoint& pos) const;
+    QString moveRefusal(const QPoint& pos) const;
 
     bool mIsDropAction;
     QPointer<Host> mpHost;
@@ -150,6 +155,7 @@ private:
     int mOldPosition;  // Deprecated: kept for compatibility, will be removed
     int mChildID;      // Deprecated: kept for compatibility, will be removed
     TreeType mTreeType = TreeType::None;
+    std::function<QString(QTreeWidgetItem*, QTreeWidgetItem*)> mMoveGuard;
     QMap<QTreeWidgetItem*, TVar*> mVariableForRow;
     // An unsaved new variable is in no table yet, so its row's entry is the only owner it has
     std::map<QTreeWidgetItem*, std::unique_ptr<TVar>> mNewVariableForRow;
