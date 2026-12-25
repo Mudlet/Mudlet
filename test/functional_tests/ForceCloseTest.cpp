@@ -29,6 +29,7 @@
 #include "MudletInstanceCoordinator.h"
 #include "PortableModeTestHelper.h"
 #include "TLuaInterpreter.h"
+#include "TMap.h"
 #include "TTabBar.h"
 #include "mudlet.h"
 
@@ -375,6 +376,43 @@ private slots:
         QVERIFY(mWindow);
         QVERIFY(other);
         QCOMPARE(mWindow->mpTabBar->tabIndex(reconnecting), -1);
+    }
+
+    // The import runs the event loop to keep its progress dialog alive, so a quit can arrive with the import, and the
+    // script that asked for it, still on the stack
+    void test_aQuitDuringAMapImportWaitsForIt()
+    {
+        const QString name = mProfileNames.first();
+        QVERIFY(provisionProfileOnDisk(name));
+        mWindow->startAutoLogin({name}, true);
+        const QPointer<Host> host = HostManager::self()->getHost(name);
+        QVERIFY2(host, "the profile did not load");
+        const QString mapFile = qsl("%1/quit-during-import.json").arg(mConfigDir.path());
+        QVERIFY(host->getLuaInterpreter()->compileAndExecuteScript(qsl("openMapWidget()\n"
+                                                                       "local area = addAreaName('quit-during-import')\n"
+                                                                       "for id = 1, 20 do assert(addRoom(id)) setRoomArea(id, area) end\n"
+                                                                       "assert(saveJsonMap([[%1]]))")
+                                                                           .arg(mapFile)));
+
+        bool quitDuringImport = false;
+        bool quitHeld = false;
+        std::optional<bool> outlivedImport;
+        QTimer::singleShot(0, host, [this, &host, &mapFile, &quitDuringImport, &quitHeld, &outlivedImport]() {
+            QTimer::singleShot(0, mWindow, [this, &host, &quitDuringImport, &quitHeld]() {
+                quitDuringImport = host->mpMap->mapOperationInProgress();
+                // close() reports false only when its QCloseEvent was ignored
+                quitHeld = !mWindow->close();
+            });
+            host->getLuaInterpreter()->compileAndExecuteScript(qsl("loadJsonMap([[%1]])").arg(mapFile));
+            outlivedImport = mWindow && host;
+        });
+
+        QTRY_VERIFY_WITH_TIMEOUT(outlivedImport.has_value(), 30s);
+        QVERIFY2(quitDuringImport, "SETUP: the quit did not arrive inside the import");
+        QVERIFY2(quitHeld, "the quit went ahead in the middle of the map import");
+        QVERIFY2(*outlivedImport, "the quit deleted the profile in the middle of its map import");
+        QTRY_VERIFY2_WITH_TIMEOUT(mWindow.isNull(), "the quit asked for during the import never happened", 30s);
+        QVERIFY(host.isNull());
     }
 };
 
