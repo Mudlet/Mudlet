@@ -691,6 +691,8 @@ public:
     // Lets a second profile reuse the first one's editors rather than adding another row
     TKeySequenceEdit* editorFor(const QString& key) const;
     void addEditor(const QString& key, TKeySequenceEdit* pEditor);
+    // For when the shortcuts they showed have gone with their profile
+    void clearEditors();
 
 private:
     const QWidget& mOwner;
