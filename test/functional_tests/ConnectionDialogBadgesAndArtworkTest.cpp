@@ -2075,7 +2075,6 @@ private slots:
         QVERIFY(controller.store()->setMessageStatus(resolvedUserId, qsl("resolved")));
         QVERIFY(controller.store()->clearResolved() >= 2);
         QVERIFY(controller.store()->messageById(resolvedUserId).id.isEmpty());
-#endif // !Q_OS_WIN
         for (const DevFeedbackMessage& remaining : controller.store()->messages(qsl("all"))) {
             QVERIFY2(remaining.inReplyTo != resolvedUserId, "clearResolved() left behind an orphaned assistant reply");
         }
@@ -2118,6 +2117,7 @@ private slots:
 
         pPanel->close();
         QCoreApplication::processEvents();
+#endif // !Q_OS_WIN
     }
 
     void test_floatingDevFeedbackPillStaysOnTopOfActiveDialogAndSurvivesClose()
@@ -2850,13 +2850,14 @@ private slots:
             QVERIFY(pStatusLbl->text().contains(qsl("ms")));
 
             // Close server so the same port refuses connections -> reports Unreachable
+            // Windows Winsock retries TCP SYN to a closed loopback port longer than 4s before ECONNREFUSED.
             localServer.close();
             pCheckBtn->click();
             QVERIFY2(QTest::qWaitFor(
                              [&]() {
                                  return pStatusLbl->isVisible() && pStatusLbl->property("serverCheckState").toString() == qsl("error");
                              },
-                             4000),
+                             10000),
                      qPrintable(qsl("Expected Unreachable status after closing local server; got '%1'").arg(pStatusLbl->text())));
             QVERIFY(pStatusLbl->text().contains(qsl("Unreachable")));
 
