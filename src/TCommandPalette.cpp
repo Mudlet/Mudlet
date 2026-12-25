@@ -194,7 +194,7 @@ void TCommandPalette::collectEntries()
                 if (isOpen) {
                     mpMudlet->setActiveProfileTab(prof);
                 } else {
-                    mpMudlet->slot_connectionDialogueFinished(prof, true);
+                    mpMudlet->openProfile(prof, true);
                 }
             });
         }
@@ -383,7 +383,7 @@ bool TCommandPalette::eventFilter(QObject* pWatched, QEvent* pEvent)
 void TCommandPalette::changeEvent(QEvent* pEvent)
 {
     QDialog::changeEvent(pEvent);
-    if (pEvent->type() == QEvent::PaletteChange || pEvent->type() == QEvent::StyleChange) {
+    if (pEvent->type() == QEvent::ApplicationPaletteChange || pEvent->type() == QEvent::PaletteChange || pEvent->type() == QEvent::StyleChange) {
         restyle();
     }
 }
