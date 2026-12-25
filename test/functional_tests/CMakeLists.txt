@@ -68,6 +68,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     DocumentAccessibleTextTest.cpp
     DocumentAnnouncementsTest.cpp
     DocumentMarksTest.cpp
+    DocumentSectionsTest.cpp
     MainWindowViewTest.cpp
     PasswordEntryTest.cpp
     DetachedWindowMenuShortcutsTest.cpp
@@ -842,6 +843,9 @@ set_tests_properties(ActionBarPlacementTest PROPERTIES TIMEOUT 300)
 
 # DocumentMarksTest starts a profile for each case: 46s locally, and past the default 60s on the macOS arm64 CI runners
 set_tests_properties(DocumentMarksTest PROPERTIES TIMEOUT 300)
+
+# DocumentSectionsTest starts a profile for each of about a hundred cases: over the default 60s locally
+set_tests_properties(DocumentSectionsTest PROPERTIES TIMEOUT 300)
 
 # DetachedWindowOwnershipTest detaches and reattaches a window in each of its thirty cases: a median of
 # 26s on the macOS arm64 runners, up to 58s, and a runner going at half speed runs out of the default 60s
