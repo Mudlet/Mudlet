@@ -9369,7 +9369,11 @@ void dlgTriggerEditor::slot_triggerSelected(QTreeWidgetItem* pItem)
         if (!pT->state()) {
             reportItemError(pT->scriptError(), pT->patternError());
         }
-        showPackageWarning(pT->packageName(pT), pItem);
+        if (pT->mModuleMasterFolder) {
+            showModuleFolder(mpTriggersMainArea, pT->getName());
+        } else {
+            showPackageWarning(pT->packageName(pT), pItem);
+        }
     } else {
         clearTriggerForm();
         // Re-enable updates since restoreEditorState won't be called
@@ -9433,7 +9437,11 @@ void dlgTriggerEditor::slot_aliasSelected(QTreeWidgetItem* pItem)
         if (!pT->state()) {
             reportItemError(pT->scriptError(), pT->regexError());
         }
-        showPackageWarning(pT->packageName(pT), pItem);
+        if (pT->mModuleMasterFolder) {
+            showModuleFolder(mpAliasMainArea, pT->getName());
+        } else {
+            showPackageWarning(pT->packageName(pT), pItem);
+        }
 
     } else {
         // No details to show - as will be the case if the top item (ID = 0) is
@@ -9497,7 +9505,11 @@ void dlgTriggerEditor::slot_keySelected(QTreeWidgetItem* pItem)
         if (!pT->state()) {
             reportCompileError(pT->getError());
         }
-        showPackageWarning(pT->packageName(pT), pItem);
+        if (pT->mModuleMasterFolder) {
+            showModuleFolder(mpKeysMainArea, pT->getName());
+        } else {
+            showPackageWarning(pT->packageName(pT), pItem);
+        }
         // A warning given while the editor was closed can be replaced when it opens, so a script-made binding
         // is warned about here too. Not announced, or arrowing through the keys would be talked over.
         showKeyTakenWarning(pItem, takenKeyWarning(mpHost, pT), false);
@@ -9990,7 +10002,11 @@ void dlgTriggerEditor::slot_actionSelected(QTreeWidgetItem* pItem)
         if (!pT->state()) {
             reportCompileError(pT->getError());
         }
-        showPackageWarning(pT->packageName(pT), pItem);
+        if (pT->mModuleMasterFolder) {
+            showModuleFolder(mpActionsMainArea, pT->getName());
+        } else {
+            showPackageWarning(pT->packageName(pT), pItem);
+        }
     } else {
         // On root of treewidget_actions: - show help message instead
         clearActionForm();
@@ -10119,7 +10135,11 @@ void dlgTriggerEditor::slot_scriptsSelected(QTreeWidgetItem* pItem)
         if (!pT->state()) {
             reportCompileError(pT->getError());
         }
-        showPackageWarning(pT->packageName(pT), pItem);
+        if (pT->mModuleMasterFolder) {
+            showModuleFolder(mpScriptsMainArea, pT->getName());
+        } else {
+            showPackageWarning(pT->packageName(pT), pItem);
+        }
 
     } else {
         // No details to show - as will be the case if the top item (ID = 0) is
@@ -10190,7 +10210,11 @@ void dlgTriggerEditor::slot_timerSelected(QTreeWidgetItem* pItem)
         if (!pT->state()) {
             reportCompileError(pT->getError());
         }
-        showPackageWarning(pT->packageName(pT), pItem);
+        if (pT->mModuleMasterFolder) {
+            showModuleFolder(mpTimersMainArea, pT->getName());
+        } else {
+            showPackageWarning(pT->packageName(pT), pItem);
+        }
     } else {
         clearTimerForm();
         // Re-enable updates since restoreEditorState won't be called
@@ -12410,15 +12434,19 @@ void dlgTriggerEditor::showWarning(const QString& text, bool announce)
     setSystemMessage(text);
     mpSystemMessageArea->show();
     mCurrentBannerKey.clear();
-
-    // Reconnect close button to normal hide behavior (not banner dismiss or package warning)
-    disconnect(mpSystemMessageArea->messageAreaCloseButton, &QAbstractButton::clicked, this, &dlgTriggerEditor::slot_bannerDismissClicked);
-    disconnect(mpSystemMessageArea->messageAreaCloseButton, &QAbstractButton::clicked, this, &dlgTriggerEditor::slot_packageWarningDismissed);
-    connect(mpSystemMessageArea->messageAreaCloseButton, &QAbstractButton::clicked, this, &dlgTriggerEditor::hideSystemMessageArea);
+    wireBannerCloseToHide();
 
     if (!mpHost->mIsProfileLoadingSequence && announce) {
         mudlet::self()->announce(text);
     }
+}
+
+// Not a banner dismissal or a package warning, which closing would remember
+void dlgTriggerEditor::wireBannerCloseToHide()
+{
+    disconnect(mpSystemMessageArea->messageAreaCloseButton, &QAbstractButton::clicked, this, &dlgTriggerEditor::slot_bannerDismissClicked);
+    disconnect(mpSystemMessageArea->messageAreaCloseButton, &QAbstractButton::clicked, this, &dlgTriggerEditor::slot_packageWarningDismissed);
+    connect(mpSystemMessageArea->messageAreaCloseButton, &QAbstractButton::clicked, this, &dlgTriggerEditor::hideSystemMessageArea);
 }
 
 // Said once per package: the message is about the package, not the item that was clicked
@@ -12452,13 +12480,26 @@ void dlgTriggerEditor::showPackageWarning(const QString& packageName, QTreeWidge
     }
 }
 
+// The folder standing for a module is never saved, so nothing typed into a form for it would last
+void dlgTriggerEditor::showModuleFolder(QWidget* pMainArea, const QString& moduleName)
+{
+    pMainArea->hide();
+    mpSourceEditorArea->hide();
+    cancelBannerUndoTimer();
+    //: Shown in the editor in place of the item form when the folder of a module is selected; %1 is the module's name
+    showInfo(tr("This folder holds the items of the module \"%1\" and has no settings of its own.").arg(moduleName), !mModuleFolderAnnounced);
+    // Once only, or arrowing past module folders would be talked over
+    mModuleFolderAnnounced = mModuleFolderAnnounced || !mpHost->mIsProfileLoadingSequence;
+    wireBannerCloseToHide();
+}
+
 void dlgTriggerEditor::slot_packageWarningDismissed()
 {
     mPackageWarningsDismissed = true;
     hideSystemMessageArea();
 }
 
-void dlgTriggerEditor::showInfo(const QString& text)
+void dlgTriggerEditor::showInfo(const QString& text, bool announce)
 {
     mpSystemMessageArea->notificationAreaIconLabelError->hide();
     mpSystemMessageArea->notificationAreaIconLabelWarning->hide();
@@ -12466,7 +12507,7 @@ void dlgTriggerEditor::showInfo(const QString& text)
     setSystemMessage(text);
     mpSystemMessageArea->show();
     mCurrentBannerKey.clear();
-    if (!mpHost->mIsProfileLoadingSequence) {
+    if (!mpHost->mIsProfileLoadingSequence && announce) {
         mudlet::self()->announce(text);
     }
 }
