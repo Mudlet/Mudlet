@@ -169,6 +169,7 @@ void dlgMapper::connectMapCues()
         }
     });
     connect(mpMap, &TMap::signal_roomDeleted, mp2dMap, &T2DMap::forgetDeletedRoom);
+    connect(mpMap, &TMap::signal_labelScriptsDropped, mp2dMap, &T2DMap::forgetLabelScripts);
     connect(mpMap, &TMap::signal_mapCleared, this, [this]() {
         if (!drawsTheMap()) {
             return;

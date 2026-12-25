@@ -39,6 +39,7 @@
 #include "TConsoleFrontend.h"
 #include "TDebug.h"
 #include "TEvent.h"
+#include "TLabelModel.h"
 #include "TMap.h"
 #include "TMapLabel.h"
 #include "TMedia.h"
@@ -60,11 +61,13 @@
 
 #include <QCollator>
 #include <QCoreApplication>
+#include <QFile>
 #include <QFileInfo>
 #include <QMovie>
 #include <QSet>
 #include <QStringEncoder>
 #include <QStringMatcher>
+#include <QSvgRenderer>
 #include <QVector>
 #ifdef QT_TEXTTOSPEECH_LIB
 #include <QTextToSpeech>
@@ -1258,6 +1261,212 @@ int TLuaInterpreter::createMapImageLabel(lua_State* L)
     }
     lua_pushinteger(L, labelId);
     host.mpMap->updateArea(area);
+    return 1;
+}
+
+// The label named by arguments 1 and 2, given a script if it has none, or nullptr and why not
+std::pair<TMapLabel*, QString> TLuaInterpreter::scriptedMapLabel(lua_State* L, const char* funcName)
+{
+    const int area = getVerifiedInt(L, funcName, 1, "areaID");
+    const int labelID = getVerifiedInt(L, funcName, 2, "labelID");
+    Host& host = getHostFromLua(L);
+    TArea* pA = host.mpMap && host.mpMap->mpRoomDB ? host.mpMap->mpRoomDB->getArea(area) : nullptr;
+    if (!pA) {
+        return {nullptr, qsl("areaID %1 does not exist").arg(area)};
+    }
+    auto it = pA->mMapLabels.find(labelID);
+    if (it == pA->mMapLabels.end()) {
+        return {nullptr, qsl("labelID %1 does not exist in area with areaID %2").arg(QString::number(labelID), QString::number(area))};
+    }
+    if (!it->script) {
+        it->script = std::make_shared<TMapLabelScript>(host.getLuaInterpreter());
+    }
+    // A label under a pointer that has not moved takes what it was given at the next paint
+    host.mpMap->updateArea(area);
+    return {&it.value(), QString()};
+}
+
+int TLuaInterpreter::setMapLabelCallback(lua_State* L, const char* funcName, int TMapLabelScript::* slot)
+{
+    if (!lua_isnil(L, 3) && !lua_isfunction(L, 3)) {
+        lua_pushfstring(L, "%s: bad argument #3 type (function or nil expected, got %s!)", funcName, luaL_typename(L, 3));
+        return lua_error(L);
+    }
+    auto [label, error] = scriptedMapLabel(L, funcName);
+    if (!label) {
+        return warnArgumentValue(L, funcName, error);
+    }
+    int func = 0;
+    if (lua_isfunction(L, 3)) {
+        lua_pushvalue(L, 3);
+        func = luaL_ref(L, LUA_REGISTRYINDEX);
+    }
+    label->script->setFunction(label->script.get()->*slot, func);
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setMapLabelClickCallback
+int TLuaInterpreter::setMapLabelClickCallback(lua_State* L)
+{
+    return setMapLabelCallback(L, __func__, &TMapLabelScript::click);
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setMapLabelDoubleClickCallback
+int TLuaInterpreter::setMapLabelDoubleClickCallback(lua_State* L)
+{
+    return setMapLabelCallback(L, __func__, &TMapLabelScript::doubleClick);
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setMapLabelOnEnter
+int TLuaInterpreter::setMapLabelOnEnter(lua_State* L)
+{
+    return setMapLabelCallback(L, __func__, &TMapLabelScript::onEnter);
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setMapLabelOnLeave
+int TLuaInterpreter::setMapLabelOnLeave(lua_State* L)
+{
+    return setMapLabelCallback(L, __func__, &TMapLabelScript::onLeave);
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setMapLabelToolTip
+int TLuaInterpreter::setMapLabelToolTip(lua_State* L)
+{
+    if (!checkStringArg(L, __func__, 3, "text")) {
+        return lua_error(L);
+    }
+    auto [label, error] = scriptedMapLabel(L, __func__);
+    if (!label) {
+        return warnArgumentValue(L, __func__, error);
+    }
+    label->script->toolTip = lua_tostring(L, 3);
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setMapLabelHoverImage
+int TLuaInterpreter::setMapLabelHoverImage(lua_State* L)
+{
+    const QString imagePath = lua_isnoneornil(L, 3) ? QString() : getVerifiedString(L, __func__, 3, "imagePath");
+    QByteArray svg;
+    QPixmap pix;
+    if (!imagePath.isEmpty()) {
+        if (TLabelModel::svgCandidate(imagePath)) {
+            if (QFile file(imagePath); file.open(QIODevice::ReadOnly)) {
+                svg = file.readAll();
+            }
+            if (!TMapLabel::standsAlone(svg) || !QSvgRenderer(svg).isValid()) {
+                svg.clear();
+            }
+        }
+        if (svg.isEmpty()) {
+            pix = QPixmap(imagePath);
+        }
+        if (svg.isEmpty() && pix.isNull()) {
+            return warnArgumentValue(L, __func__, qsl("could not read an image from '%1'").arg(imagePath));
+        }
+    }
+    auto [label, error] = scriptedMapLabel(L, __func__);
+    if (!label) {
+        return warnArgumentValue(L, __func__, error);
+    }
+    label->script->hoverSvg = svg;
+    label->script->hoverPix = pix;
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setMapLabelName
+int TLuaInterpreter::setMapLabelName(lua_State* L)
+{
+    const int area = getVerifiedInt(L, __func__, 1, "areaID");
+    const int labelID = getVerifiedInt(L, __func__, 2, "labelID");
+    const QString name = getVerifiedString(L, __func__, 3, "name");
+    const Host& host = getHostFromLua(L);
+    TArea* pA = host.mpMap->mpRoomDB->getArea(area);
+    if (!pA) {
+        return warnArgumentValue(L, __func__, qsl("areaID %1 does not exist").arg(area));
+    }
+    auto it = pA->mMapLabels.find(labelID);
+    if (it == pA->mMapLabels.end()) {
+        return warnArgumentValue(L, __func__, qsl("labelID %1 does not exist in area with areaID %2").arg(QString::number(labelID), QString::number(area)));
+    }
+    // An empty name takes the label's away
+    if (!name.isEmpty()) {
+        for (auto other = pA->mMapLabels.cbegin(); other != pA->mMapLabels.cend(); ++other) {
+            if (other.key() != labelID && other->name == name) {
+                return warnArgumentValue(L, __func__, qsl("name '%1' is already label %2's in area with areaID %3").arg(name, QString::number(other.key()), QString::number(area)));
+            }
+        }
+    }
+    if (it->name != name) {
+        it->name = name;
+        if (!it->temporary) {
+            host.mpMap->setUnsaved(__func__);
+        }
+    }
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getMapLabelId
+int TLuaInterpreter::getMapLabelId(lua_State* L)
+{
+    const int area = getVerifiedInt(L, __func__, 1, "areaID");
+    const QString name = getVerifiedString(L, __func__, 2, "name");
+    const Host& host = getHostFromLua(L);
+    const TArea* pA = host.mpMap->mpRoomDB->getArea(area);
+    if (!pA) {
+        return warnArgumentValue(L, __func__, qsl("areaID %1 does not exist").arg(area));
+    }
+    for (auto it = pA->mMapLabels.cbegin(); it != pA->mMapLabels.cend(); ++it) {
+        if (!name.isEmpty() && it->name == name) {
+            lua_pushnumber(L, it.key());
+            return 1;
+        }
+    }
+    lua_pushnil(L);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setMapLabelMenu
+int TLuaInterpreter::setMapLabelMenu(lua_State* L)
+{
+    if (!checkStringArg(L, __func__, 3, "menu name")) {
+        return lua_error(L);
+    }
+    auto [label, error] = scriptedMapLabel(L, __func__);
+    if (!label) {
+        return warnArgumentValue(L, __func__, error);
+    }
+    label->script->menu = lua_tostring(L, 3);
+    if (!label->script->menu.isEmpty()) {
+        getHostFromLua(L).mpMap->mLabelMenus.insert(label->script->menu);
+    }
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setMapLabelCursor
+int TLuaInterpreter::setMapLabelCursor(lua_State* L)
+{
+    // The Lua wrapper turns every name in mudlet.cursor into its number, so a name still here is one it does not know
+    const bool cursorIsName = lua_type(L, 3) == LUA_TSTRING && !lua_isnumber(L, 3);
+    if (!cursorIsName && !checkIntArg(L, __func__, 3, "cursortype")) {
+        return lua_error(L);
+    }
+    auto [label, error] = scriptedMapLabel(L, __func__);
+    if (!label) {
+        return warnArgumentValue(L, __func__, error);
+    }
+    const int shape = cursorIsName ? -2 : static_cast<int>(lua_tointeger(L, 3));
+    // The shapes Qt::CursorShape has, bar the bitmap ones, and -1 to unset it
+    if (shape < -1 || shape > 21) {
+        return warnArgumentValue(L, __func__, qsl("cursor shape '%1' not found. see https://wiki.mudlet.org/w/CursorShapes").arg(lua_tostring(L, 3)));
+    }
+    label->script->cursor = shape == -1 ? std::nullopt : std::optional(static_cast<Qt::CursorShape>(shape));
+    lua_pushboolean(L, true);
     return 1;
 }
 
@@ -3537,6 +3746,10 @@ int TLuaInterpreter::removeMapMenu(lua_State* L)
     }
     // addMapMenu() and addMapEvent() take a parent that was never added, so sweep its children regardless
     bool removed = host.mpMap->mUserMenus.remove(uniqueName);
+    // Labels that keep it want it off the map's own menu when it is added again
+    if (!host.mpMap->hasLabelWithMenu(uniqueName)) {
+        host.mpMap->mLabelMenus.remove(uniqueName);
+    }
     //remove all entries with this as parent
     QStringList removeList;
     removeList.append(uniqueName);

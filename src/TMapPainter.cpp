@@ -49,6 +49,7 @@
 #include <QRadialGradient>
 #include <QSettings>
 #include <QSetIterator>
+#include <QSvgRenderer>
 #include <QVarLengthArray>
 #include <QVector3D>
 
@@ -119,16 +120,16 @@ int normalExitFor(const TRoom& room, const QString& key)
     }
     return xyExitFor(room, key);
 }
+} // namespace
 
 // An unscaled label is drawn at its pixmap's size whatever the zoom, so its stored size does not say what it covers
-QSize drawnLabelSize(const TMapLabel& label, const qreal roomWidth, const qreal roomHeight)
+QSize TMapPainter::drawnLabelSize(const TMapLabel& label, const qreal roomWidth, const qreal roomHeight)
 {
     if (label.noScaling) {
         return label.pix.deviceIndependentSize().toSize();
     }
     return QSize(abs(qRound(label.size.width() * roomWidth)), abs(qRound(label.size.height() * roomHeight)));
 }
-} // namespace
 
 // A special exit can be named like a normal one ("n", "up"...); a custom line by
 // that name is the special exit's when the room has no such normal exit.
@@ -378,8 +379,13 @@ const TMapPainter::LabelPixmap* TMapPainter::addTextLabelToCache(const LabelPixm
     QRectF targetRect(0, 0, targetSize.width(), targetSize.height());
     if (label.text.isEmpty() || label.font.family().isEmpty() || !sizeFontToFitTextInRect(scaledFont, targetRect, label.text, 5, 4.0)) {
         // An image label, a text label with no font, or a font too small to be
-        // legible - smooth-scaled original pixmap
-        entry->pixmap = label.pix.scaled(pixelSize, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        // legible - its SVG at this size, or smooth-scaled original pixmap
+        if (!label.svg.isEmpty()) {
+            entry->pixmap = TMapLabel::renderSvg(label.svg, pixelSize);
+        }
+        if (entry->pixmap.isNull()) {
+            entry->pixmap = label.pix.scaled(pixelSize, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        }
         entry->pixmap.setDevicePixelRatio(devicePixelRatio);
         return insert(std::move(entry));
     }
@@ -437,6 +443,39 @@ void TMapPainter::drawPixmapScaledTo(QPainter& painter, const QRectF& target, co
     painter.restore();
 }
 
+// An SVG may draw past its own viewBox, which its label ends at
+static void renderSvgWithin(QPainter& painter, const QRectF& target, QSvgRenderer& renderer)
+{
+    painter.save();
+    painter.setClipRect(target.toAlignedRect(), Qt::IntersectClip);
+    renderer.render(&painter, target);
+    painter.restore();
+}
+
+void TMapPainter::drawLabelPictureTo(QPainter& painter, const QRectF& target, const TMapLabel& label)
+{
+    if (!label.svg.isEmpty()) {
+        if (QSvgRenderer renderer(label.svg); renderer.isValid()) {
+            renderSvgWithin(painter, target, renderer);
+            return;
+        }
+    }
+    drawPixmapScaledTo(painter, target, label.pix);
+}
+
+// What a script gave the label to show while the pointer is over it, in place of its picture
+void TMapPainter::paintLabelLit(QPainter& painter, const QRectF& target, const TMapLabel& label)
+{
+    const TMapLabelScript& script = *label.script;
+    if (!script.hoverSvg.isEmpty()) {
+        if (QSvgRenderer renderer(script.hoverSvg); renderer.isValid()) {
+            renderSvgWithin(painter, target, renderer);
+            return;
+        }
+    }
+    drawPixmapScaledTo(painter, target, script.hoverPix);
+}
+
 void TMapPainter::startTextLabelFrame()
 {
     mTextLabelPixmapLastFrameKiB = mTextLabelPixmapFrameKiB;
@@ -471,10 +510,10 @@ void TMapPainter::drawScaledLabel(QPainter& painter, const QPointF& position, TM
             mTextLabelPixmapFrameKiB += cached->costKiB;
             painter.drawPixmap(position, cached->pixmap);
         } else {
-            drawPixmapScaledTo(painter, QRectF(position, QSizeF(targetSize)), label.pix);
+            drawLabelPictureTo(painter, QRectF(position, QSizeF(targetSize)), label);
         }
     } else {
-        drawPixmapScaledTo(painter, QRectF(position, QSizeF(targetSize)), label.pix);
+        drawLabelPictureTo(painter, QRectF(position, QSizeF(targetSize)), label);
     }
     label.clickSize = QSizeF(paintRect.width(), paintRect.height());
 }
@@ -3042,7 +3081,10 @@ void TMapPainter::paintFrame(QPainter& painter, PaintResult& result, const std::
 
         QRectF labelPaintRectangle = QRect(mapLabel.pos.x() * mRoomWidth + mRX, mapLabel.pos.y() * mRoomHeight * -1 + mRY, labelWidth, labelHeight);
         if (!mapLabel.showOnTop) {
-            if (!mapLabel.noScaling) {
+            if (itMapLabel.key() == mLitLabelId && mapLabel.script && mapLabel.script->hasHoverPicture()) {
+                mapLabel.clickSize = mapLabel.noScaling ? QSizeF(mapLabel.pix.size()) : labelPaintRectangle.size();
+                paintLabelLit(painter, QRectF(labelPosition, mapLabel.clickSize), mapLabel);
+            } else if (!mapLabel.noScaling) {
                 drawScaledLabel(painter, labelPosition, mapLabel, itMapLabel.key(), labelPaintRectangle);
             } else {
                 painter.drawPixmap(labelPosition, mapLabel.pix);
@@ -3261,7 +3303,10 @@ void TMapPainter::paintFrame(QPainter& painter, PaintResult& result, const std::
         }
         QRectF labelPaintRectangle = QRect(mapLabel.pos.x() * mRoomWidth + mRX, mapLabel.pos.y() * mRoomHeight * -1 + mRY, labelWidth, labelHeight);
         if (mapLabel.showOnTop) {
-            if (!mapLabel.noScaling) {
+            if (itMapLabel.key() == mLitLabelId && mapLabel.script && mapLabel.script->hasHoverPicture()) {
+                mapLabel.clickSize = mapLabel.noScaling ? QSizeF(mapLabel.pix.size()) : labelPaintRectangle.size();
+                paintLabelLit(painter, QRectF(labelPosition, mapLabel.clickSize), mapLabel);
+            } else if (!mapLabel.noScaling) {
                 drawScaledLabel(painter, labelPosition, mapLabel, itMapLabel.key(), labelPaintRectangle);
             } else {
                 painter.drawPixmap(labelPosition, mapLabel.pix);
@@ -3965,7 +4010,7 @@ std::pair<bool, QString> TMapPainter::exportArea(int areaId, const QString& file
         QRectF labelPaintRectangle = QRect(labelX, labelY, labelWidth, labelHeight);
         if (!mapLabel.showOnTop) {
             if (!mapLabel.noScaling) {
-                drawPixmapScaledTo(painter, QRectF(labelPosition, labelPaintRectangle.size()), mapLabel.pix);
+                drawLabelPictureTo(painter, QRectF(labelPosition, labelPaintRectangle.size()), mapLabel);
                 mapLabel.clickSize = QSizeF(labelPaintRectangle.width(), labelPaintRectangle.height());
             } else {
                 painter.drawPixmap(labelPosition, mapLabel.pix);
@@ -4555,7 +4600,7 @@ std::pair<bool, QString> TMapPainter::exportArea(int areaId, const QString& file
         if (mapLabel.showOnTop) {
             QPointF labelPosition(labelX, labelY);
             if (!mapLabel.noScaling) {
-                drawPixmapScaledTo(painter, QRectF(labelPosition, labelPaintRectangle.size()), mapLabel.pix);
+                drawLabelPictureTo(painter, QRectF(labelPosition, labelPaintRectangle.size()), mapLabel);
                 mapLabel.clickSize = QSizeF(labelPaintRectangle.width(), labelPaintRectangle.height());
             } else {
                 painter.drawPixmap(labelPosition, mapLabel.pix);

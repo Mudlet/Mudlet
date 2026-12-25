@@ -22,6 +22,8 @@
 
 #include "T2DMap.h"
 
+#include <optional>
+
 class TArea;
 
 class LabelInteractionHandler : public T2DMap::IInteractionHandler
@@ -34,6 +36,8 @@ public:
 
     // The labels drawn below the rooms at this point on the level shown, the one drawn on top first
     static QList<int> belowRoomsLabelsAt(const T2DMap& mapWidget, const TArea& area, const QPoint& widgetPosition);
+    std::optional<int> pickedUpLabel() const;
+    void putDown(int labelId);
 
 private:
     bool handleMousePress(T2DMap::MapInteractionContext& context) const;
@@ -41,6 +45,8 @@ private:
     bool handleMouseRelease(T2DMap::MapInteractionContext& context) const;
 
     T2DMap& mMapWidget;
+    // Where in the label it was picked up, in map units from its corner, so it moves without jumping
+    mutable QPointF mGrabOffset;
 };
 
 #endif // MUDLET_LABELINTERACTIONHANDLER_H

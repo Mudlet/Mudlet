@@ -28,6 +28,7 @@
 #include "Host.h"
 #include "MudletApp.h"
 #include "TArea.h"
+#include "TMapLabel.h"
 #include "TConsole.h"
 #include "TEvent.h"
 #include "CustomLineDrawContextMenuHandler.h"
@@ -36,6 +37,7 @@
 #include "CustomLineEditHandler.h"
 #include "CustomLineSession.h"
 #include "LabelInteractionHandler.h"
+#include "MapLabelScriptHandler.h"
 #include "MiddleMousePanHandler.h"
 #include "PanInteractionHandler.h"
 #include "RoomAppearance.h"
@@ -44,6 +46,7 @@
 #include "RoomMoveDragHandler.h"
 #include "SelectionRectangleHandler.h"
 #include "TMainConsole.h"
+#include "TMapView.h"
 #include "TMapViewManager.h"
 #include "TRoom.h" // For DIR_XXX defines
 #include "TRoomDB.h"
@@ -587,6 +590,10 @@ T2DMap::T2DMap(QWidget* parent)
     mMiddleMousePanHandler = std::make_unique<MiddleMousePanHandler>(*this);
     registerInteractionHandler(mMiddleMousePanHandler.get(), 500);
 
+    mMapLabelScriptHandler = std::make_unique<MapLabelScriptHandler>(*this);
+    registerInteractionHandler(mMapLabelScriptHandler.get(), 460);
+    setAttribute(Qt::WA_Hover);
+
     mCustomLineDrawContextMenuHandler = std::make_unique<CustomLineDrawContextMenuHandler>(*this);
     registerInteractionHandler(mCustomLineDrawContextMenuHandler.get(), 450);
 
@@ -1122,6 +1129,7 @@ TMapPainter::View T2DMap::painterView() const
     view.mPick = mPick;
     view.mStartSpeedWalk = mStartSpeedWalk;
     view.mMultiSelectionSet = mMultiSelectionSet;
+    view.mLitLabelId = mMapLabelScriptHandler ? mMapLabelScriptHandler->litLabelId(mAreaID) : -1;
     view.mCustomLinesRoomTo = mCustomLinesRoomTo;
     view.mCustomLineSelectedRoom = mCustomLineSelectedRoom;
     view.mCustomLineSelectedExit = mCustomLineSelectedExit;
@@ -1291,6 +1299,7 @@ void T2DMap::paintEvent(QPaintEvent* e)
         settled = frame;
     });
     applyPaintResult(settled, result);
+    mMapLabelScriptHandler->checkHover();
     if (result.pendingSpeedWalk) {
         initiateSpeedWalk(result.pendingSpeedWalk->first, result.pendingSpeedWalk->second);
     }
@@ -1356,6 +1365,10 @@ void T2DMap::mouseDoubleClickEvent(QMouseEvent* event)
     }
     if (mDialogLock || (event->buttons() != Qt::LeftButton)) {
         event->ignore();
+        return;
+    }
+    if (mMapLabelScriptHandler->doubleClicked(*event)) {
+        event->accept();
         return;
     }
 
@@ -1491,6 +1504,7 @@ void T2DMap::mouseReleaseEvent(QMouseEvent* event)
 
     auto context = buildInteractionContext(event);
     mInteractionDispatcher.dispatch(context);
+    mMapLabelScriptHandler->released(*event);
     event->accept();
 }
 
@@ -1531,6 +1545,10 @@ bool T2DMap::event(QEvent* event)
         //        }
     } else if (event->type() == QEvent::Resize) { // Tweak the room selection widget to fit
         resizeMultiSelectionWidget();
+    } else if (event->type() == QEvent::HoverMove) {
+        mMapLabelScriptHandler->hover(static_cast<QHoverEvent*>(event)->position().toPoint());
+    } else if (event->type() == QEvent::HoverLeave) {
+        mMapLabelScriptHandler->leave();
     }
     return QWidget::event(event);
 }
@@ -1541,9 +1559,18 @@ void T2DMap::mousePressEvent(QMouseEvent* event)
         event->ignore();
         return;
     }
+    mMapLabelScriptHandler->pressed(*event);
     auto context = buildInteractionContext(event);
 
+    // A click elsewhere puts a picked-up label down, also where a room, a line or a pan takes the click
+    const bool putsLabelDown = !mMapViewOnly && !mMoveLabel && event->button() == Qt::LeftButton && !isLabelMovedInAnotherView();
+    const auto pickedUp = putsLabelDown ? mLabelInteractionHandler->pickedUpLabel() : std::nullopt;
+
     mInteractionDispatcher.dispatch(context);
+
+    if (pickedUp && mLabelInteractionHandler->pickedUpLabel() == pickedUp) {
+        mLabelInteractionHandler->putDown(*pickedUp);
+    }
 
     mudlet::self()->activateProfile(mpHost);
     mNewMoveAction = true;
@@ -1990,6 +2017,25 @@ void T2DMap::slot_deleteCustomExitLine()
     }
 }
 
+bool T2DMap::isLabelMovedInAnotherView() const
+{
+    const auto moves = [this](const T2DMap* pView) {
+        return pView && pView != this && pView->isVisible() && pView->mMoveLabel && pView->mAreaID == mAreaID;
+    };
+    if (!mpMap) {
+        return false;
+    }
+    if (mpMap->mapper() && moves(mpMap->mapper()->mp2dMap)) {
+        return true;
+    }
+    auto* pViews = mpMap->getViewManager();
+    const QList<int> viewIds = pViews ? pViews->getViewIds() : QList<int>();
+    return std::any_of(viewIds.cbegin(), viewIds.cend(), [&](const int viewId) {
+        TMapView* pView = pViews->getView(viewId);
+        return pView && moves(pView->get2DMap());
+    });
+}
+
 void T2DMap::slot_moveLabel()
 {
     mMoveLabel = true;
@@ -2089,11 +2135,21 @@ void T2DMap::slot_toggleMapViewOnly()
     }
 }
 
-void T2DMap::populateUserContextMenus(QMenu& menu)
+void T2DMap::populateUserContextMenus(QMenu& menu, const std::optional<LabelMenu>& labelMenu)
 {
-    if (!mpMap) {
+    if (!mpMap || !mpMap->mpRoomDB) {
         return;
     }
+    // The label's menu is the top level itself; the map's own leaves labels' menus, and so their entries, out
+    auto skipped = [&](const QString& uniqueName) {
+        return labelMenu ? uniqueName == labelMenu->menu : mpMap->mLabelMenus.contains(uniqueName);
+    };
+    auto parentOf = [&](const QString& parentKey, const QMap<QString, QMenu*>& made) -> QMenu* {
+        if (labelMenu) {
+            return parentKey == labelMenu->menu ? &menu : made.value(parentKey, nullptr);
+        }
+        return parentKey.isEmpty() ? &menu : made.value(parentKey, nullptr);
+    };
     struct UserEntry
     {
         int priority;
@@ -2104,6 +2160,9 @@ void T2DMap::populateUserContextMenus(QMenu& menu)
     QMap<QString, QMenu*> userMenus;
     QList<UserEntry> entries;
     for (const auto& [uniqueName, menuInfo] : std::as_const(mpMap->mUserMenus).asKeyValueRange()) {
+        if (skipped(uniqueName)) {
+            continue;
+        }
         userMenus.insert(uniqueName, new QMenu(menuInfo.value(1), &menu));
         entries.append({mpMap->mUserMenuPriorities.value(uniqueName), true, uniqueName, menuInfo.value(0)});
     }
@@ -2119,11 +2178,8 @@ void T2DMap::populateUserContextMenus(QMenu& menu)
         const QString& uniqueName = entry.uniqueName;
         const QString& menuParentKey = entry.parent;
         if (entry.menu) {
-            QMenu* childMenu = userMenus.value(uniqueName);
-            if (menuParentKey.isEmpty()) {
-                menu.addMenu(childMenu);
-            } else if (auto* parentMenu = userMenus.value(menuParentKey, nullptr)) {
-                parentMenu->addMenu(childMenu);
+            if (auto* parentMenu = parentOf(menuParentKey, userMenus)) {
+                parentMenu->addMenu(userMenus.value(uniqueName));
             }
             continue;
         }
@@ -2131,19 +2187,49 @@ void T2DMap::populateUserContextMenus(QMenu& menu)
         const QString displayText = mpMap->mUserActions.value(uniqueName).value(2);
 
         auto* action = new QAction(displayText, &menu);
-        if (menuParentKey.isEmpty()) {
-            menu.addAction(action);
-        } else if (auto* parentMenu = userMenus.value(menuParentKey, nullptr)) {
+        if (auto* parentMenu = parentOf(menuParentKey, userMenus)) {
             parentMenu->addAction(action);
         } else {
             delete action;
             continue;
         }
 
-        QObject::connect(action, &QAction::triggered, this, [this, uniqueName](bool) {
-            slot_userAction(uniqueName);
-        });
+        if (labelMenu) {
+            QObject::connect(action, &QAction::triggered, this, [this, uniqueName, target = *labelMenu](bool) {
+                slot_labelAction(uniqueName, target);
+            });
+        } else {
+            QObject::connect(action, &QAction::triggered, this, [this, uniqueName](bool) {
+                slot_userAction(uniqueName);
+            });
+        }
     }
+}
+
+// An entry of a label's menu: the event, its unique name, the label's area and id, then the entry's own arguments
+void T2DMap::slot_labelAction(const QString& uniqueName, const LabelMenu& target)
+{
+    if (!mpMap || !mpMap->mpRoomDB) {
+        return;
+    }
+    // Scripts run while the menu is open, and one may have given the label's id to another label
+    const TArea* pArea = mpMap->mpRoomDB->getArea(target.areaId);
+    const auto script = target.script.lock();
+    if (!pArea || !script || pArea->mMapLabels.value(target.labelId).script != script) {
+        return;
+    }
+    const QStringList userEvent = mpMap->mUserActions.value(uniqueName);
+    if (userEvent.isEmpty()) {
+        return;
+    }
+    TEvent event{};
+    event.mArgumentList << userEvent.at(0) << uniqueName << QString::number(target.areaId) << QString::number(target.labelId);
+    event.mArgumentTypeList << ARGUMENT_TYPE_STRING << ARGUMENT_TYPE_STRING << ARGUMENT_TYPE_NUMBER << ARGUMENT_TYPE_NUMBER;
+    for (int i = 3; i < userEvent.size(); ++i) {
+        event.mArgumentList << userEvent.at(i);
+        event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
+    }
+    mpHost->raiseEvent(event);
 }
 
 void T2DMap::slot_userAction(QString uniqueName)
@@ -3237,6 +3323,7 @@ void T2DMap::mouseMoveEvent(QMouseEvent* event)
         return;
     }
 
+    mMapLabelScriptHandler->pointerMoved(event->pos());
     auto context = buildInteractionContext(event);
     mInteractionDispatcher.dispatch(context);
     event->accept();
@@ -3880,6 +3967,11 @@ void T2DMap::clearSelection()
         hideSelectionWidget();
         update();
     }
+}
+
+void T2DMap::forgetLabelScripts()
+{
+    mMapLabelScriptHandler->forget();
 }
 
 void T2DMap::forgetDeletedRoom(const int roomId)
