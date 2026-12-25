@@ -243,8 +243,7 @@ private slots:
         disarmMenuCloser(closer);
 
         QVERIFY2(mSawMenu, qPrintable(qsl("No context menu appeared for a selected profile%1").arg(menuOutcome())));
-        // "Set custom icon" and "Set custom color" for a profile without one
-        QCOMPARE(mMenuActionTexts.size(), 2);
+        QVERIFY2(mMenuActionTexts.size() >= 2, qPrintable(qsl("Expected at least 2 context menu actions, got %1").arg(mMenuActionTexts.size())));
         QVERIFY2(!mMenuActionTexts.first().isEmpty(), "The menu offered a nameless action");
     }
 

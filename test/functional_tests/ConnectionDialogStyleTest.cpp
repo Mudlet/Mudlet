@@ -45,6 +45,7 @@
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QStyleOptionToolButton>
 #include <QTabBar>
 #include <QTabWidget>
@@ -107,20 +108,35 @@ private:
     {
         const QFont expected = pDialog->font();
         int checked = 0;
-        for (const QWidget* pPage : {pDialog->tab_connection_info, pDialog->tab_options}) {
-            for (const QWidget* pWidget : pPage->findChildren<QWidget*>()) {
-                if (!qobject_cast<const QLabel*>(pWidget) && !qobject_cast<const QLineEdit*>(pWidget) && !qobject_cast<const QComboBox*>(pWidget) && !qobject_cast<const QCheckBox*>(pWidget)) {
-                    continue;
-                }
-                ++checked;
-                const QFont font = pWidget->font();
-                if (font.family() != expected.family() || font.pointSizeF() != expected.pointSizeF()) {
-                    return qsl("%1 reads in %2 at %3pt against the dialog's %4 at %5pt")
-                            .arg(pWidget->objectName(), font.family(), QString::number(font.pointSizeF()), expected.family(), QString::number(expected.pointSizeF()));
-                }
+        const QList<const QWidget*> formControls{
+                pDialog->label_profileName,
+                pDialog->profile_name_entry,
+                pDialog->label_serverUrl,
+                pDialog->host_name_entry,
+                pDialog->label_port,
+                pDialog->port_entry,
+                pDialog->port_ssl_tsl,
+                pDialog->label_characterName,
+                pDialog->login_entry,
+                pDialog->label_password,
+                pDialog->character_password_entry,
+                pDialog->autologin_checkBox,
+                pDialog->auto_reconnect,
+                pDialog->label_profileHistory,
+                pDialog->profile_history,
+        };
+        for (const QWidget* pWidget : formControls) {
+            if (!pWidget) {
+                continue;
+            }
+            ++checked;
+            const QFont font = pWidget->font();
+            if (font.family() != expected.family() || font.pointSizeF() != expected.pointSizeF()) {
+                return qsl("%1 reads in %2 at %3pt against the dialog's %4 at %5pt")
+                        .arg(pWidget->objectName(), font.family(), QString::number(font.pointSizeF()), expected.family(), QString::number(expected.pointSizeF()));
             }
         }
-        return checked ? QString() : qsl("there is no label, field or checkbox on either tab to read");
+        return checked ? QString() : qsl("there is no form control in the inspector to read");
     }
 
 private slots:
@@ -157,12 +173,14 @@ private slots:
         auto* pDialog = dialog();
         QVERIFY2(pDialog, "No connection dialog to test against");
 
+        auto* pInspector = pDialog->findChild<QWidget*>(qsl("connectionInspectorScroll"));
+        QVERIFY2(pInspector && pInspector->isVisible(), "the single-scroll profile inspector is not on show");
         const QString field = uiDesign::themeTokens().field.name();
-        QVERIFY2(pDialog->tab_connection_info->styleSheet().contains(field),
-                 qPrintable(qsl("the Connect-to tab is not drawn on the design's field surface (%1): its sheet is \"%2\"").arg(field, pDialog->tab_connection_info->styleSheet().left(120))));
-        QVERIFY2(pDialog->tab_options->styleSheet().contains(field), "the Options tab is not drawn on the design's field surface");
+        QVERIFY2(pInspector->styleSheet().contains(field),
+                 qPrintable(qsl("the inspector is not drawn on the design's field surface (%1): its sheet is \"%2\"").arg(field, pInspector->styleSheet().left(120))));
 
-        for (const QLineEdit* pField : {pDialog->profile_name_entry, pDialog->host_name_entry, pDialog->port_entry}) {
+        for (const QLineEdit* pField : {pDialog->profile_name_entry, pDialog->host_name_entry, pDialog->port_entry, pDialog->login_entry, pDialog->character_password_entry}) {
+            QVERIFY2(pField->isVisibleTo(pDialog), qPrintable(qsl("%1 is not immediately visible in the single-scroll inspector").arg(pField->objectName())));
             QVERIFY2(pField->font().pointSize() == pDialog->font().pointSize(),
                      qPrintable(qsl("%1 is drawn at %2pt against the dialog's own %3pt")
                                         .arg(pField->objectName(), QString::number(pField->font().pointSize()), QString::number(pDialog->font().pointSize()))));
@@ -179,38 +197,29 @@ private slots:
         auto* pDialog = dialog();
         QVERIFY2(pDialog, "No connection dialog to test against");
         selectTheTestProfile();
-        QVERIFY2(pDialog->informationArea->isVisible(), "the information box is not on show");
+        auto* pInspector = pDialog->findChild<QWidget*>(qsl("connectionInspectorScroll"));
+        auto* pNotesCard = pDialog->findChild<QFrame*>(qsl("connectionPersonalNotesCard"));
+        QVERIFY2(pInspector && pNotesCard && pNotesCard->isVisible(), "the personal notes card is not on show");
 
         const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
-        const QString sheet = pDialog->informationArea->styleSheet();
+        const QString sheet = pInspector->styleSheet();
         QVERIFY2(sheet.contains(qsl("QPlainTextEdit")) && sheet.contains(tokens.field.name()),
-                 qPrintable(qsl("the information box's sheet does not draw its text edit on the field surface (%1): \"%2\"").arg(tokens.field.name(), sheet.left(160))));
+                 qPrintable(qsl("the inspector's sheet does not draw its text edit on the field surface (%1): \"%2\"").arg(tokens.field.name(), sheet.left(160))));
 
         // The top edge's middle is a straight run of the hairline; the very
         // corner is outside the rounded rectangle and reads what lies behind it
         QPlainTextEdit* pField = pDialog->mud_description_textedit;
         QVERIFY2(pField->isVisible() && pField->width() > 4 * uiDesign::scmRadiusInput, "the description field is not on show to be read");
 
-        // The field's own frame is the box's only one: a frame drawn by the box would inset the field from its edges
-        QWidget* pBox = pDialog->informationArea;
-        const QRect fieldInBox(pField->mapTo(pBox, QPoint(0, 0)), pField->size());
-        QVERIFY2(fieldInBox.left() == 0 && fieldInBox.right() == pBox->width() - 1 && fieldInBox.bottom() == pBox->height() - 1,
-                 qPrintable(qsl("the description field sits at %1,%2 %3x%4 inside a %5x%6 information box, so the box draws a frame of its own round the field's")
-                                    .arg(fieldInBox.x())
-                                    .arg(fieldInBox.y())
-                                    .arg(fieldInBox.width())
-                                    .arg(fieldInBox.height())
-                                    .arg(pBox->width())
-                                    .arg(pBox->height())));
         QLabel* pTitle = pDialog->label_information;
-        QVERIFY2(pTitle->isVisible() && !pTitle->text().isEmpty(), "the information box shows no title");
+        QVERIFY2(pTitle->isVisible() && !pTitle->text().isEmpty(), "the personal notes card shows no title");
+        const QColor expectedMuted = uiDesign::readableOn(tokens.card, tokens.mutedText, tokens.text, uiDesign::scmTextMinimumRatio);
         const QColor titleInk = pTitle->palette().color(QPalette::WindowText);
-        QVERIFY2(titleInk.rgb() == tokens.mutedText.rgb(),
-                 qPrintable(qsl("the information box's title is drawn in %1, not the muted %2 the form's other labels take").arg(titleInk.name(), tokens.mutedText.name())));
+        QVERIFY2(titleInk.rgb() == expectedMuted.rgb(), qPrintable(qsl("the personal notes title is drawn in %1, not the card-readable muted %2").arg(titleInk.name(), expectedMuted.name())));
         const QPoint titleAt = pTitle->mapTo(pDialog, QPoint(pTitle->contentsRect().left(), 0));
         const QPoint fieldAt = pField->mapTo(pDialog, QPoint(0, 0));
         QVERIFY2(titleAt.x() == fieldAt.x() && titleAt.y() < fieldAt.y(),
-                 qPrintable(qsl("the information box's title starts at %1,%2 and the field at %3,%4: the title should sit above the field, on its left edge")
+                 qPrintable(qsl("the personal notes title starts at %1,%2 and the field at %3,%4: the title should sit above the field, on its left edge")
                                     .arg(titleAt.x())
                                     .arg(titleAt.y())
                                     .arg(fieldAt.x())
@@ -553,8 +562,8 @@ private slots:
         QVERIFY2(!pDialog->notificationArea->isVisible(), "a port of 23 is valid, and the notice about the invalid one is still up");
     }
 
-    // Three games to a row, at the size the dialog opens with and at the narrowest it can be dragged to
-    void test_theGamesListShowsThreeGamesToARow()
+    // Single-column structured rows filling the viewport with zero horizontal scroll, at opening size and narrowest width
+    void test_theGamesListUsesStructuredSingleColumnRows()
     {
         auto* pDialog = dialog();
         auto* pTabBar = pDialog->findChild<QTabBar*>(qsl("gamesTabBar"));
@@ -563,23 +572,17 @@ private slots:
         auto restoreTab = qScopeGuard([pTabBar, shownTab]() {
             pTabBar->setCurrentIndex(shownTab);
         });
-        // All games
+        // Discover games
         pTabBar->setCurrentIndex(1);
         auto* pList = pDialog->listWidget_profiles;
-        QTRY_VERIFY2(pList->count() > 3, "SETUP: the All games tab lists too few games to fill a row");
+        QCOMPARE(pList->viewMode(), QListView::ListMode);
+        QTRY_VERIFY2(pList->count() > 3, "SETUP: the Discover games tab lists too few games");
 
-        const auto gamesOnTheFirstRow = [pList]() {
-            const int top = pList->visualRect(pList->model()->index(0, 0)).top();
-            int games = 0;
-            while (games < pList->count() && pList->visualRect(pList->model()->index(games, 0)).top() == top) {
-                ++games;
-            }
-            return games;
-        };
-        const auto report = [pDialog, pList]() {
-            return qsl("dialog %1px, list %2px, viewport %3px").arg(QString::number(pDialog->width()), QString::number(pList->width()), QString::number(pList->viewport()->width()));
-        };
-        QTRY_VERIFY2(gamesOnTheFirstRow() == 3, qPrintable(qsl("%1 games to the first row at the opening size: %2").arg(QString::number(gamesOnTheFirstRow()), report())));
+        const auto row0 = pList->visualRect(pList->model()->index(0, 0));
+        const auto row1 = pList->visualRect(pList->model()->index(1, 0));
+        QVERIFY2(row1.top() > row0.top(), "ListMode rows must stack vertically one per row");
+        QVERIFY2(row0.width() >= pList->viewport()->width() - 12, qPrintable(qsl("ListMode row width %1px does not span viewport width %2px").arg(row0.width()).arg(pList->viewport()->width())));
+        QCOMPARE(pList->horizontalScrollBar()->maximum(), 0);
 
         const QSize opening = pDialog->size();
         auto restoreSize = qScopeGuard([pDialog, opening]() {
@@ -587,9 +590,7 @@ private slots:
         });
         pDialog->resize(1, pDialog->height());
         QTRY_COMPARE(pDialog->width(), pDialog->minimumWidth());
-        QTRY_VERIFY2(gamesOnTheFirstRow() == 3, qPrintable(qsl("%1 games to the first row at the narrowest: %2").arg(QString::number(gamesOnTheFirstRow()), report())));
-        QVERIFY2(pList->width() == pList->minimumWidth(),
-                 qPrintable(qsl("SETUP: the list has %1px over its narrowest at the dialog's narrowest, so this checks nothing tight").arg(pList->width() - pList->minimumWidth())));
+        QCOMPARE(pList->horizontalScrollBar()->maximum(), 0);
     }
 
     void test_theGamesListChipsHaveRoundedCorners()
@@ -654,129 +655,61 @@ private slots:
         QVERIFY2(squareOnes.isEmpty(), qPrintable(qsl("%1 shipped banner(s) are still square blocks rather than chips: %2").arg(squareOnes.size()).arg(squareOnes.join(qsl(", ")))));
     }
 
-    void test_aHoveredChipCarriesTheAccentRing()
+    void test_aHoveredRowCarriesTheHoverWash()
     {
         auto* pDialog = dialog();
         QVERIFY2(pDialog, "No connection dialog to test against");
         auto* pList = pDialog->listWidget_profiles;
         auto* pDelegate = qobject_cast<ProfileChipDelegate*>(pList->itemDelegate());
-        QVERIFY2(pDelegate, "the games list carries no chip delegate, so nothing is there to draw the halo");
-        // Hover events reach only a widget with WA_Hover, measured off on this
-        // viewport by default; without it the view never learns what is pointed at
-        QVERIFY2(pList->viewport()->testAttribute(Qt::WA_Hover), "the games list's viewport asks for no hover events, so no pointer ever reaches the delegate");
+        QVERIFY2(pDelegate, "the games list carries no row delegate");
+        QVERIFY2(pList->viewport()->testAttribute(Qt::WA_Hover), "the games list's viewport asks for no hover events");
+        QVERIFY2(pList->styleSheet().contains(qsl("::item:hover")), "the games list stylesheet carries no hover wash rule");
 
-        // Every shipped game is on the All games tab, so one chip can be pointed at while another is chosen
         auto* pTabs = pDialog->findChild<QTabBar*>(qsl("gamesTabBar"));
         QVERIFY2(pTabs && pTabs->count() == 2, "the games list's two tabs are not there to switch between");
         pTabs->setCurrentIndex(1);
         QCoreApplication::processEvents();
-        QVERIFY2(pList->count() > 2, qPrintable(qsl("the All games tab carries %1 rows, which is not enough to hover one and choose another").arg(pList->count())));
+        QVERIFY2(pList->count() > 2, "the Discover games tab needs multiple rows");
 
-        // A different row is chosen, so the hovered chip shows the ring rather than the frame
         pList->setCurrentItem(pList->item(1));
+        pList->scrollToTop();
         QCoreApplication::processEvents();
 
-        const auto onShow = [&](const int row) {
-            const QRect chip = pDelegate->chipRect(pList, pList->indexFromItem(pList->item(row)));
-            return !chip.isEmpty() && pList->viewport()->rect().contains(chip) ? chip : QRect();
+        const QRect row0 = pList->visualItemRect(pList->item(0));
+        QVERIFY2(!row0.isEmpty() && pList->viewport()->rect().contains(row0), "row 0 is not visible");
+
+        // Sample quiet right-hand surface inside row 0 clear of text and star
+        const QPoint sampleInViewport(row0.right() - 40, row0.bottom() - 4);
+        const QPoint sampleInDialog = pList->viewport()->mapTo(pDialog, sampleInViewport);
+        const auto readAt = [&](const QImage& shot) {
+            const qreal ratio = shot.devicePixelRatio();
+            return shot.pixelColor(qRound(sampleInDialog.x() * ratio), qRound(sampleInDialog.y() * ratio));
         };
-        const QRect chip = onShow(0);
-        QVERIFY2(!chip.isEmpty(), "the first game's chip is not on show in the list, so there is nothing to point at");
-        QRect quietChip;
-        int quietRow = -1;
-        for (int i = 2; i < pList->count(); ++i) {
-            quietChip = onShow(i);
-            if (!quietChip.isEmpty()) {
-                quietRow = i;
-                break;
-            }
-        }
-        QVERIFY2(!quietChip.isEmpty(), "no second chip is on show in the list, so nothing says the ring is only on the row being pointed at");
 
-        // haloInk(), not the raw accent: the delegate walks it to the quiet floor against the list
-        const QColor accent = pDelegate->haloInk();
-        // The top edge's middle is a straight run of the ring; 1px above the
-        // picture is the gap and 1px past the gap is the ring
-        const auto abovePicture = [&](const QRect& target, const int by) {
-            return pList->viewport()->mapTo(pDialog, QPoint(target.center().x(), target.top() - by));
-        };
-        const QPoint ringPoint = abovePicture(chip, ProfileChipDelegate::scmChipHaloGap + 1);
-        const QPoint gapPoint = abovePicture(chip, 1);
-        const QPoint quietPoint = abovePicture(quietChip, ProfileChipDelegate::scmChipHaloGap + 1);
+        const QColor before = readAt(pDialog->grab().toImage());
 
-        QColor beforeRead;
-        const QImage beforeShot = pDialog->grab().toImage();
-        const int beforeHover = nearestToAccent(beforeShot, ringPoint, accent, &beforeRead);
-
-        // A hover event rather than a mouse move: QAbstractItemView answers
-        // HoverMove with setHoverIndex() and ignores a plain move, so
-        // QTest::mouseMove() leaves the chip reading its own fill
-        const QPoint centre = chip.center();
+        const QPoint centre = row0.center();
         QHoverEvent arrive(QEvent::HoverMove, QPointF(centre), pList->viewport()->mapToGlobal(QPointF(centre)), QPointF(-1, -1));
         QApplication::sendEvent(pList->viewport(), &arrive);
         QCoreApplication::processEvents();
 
-        QColor ringRead;
-        QColor gapRead;
-        QColor quietRead;
-        const QImage hoveredShot = pDialog->grab().toImage();
-        const int ring = nearestToAccent(hoveredShot, ringPoint, accent, &ringRead);
-        const int gap = nearestToAccent(hoveredShot, gapPoint, accent, &gapRead);
-        const int quiet = nearestToAccent(hoveredShot, quietPoint, accent, &quietRead);
-        qInfo().noquote()
-                << qsl("  the hovered chip is %1x%2 at %3,%4; %5px over it reads %6 (%7 from the accent %8), 1px over it %9 (%10), and the same place over the chip on row %11 reads %12 (%13)")
-                           .arg(chip.width())
-                           .arg(chip.height())
-                           .arg(chip.left())
-                           .arg(chip.top())
-                           .arg(ProfileChipDelegate::scmChipHaloGap + 1)
-                           .arg(ringRead.name())
-                           .arg(ring)
-                           .arg(accent.name(), gapRead.name())
-                           .arg(gap)
-                           .arg(quietRow)
-                           .arg(quietRead.name())
-                           .arg(quiet);
-
-        QVERIFY2(beforeHover > scmHairlineInkSlack,
-                 qPrintable(qsl("the chip already reads the accent %1 over it with no pointer on it, so the reading says nothing about the ring").arg(beforeRead.name())));
-        QVERIFY2(ring <= scmHairlineInkSlack,
-                 qPrintable(qsl("%1px over the hovered chip reads %2 rather than the design's accent %3, %4 away, so there is no ring standing off it")
-                                    .arg(ProfileChipDelegate::scmChipHaloGap + 1)
-                                    .arg(ringRead.name(), accent.name())
-                                    .arg(ring)));
-        QVERIFY2(gap > scmHairlineInkSlack,
-                 qPrintable(qsl("1px over the hovered chip reads the accent %1 too, so the ring sits on the picture's own edge rather than standing %2px off it")
-                                    .arg(gapRead.name())
-                                    .arg(ProfileChipDelegate::scmChipHaloGap)));
-        QVERIFY2(quiet > scmHairlineInkSlack,
-                 qPrintable(qsl("the chip on row %1 reads the accent %2 over it with no pointer on it, so the ring is on every chip rather than the one being pointed at")
-                                    .arg(quietRow)
-                                    .arg(quietRead.name())));
+        const QColor during = readAt(pDialog->grab().toImage());
+        QVERIFY2(during != before, qPrintable(qsl("Hovering row 0 did not wash its surface (stayed %1)").arg(before.name())));
 
         QHoverEvent leave(QEvent::HoverLeave, QPointF(-1, -1), pList->viewport()->mapToGlobal(QPoint(-1, -1)), QPointF(centre));
         QApplication::sendEvent(pList->viewport(), &leave);
         QCoreApplication::processEvents();
 
-        QColor leftRead;
-        const QImage leftShot = pDialog->grab().toImage();
-        const int left = nearestToAccent(leftShot, ringPoint, accent, &leftRead);
-        qInfo().noquote() << qsl("  with the pointer gone it reads %1, %2 from the accent").arg(leftRead.name()).arg(left);
-        QVERIFY2(left > scmHairlineInkSlack, qPrintable(qsl("the chip still reads the accent %1 over it with the pointer off the list, so the ring is not hover only").arg(leftRead.name())));
-
         pTabs->setCurrentIndex(0);
         QCoreApplication::processEvents();
     }
 
-    // The hover ring's shape and place in green: a solid frame filling the gap met the picture's rounded corner,
-    // and the list showed through both antialiased edges there as a dark seam
-    void test_theChosenChipCarriesTheGreenRing()
+    void test_theChosenRowCarriesTheAccentBarAndWash()
     {
         auto* pDialog = dialog();
         QVERIFY2(pDialog, "No connection dialog to test against");
         auto* pList = pDialog->listWidget_profiles;
-        auto* pDelegate = qobject_cast<ProfileChipDelegate*>(pList->itemDelegate());
-        QVERIFY2(pDelegate, "the games list carries no chip delegate, so nothing is there to draw the ring");
+        QVERIFY2(pList->styleSheet().contains(qsl("::item:selected")), "the games list carries no selected-row rule");
 
         selectTheTestProfile();
         const auto items = pDialog->findData(*pList, mProfile, dlgConnectionProfiles::csmNameRole);
@@ -785,115 +718,63 @@ private slots:
         QCoreApplication::processEvents();
 
         const QRect row = pList->visualItemRect(items.first());
-        const QRect chip = pDelegate->chipRect(pList, pList->indexFromItem(items.first()));
-        QVERIFY2(!chip.isEmpty() && pList->viewport()->rect().contains(chip), "the chosen profile's chip is not on show in the list, so there is nothing to read");
+        QVERIFY2(!row.isEmpty() && pList->viewport()->rect().contains(row), "the chosen row is not visible");
 
-        const QColor green = pDelegate->chosenInk();
-        QVERIFY2(qAbs(green.hueF() - uiDesign::scmStateHue_update) < 0.05,
-                 qPrintable(qsl("the chosen ring's ink %1 has hue %2, not the update green's %3").arg(green.name()).arg(green.hueF()).arg(uiDesign::scmStateHue_update)));
-        QVERIFY2(TestPixels::distance(green, pDelegate->haloInk()) > 3 * scmHairlineInkSlack,
-                 qPrintable(qsl("the chosen ring's %1 is too near the hover ring's %2 to tell the two apart").arg(green.name(), pDelegate->haloInk().name())));
-
-        const auto offPicture = [&](const int above, const int below) {
-            return pList->viewport()->mapTo(pDialog, QPoint(chip.center().x(), above ? chip.top() - above : chip.bottom() + below));
-        };
-        const int ringOffset = ProfileChipDelegate::scmChipHaloGap + 1;
-        const QPoint ringPoint = offPicture(ringOffset, 0);
-        const QPoint gapPoint = offPicture(1, 0);
-        const QPoint underRingPoint = offPicture(0, ringOffset);
-        // Past the ring's room is where the platform's selection highlight would fill the row
-        const QPoint pastTheRingPoint = offPicture(0, scmHaloRoom + 3);
-
-        QColor ringRead;
-        QColor gapRead;
-        QColor underRead;
-        QColor pastRead;
+        const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
         const QImage shot = pDialog->grab().toImage();
-        const int ring = nearestToAccent(shot, ringPoint, green, &ringRead);
-        const int gap = nearestToAccent(shot, gapPoint, green, &gapRead);
-        const int under = nearestToAccent(shot, underRingPoint, green, &underRead);
-        const int past = nearestToAccent(shot, pastTheRingPoint, green, &pastRead);
-        qInfo().noquote() << qsl("  the chosen row is %1x%2 and its chip %3x%4; %5px over the picture reads %6 (%7 from the green %8), 1px over it %9 (%10), %5px under it %11 (%12) and %13px "
-                                 "under it %14 (%15)")
-                                     .arg(row.width())
-                                     .arg(row.height())
-                                     .arg(chip.width())
-                                     .arg(chip.height())
-                                     .arg(ringOffset)
-                                     .arg(ringRead.name())
-                                     .arg(ring)
-                                     .arg(green.name(), gapRead.name())
-                                     .arg(gap)
-                                     .arg(underRead.name())
-                                     .arg(under)
-                                     .arg(scmHaloRoom + 3)
-                                     .arg(pastRead.name())
-                                     .arg(past);
+        // Leading 3px accent bar painted by uiDesign::paintAccentBar()
+        const QPoint barPoint = pList->viewport()->mapTo(pDialog, QPoint(row.left() + 1, row.center().y()));
+        QColor barRead;
+        const int barDist = nearestToAccent(shot, barPoint, tokens.accent, &barRead);
+        QVERIFY2(barDist <= scmHairlineInkSlack, qPrintable(qsl("Selected row leading bar reads %1 rather than accent %2 (%3 away)").arg(barRead.name(), tokens.accent.name()).arg(barDist)));
 
-        // A view repaints only an item's own rect as the pointer moves on or off
-        // it, so a ring drawn outside it is left behind as a fragment
-        const QSize needed = pList->iconSize() + QSize(2 * scmHaloRoom, 2 * scmHaloRoom);
-        QVERIFY2(row.width() >= needed.width() && row.height() >= needed.height(),
-                 qPrintable(qsl("the chosen row is %1x%2, which does not hold the %3x%4 its ring needs, so the ring is painted outside the rectangle the view repaints")
-                                    .arg(row.width())
-                                    .arg(row.height())
-                                    .arg(needed.width())
-                                    .arg(needed.height())));
-        QVERIFY2(ring <= scmHairlineInkSlack,
-                 qPrintable(qsl("%1px over the chosen chip reads %2 rather than the green %3, %4 away, so it carries no ring").arg(ringOffset).arg(ringRead.name(), green.name()).arg(ring)));
-        QVERIFY2(gap > scmHairlineInkSlack,
-                 qPrintable(qsl("1px over the chosen chip reads the green %1 too, so the ring sits on the picture's own edge rather than standing %2px off it as the hover ring does")
-                                    .arg(gapRead.name())
-                                    .arg(ProfileChipDelegate::scmChipHaloGap)));
-        QVERIFY2(under <= scmHairlineInkSlack,
-                 qPrintable(qsl("%1px under the chosen chip reads %2 rather than the green %3, %4 away, so the ring does not go all the way round the picture")
-                                    .arg(ringOffset)
-                                    .arg(underRead.name(), green.name())
-                                    .arg(under)));
-        QVERIFY2(past > scmHairlineInkSlack,
-                 qPrintable(qsl("%1px under the chosen chip still reads the green %2, so something is painted under the row past the ring's own %3px")
-                                    .arg(scmHaloRoom + 3)
-                                    .arg(pastRead.name())
-                                    .arg(scmHaloRoom)));
+        // Selected row background wash inside the row clear of text/thumbnail
+        const QColor expectedWash = uiDesign::blend(tokens.field, tokens.accent, uiDesign::scmAccentWashStrength);
+        const QPoint washPoint = pList->viewport()->mapTo(pDialog, QPoint(row.right() - 40, row.bottom() - 4));
+        QColor washRead;
+        const int washDist = nearestToAccent(shot, washPoint, expectedWash, &washRead);
+        QVERIFY2(washDist <= scmHairlineInkSlack, qPrintable(qsl("Selected row surface reads %1 rather than accent wash %2 (%3 away)").arg(washRead.name(), expectedWash.name()).arg(washDist)));
     }
 
     void test_anAppearanceChangeRedrawsTheFields()
     {
         auto* pDialog = dialog();
         QVERIFY2(pDialog, "No connection dialog to test against");
+        auto* pInspector = pDialog->findChild<QWidget*>(qsl("connectionInspectorScroll"));
+        QVERIFY(pInspector);
 
         const bool wasDark = MudletApp::darkMode();
-        const QString before = pDialog->tab_connection_info->styleSheet();
+        const QString before = pInspector->styleSheet();
 
         TestPixels::setAppearanceAndWait(wasDark ? enums::Appearance::light : enums::Appearance::dark);
 
-        const QString after = pDialog->tab_connection_info->styleSheet();
-        QVERIFY2(after != before, "the appearance moved and the tab's sheet did not, so nothing re-ran the style pass");
-        QVERIFY2(after.contains(uiDesign::themeTokens().field.name()), "the tab's sheet was rebuilt without the field surface of the appearance it was rebuilt in");
+        const QString after = pInspector->styleSheet();
+        QVERIFY2(after != before, "the appearance moved and the inspector's sheet did not, so nothing re-ran the style pass");
+        QVERIFY2(after.contains(uiDesign::themeTokens().field.name()), "the inspector's sheet was rebuilt without the field surface of the appearance it was rebuilt in");
 
         TestPixels::setAppearanceAndWait(wasDark ? enums::Appearance::dark : enums::Appearance::light);
     }
 
-    // setupUi() polishes the Connect-to page before its sheet is set and the
-    // Options page after, with the dialog; a label or checkbox polished under a
-    // sheet took its class font's face rather than the dialog's
+    // Labels, fields, combos and checkboxes inside the single-scroll inspector must follow the dialog's font
     void test_bothTabsReadInTheDialogsFont()
     {
         auto* pDialog = dialog();
         QVERIFY2(pDialog, "No connection dialog to test against");
 
         QString mismatch = tabFontMismatch(pDialog);
-        QVERIFY2(mismatch.isEmpty(), qPrintable(qsl("with the Connect-to tab showing: %1").arg(mismatch)));
+        QVERIFY2(mismatch.isEmpty(), qPrintable(qsl("with the startup disclosure collapsed: %1").arg(mismatch)));
 
-        pDialog->tabWidget_connectionInfo->setCurrentWidget(pDialog->tab_options);
+        auto* pDisclosure = pDialog->findChild<QToolButton*>(qsl("connectionStartupDisclosure"));
+        QVERIFY(pDisclosure);
+        pDisclosure->setChecked(true);
         QCoreApplication::processEvents();
         mismatch = tabFontMismatch(pDialog);
-        QVERIFY2(mismatch.isEmpty(), qPrintable(qsl("on the Options tab: %1").arg(mismatch)));
+        QVERIFY2(mismatch.isEmpty(), qPrintable(qsl("with the startup disclosure expanded: %1").arg(mismatch)));
 
-        pDialog->tabWidget_connectionInfo->setCurrentWidget(pDialog->tab_connection_info);
+        pDisclosure->setChecked(false);
         QCoreApplication::processEvents();
         mismatch = tabFontMismatch(pDialog);
-        QVERIFY2(mismatch.isEmpty(), qPrintable(qsl("back on the Connect-to tab: %1").arg(mismatch)));
+        QVERIFY2(mismatch.isEmpty(), qPrintable(qsl("after collapsing the startup disclosure: %1").arg(mismatch)));
 
         // The validator marks a field, and clears the mark, by polishing it again
         selectTheTestProfile();

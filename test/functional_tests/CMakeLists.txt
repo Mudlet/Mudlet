@@ -140,6 +140,7 @@ set(WINDOW_GROUP_TEST_SOURCES
 set(PROFILE_GROUP_TEST_SOURCES
     CloseDuringProfileLoadTest.cpp
     ConfigDirOverrideTest.cpp
+    ConnectionDialogBadgesAndArtworkTest.cpp
     ConnectionDialogCrashTest.cpp
     ConnectionDialogDateFormatTest.cpp
     ConnectionDialogEscapeTest.cpp

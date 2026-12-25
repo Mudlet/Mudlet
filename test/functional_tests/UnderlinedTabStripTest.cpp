@@ -589,21 +589,7 @@ private:
                      rightIn(mpConnection->listWidget_profiles, mpConnection)};
     }
 
-    // The first word stands over the form's first label, and the hairline runs to the far side of the page
-    Strip formStrip() const
-    {
-        QTabWidget* pTabs = mpConnection->tabWidget_connectionInfo;
-        const QWidget* pLabel = mpConnection->label_profileName;
-        const QWidget* pPage = mpConnection->tab_connection_info;
-        const bool rtl = pTabs->layoutDirection() == Qt::RightToLeft;
-        return Strip{qsl("the connection window's form"),
-                     pTabs->tabBar(),
-                     mpConnection,
-                     rtl ? leftIn(pPage, mpConnection) : leftIn(pLabel, mpConnection),
-                     rtl ? rightIn(pLabel, mpConnection) : rightIn(pPage, mpConnection)};
-    }
-
-    QList<Strip> everyStrip() const { return {notepadStrip(), packagesStrip(), gamesStrip(), formStrip()}; }
+    QList<Strip> everyStrip() const { return {notepadStrip(), packagesStrip(), gamesStrip()}; }
 
     // theme-fixed: a script's sheet writes colours of its own, and these are what its tabs are read against
     static QColor scriptTabFill() { return QColor(0x33, 0x33, 0x33); }
@@ -783,25 +769,19 @@ private:
         QVERIFY2(inside != outside, qPrintable(qsl("the +'s hover wash reaches into its margin (%1 both inside and out), so the box is not where its sheet says%2").arg(inside.name(), where)));
     }
 
-    // The spacing under the games strip keeps the list's frame off the hairline
+    // The spacing under the games strip keeps the controls/list off the hairline
     void readTheGamesListsSpacing()
     {
         const Strip strip = gamesStrip();
-        const int listTop = mpConnection->listWidget_profiles->mapTo(mpConnection, QPoint(0, 0)).y();
+        QWidget* pBelowStrip = mpConnection->findChild<QWidget*>(qsl("connectionListControls"));
+        if (!pBelowStrip || !pBelowStrip->isVisible()) {
+            pBelowStrip = mpConnection->listWidget_profiles;
+        }
+        const int listTop = pBelowStrip->mapTo(mpConnection, QPoint(0, 0)).y();
         const int gap = listTop - (hairlineRow(strip) + 1);
         QVERIFY2(gap == uiDesign::scmTabPaneInset,
-                 qPrintable(qsl("the games list starts %1px under the hairline on row %2 rather than the strip's inset, %3")
+                 qPrintable(qsl("the games controls start %1px under the hairline on row %2 rather than the strip's inset, %3")
                                     .arg(QString::number(gap), QString::number(hairlineRow(strip)), QString::number(uiDesign::scmTabPaneInset))));
-    }
-
-    // With no inset the form's strip starts on the tab widget's own edge, the line the box under the form stands on
-    void readTheFormStripsInset()
-    {
-        QTabWidget* pTabs = mpConnection->tabWidget_connectionInfo;
-        const QRect bar = pTabs->tabBar()->geometry();
-        const bool rtl = pTabs->layoutDirection() == Qt::RightToLeft;
-        const int inset = rtl ? pTabs->width() - 1 - bar.right() : bar.left();
-        QVERIFY2(!inset, qPrintable(qsl("the form's strip stands %1px in from the tab widget's %2 edge, where it starts with no inset").arg(QString::number(inset), rtl ? qsl("right") : qsl("left"))));
     }
 
     // Given its size hint the tab widget lays its pages out at theirs, with no band under them and nothing cut short,
@@ -1224,26 +1204,8 @@ private slots:
         readTheGamesListsSpacing();
     }
 
-    void test_theConnectionWindowsForm()
-    {
-        readInBothAppearances([this]() {
-            return formStrip();
-        });
-        if (QTest::currentTestFailed()) {
-            return;
-        }
-        readTheFormStripsInset();
-    }
-
-    // Either window can size itself from its tab widget
-    void test_eachWindowsTabWidgetHintsWhatItsPagesNeed()
-    {
-        readTheTabWidgetsSize(mpNotepad->tabWidget, uiDesign::scmTabPaneInset, qsl("the notepad's tab widget"));
-        if (QTest::currentTestFailed()) {
-            return;
-        }
-        readTheTabWidgetsSize(mpConnection->tabWidget_connectionInfo, 0, qsl("the connection window's form"));
-    }
+    // The notepad's tab widget sizes itself from its pages
+    void test_eachWindowsTabWidgetHintsWhatItsPagesNeed() { readTheTabWidgetsSize(mpNotepad->tabWidget, uiDesign::scmTabPaneInset, qsl("the notepad's tab widget")); }
 
     // As a dialog on the recipe gets it: with no inset or the default, with a corner widget or none, either way round
     void test_aTabWidgetOnTheRecipeHintsWhatItsPagesNeed()
@@ -1372,10 +1334,6 @@ private slots:
         if (QTest::currentTestFailed()) {
             return;
         }
-        readTheScriptsStrip(formStrip(), mpConnection);
-        if (QTest::currentTestFailed()) {
-            return;
-        }
         readStrip(notepadStrip(), qsl("the current"));
         if (QTest::currentTestFailed()) {
             return;
@@ -1388,10 +1346,6 @@ private slots:
         mpConnection->setStyleSheet(QString());
         TestPixels::settle();
         readStrip(gamesStrip(), qsl("the current"));
-        if (QTest::currentTestFailed()) {
-            return;
-        }
-        readStrip(formStrip(), qsl("the current"));
     }
 
     // setProfileStyleSheet() sets the profile's sheet on the notepad's window
@@ -1515,10 +1469,6 @@ private slots:
         if (QTest::currentTestFailed()) {
             return;
         }
-        readStrip(formStrip(), qsl("light"));
-        if (QTest::currentTestFailed()) {
-            return;
-        }
 
         readTheAddButton();
         if (QTest::currentTestFailed()) {
@@ -1530,15 +1480,7 @@ private slots:
         if (QTest::currentTestFailed()) {
             return;
         }
-        readTheFormStripsInset();
-        if (QTest::currentTestFailed()) {
-            return;
-        }
         readTheTabWidgetsSize(mpNotepad->tabWidget, uiDesign::scmTabPaneInset, qsl("the notepad's tab widget"));
-        if (QTest::currentTestFailed()) {
-            return;
-        }
-        readTheTabWidgetsSize(mpConnection->tabWidget_connectionInfo, 0, qsl("the connection window's form"));
     }
 };
 

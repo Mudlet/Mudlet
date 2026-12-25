@@ -147,6 +147,10 @@ private slots:
         QVERIFY2(firstTab >= 0, "the first profile is not in the main window");
         QVERIFY2(mudlet::self()->windowTitle().startsWith(mFirstProfile), "the main window title does not name the profile it is left showing, so clearing it cannot be told from doing nothing");
 
+        auto* pEmptyState = mudlet::self()->findChild<QWidget*>(qsl("mainWindowEmptyState"));
+        QVERIFY2(pEmptyState != nullptr, "expected empty main window state widget to exist");
+        QVERIFY2(!pEmptyState->isVisibleTo(mudlet::self()), "empty main window state must stay hidden while a profile is open in the main window");
+
         mudlet::self()->slot_closeProfileRequested(firstTab);
         QVERIFY2(QTest::qWaitFor(
                          [this]() {
@@ -159,6 +163,12 @@ private slots:
         // old title reset only fired when nothing was loaded anywhere
         QVERIFY2(HostManager::self()->getHost(mSecondProfile), "the detached profile closed too, so an empty title proves nothing");
         QCOMPARE(mudlet::self()->windowTitle(), MudletApp::scmVersion());
+        QVERIFY2(QTest::qWaitFor(
+                         [pEmptyState]() {
+                             return pEmptyState->isVisibleTo(mudlet::self());
+                         },
+                         2s),
+                 "empty main window state should reappear once the main window holds zero open profiles");
     }
 };
 

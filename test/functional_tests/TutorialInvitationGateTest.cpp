@@ -107,7 +107,8 @@ private slots:
         // having no saved profiles puts the welcome message up on its way
         // through fillout_form(); picking a game takes it back down again
         QVERIFY2(!dlg->welcome_message->isVisibleTo(dlg), "the invitation must not be left over next to the games list");
-        QVERIFY2(dlg->tabWidget_connectionInfo->isVisibleTo(dlg), "the connection details belong on screen for the selected game");
+        auto* inspector = dlg->findChild<QWidget*>(qsl("connectionInspectorScroll"));
+        QVERIFY2(inspector && inspector->isVisibleTo(dlg), "the connection inspector belongs on screen for the selected game");
         auto* startButton = dlg->findChild<QPushButton*>(qsl("startTutorialButton"));
         auto* connectButton = dlg->findChild<QPushButton*>(qsl("connectButton"));
         QVERIFY(startButton);

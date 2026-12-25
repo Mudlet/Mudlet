@@ -2413,27 +2413,36 @@ Stylesheets select on these; setting one after the widget is shown needs an
 | `aboutRestingText` | What a Copy button reads when it is not saying "Copied" |
 | `aboutRichText` | The text a label was given, before its links were inked |
 
-...and the connection dialog's one, with a `connection*` prefix. The two tabs
-of that window and every button on it have been through the design;
-`applyConnectionShellStyle()` builds two sheets, one set on each tab page rather
-than on the tab widget - which would take the tab bar with it - and one set on
-each of the two containers that hold buttons, `profileAdminArea` (Remove, Copy,
-New) and `widget_bottom` (the skip button and the button box):
+...and the connection dialog's one, with a `connection*` prefix. The whole window
+now follows the design language (`page` window and right inspector column, `pane`
+left profile column separated by a `uiDesign::GripSplitter`, `card` inspector panels
+and filter chips, and `field` list well and text inputs). `applyConnectionShellStyle()`
+styles `gamesTabBar`, `connectionListControls`, `listWidget_profiles`,
+`connectionInspectorScroll`, `connectionQuickConnectBar`, `profileAdminArea`,
+`widget_bottom`, and `notificationArea` individually — never the dialog itself, so a
+profile's Lua stylesheet on show cannot override the design tokens:
 
-| Property | Meaning |
+| Property / Name | Meaning |
 | --- | --- |
-| `connectionFieldState` | What the validator has to say about this field: `error`, and absent while the field is fine |
-| `uiMenuButton` | Shared, not this window's: on Copy, which stays a `QToolButton` so its trailing half can open a menu - see "Buttons" |
+| `connectionSplitter` | Resizable `uiDesign::GripSplitter` separating `widget_topLeft` (`pane` via `scmProp_paneTone`) and `widget_topRight` (`page`), persisted under `connectionDialogGeometry` / `connectionDialogSplitterState` |
+| `connectionListControls` | Live search bar (`connectionSearchInput`), per-tab natural sort selector (`connectionSortCombo`), 3-way view density switcher (`connectionDensityList` / `Compact` / `Cards`), quick filter chips (`connectionFilterChip`), Discover facets (`connectionDiscoverFacetsBar`), and auto-surfaced personal `#tag` filters |
+| `connectionInspectorScroll` | Single-scroll inspector housing `connectionInspectorHeader` (full-width framed banner, title, recency, pin/archive controls), `connectionNewProfileBanner` (clean draft creation sheet with optional template), `connectionCardCredentials` (unified server + sign-in with `connectionKeychainBadge` and zero-shift `connectionInlineError` captions), `connectionTagsCard` (`uiDesign::ChipRow`), collapsible `connectionCardStartup` (`uiDesign::disclosureButtonStyleSheet()`), read-only `connectionAboutGameCard`, and separate `connectionPersonalNotesCard` |
+| `connectionQuickConnectBar` | Inline Quick Connect footer strip accepting `host:port`, `host port`, `[ipv6]:port`, and `telnet://`/`telnets://`/`tls://`/`ssl://` URIs with duplicate-server detection and optional temporary profile auto-cleanup |
+| `connectionFieldState` | What the validator has to say about a `QLineEdit`: `"error"`, and absent while the field is fine |
+| `connectionInlineError` | Zero-shift (`retainSizeWhenHidden`) caption `QLabel` directly under Profile name, Server address, and Port in `uiDesign::readableOn(card, errorInk)` |
+| `connectionDropActive` | Set on `listWidget_profiles` while dragging a local `.zip` archive over the window to show a dashed accent dropzone highlight |
+| `uiMenuButton` | Shared, not this window's: on Copy, New, Pin, and Archive tool buttons — see "Buttons" |
 
 The buttons the button box builds at runtime are named so that a test can
 reach them: `connectButton`, `offlineButton` and `startTutorialButton`. Connect
 is a plain button marked by a semibold word, since an accent fill beside two
 plain buttons reads as one held down, and it keeps `setDefault(true)`, so Return
-means Connect. Start Tutorial is up only on the first-launch invitation, in
-place of Connect and Offline, as the one act that screen exists for: it carries
-`uiDesign::scmProp_primaryButton`, as the package exporter's Export button
-does, and takes the default and the focus while the invitation is up, handing
-the default back to Connect when it gives way to the games list.
+means Connect (or Switch to tab when the profile is already open). Start Tutorial
+is up only on the first-launch invitation, in place of Connect and Offline, as the
+one act that screen exists for: it carries `uiDesign::scmProp_primaryButton`, as
+does `connectionCreateProfileButton` while the New Profile creation sheet is active.
+`connectionImportButton` sits visibly beside `new_profile_button` in `profileAdminArea`
+while keeping New's split menu actions (`newProfile`, `importProfiles`) intact.
 
 A field holding a value that cannot be changed carries no property of its own.
 It is drawn by the `:read-only` pseudo-state, which Qt evaluates at paint time,

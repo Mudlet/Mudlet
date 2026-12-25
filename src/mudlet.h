@@ -284,6 +284,9 @@ public:
     void restyleToolBarIcons();
     QMenu* replaceAboutWithUpdateButton(const QString& toolTip);
     void restyleMainToolBar();
+    void restyleEmptyMainWindow();
+    void updateEmptyMainWindowVisibility();
+    void refreshEmptyMainWindowRecents();
     void restyleMenuBar();
     static QString toolBarShellStyleSheet(const QString& barSelector);
     static bool sheetStylesToolBars(const QString& sheet);
@@ -786,6 +789,8 @@ private:
     QPointer<QToolButton> mpButtonConnect;
     QPointer<QToolButton> mpButtonDiscord;
     QPointer<QToolButton> mpButtonMute;
+    void buildEmptyMainWindowState();
+    void openQuickConnectFromEmptyState();
     void refreshMicrophoneMarkers();
     QPointer<QToolButton> mpButtonPackageManagers;
     QHBoxLayout* mpHBoxLayout_profileContainer = nullptr;
@@ -827,6 +832,13 @@ private:
     QPointer<QToolBar> mpToolBarReplay;
     QPointer<TUiTour> mpUiTour;
     QWidget* mpWidget_profileContainer = nullptr;
+    QWidget* mpEmptyMainWindowState = nullptr;
+    QLabel* mpEmptyStateEmblem = nullptr;
+    QLabel* mpEmptyStateHints = nullptr;
+    QWidget* mpEmptyRecentsSection = nullptr;
+    QHBoxLayout* mpEmptyRecentsRow = nullptr;
+    QPushButton* mpEmptyOpenProfilesBtn = nullptr;
+    QPushButton* mpEmptyQuickConnectBtn = nullptr;
     // read-only value to see if the interface is light or dark. To set the value,
     // use setAppearance instead
     bool mInvertMapZoom = false; // true = old behavior (inverted), false = modern behavior (non-inverted)

@@ -156,13 +156,21 @@ private slots:
         auto* pTabBar = pDialog->findChild<QTabBar*>(qsl("gamesTabBar"));
         QVERIFY(pTabBar);
 
-        pTabBar->setCurrentIndex(0); // "My games"
+        pTabBar->setCurrentIndex(0); // "My profiles"
         pDialog->fillout_form();
-        verifyEntryIsListedWithoutArtwork(pDialog, mSelfTest, qsl("'My games'"));
+        verifyEntryIsListedWithoutArtwork(pDialog, mSelfTest, qsl("'My profiles'"));
 
-        pTabBar->setCurrentIndex(1); // "All games"
+        // Player-facing Discover games excludes the self-test ghost slot by default
+        MudletApp::getQSettings()->remove(qsl("connectionDialogShowSelfTest"));
+        pTabBar->setCurrentIndex(1); // "Discover games"
         pDialog->fillout_form();
-        verifyEntryIsListedWithoutArtwork(pDialog, mSelfTest, qsl("'All games'"));
+        QVERIFY2(!listedItem(pDialog, mSelfTest), "Discover games must not show a ghost self-test slot unless connectionDialogShowSelfTest is enabled");
+
+        // Explicit developer preference surfaces it cleanly without artwork or warning
+        MudletApp::getQSettings()->setValue(qsl("connectionDialogShowSelfTest"), true);
+        pDialog->fillout_form();
+        verifyEntryIsListedWithoutArtwork(pDialog, mSelfTest, qsl("'Discover games' (developer opt-in)"));
+        MudletApp::getQSettings()->remove(qsl("connectionDialogShowSelfTest"));
 
         pDialog->deleteLater();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
@@ -189,10 +197,16 @@ private slots:
         QVERIFY2(!listedItem(pDialog, mSelfTest), "outside a debug build 'My games' lists the self-test entry only once it has profile data on disk - 'All games' lists it either way");
 #endif
 
-        // "All games" offers it from the catalog in every build
-        pTabBar->setCurrentIndex(1); // "All games"
+        // Discover games excludes the ghost self-test slot by default; developer opt-in shows it without artwork
+        MudletApp::getQSettings()->remove(qsl("connectionDialogShowSelfTest"));
+        pTabBar->setCurrentIndex(1); // "Discover games"
         pDialog->fillout_form();
-        verifyEntryIsListedWithoutArtwork(pDialog, mSelfTest, qsl("'All games'"));
+        QVERIFY2(!listedItem(pDialog, mSelfTest), "Discover games must exclude the ghost self-test slot by default");
+
+        MudletApp::getQSettings()->setValue(qsl("connectionDialogShowSelfTest"), true);
+        pDialog->fillout_form();
+        verifyEntryIsListedWithoutArtwork(pDialog, mSelfTest, qsl("'Discover games' (developer opt-in)"));
+        MudletApp::getQSettings()->remove(qsl("connectionDialogShowSelfTest"));
 
         pDialog->deleteLater();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
@@ -214,20 +228,22 @@ private slots:
         QListWidgetItem* pItem = listedItem(pDialog, mGameWithArtwork);
         QVERIFY2(pItem, qPrintable(qsl("'%1' is not listed under 'All games' at all").arg(mGameWithArtwork)));
         const QImage drawn = pItem->icon().pixmap(QSize(120, 30)).toImage().convertToFormat(QImage::Format_ARGB32);
-        const QImage expected = (artwork.width() == 120 ? artwork : artwork.scaled(QSize(120, 30), Qt::IgnoreAspectRatio, Qt::SmoothTransformation)).toImage().convertToFormat(QImage::Format_ARGB32);
+        const QImage expected =
+                (artwork.width() == 120 ? artwork : artwork.scaled(QSize(120, 30), Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation)).toImage().convertToFormat(QImage::Format_ARGB32);
         QCOMPARE(drawn.size(), expected.size());
-        // The chip is cut to the design's corner, so the four corner squares are left out of the comparison
+        // The chip is cut to the design's corner and framed by a 1px tokens.border hairline,
+        // so the 1px outer frame and four corner squares are left out of the raw pixel comparison
         const int radius = uiDesign::scmRadiusChip;
         int differing = 0;
-        for (int y = 0; y < drawn.height(); ++y) {
-            for (int x = 0; x < drawn.width(); ++x) {
+        for (int y = 1; y < drawn.height() - 1; ++y) {
+            for (int x = 1; x < drawn.width() - 1; ++x) {
                 const bool inCornerSquare = (x < radius || x >= drawn.width() - radius) && (y < radius || y >= drawn.height() - radius);
                 if (!inCornerSquare && drawn.pixel(x, y) != expected.pixel(x, y)) {
                     ++differing;
                 }
             }
         }
-        QVERIFY2(differing == 0, qPrintable(qsl("'%1' is no longer drawn with its own artwork: %2 pixels inside its corners differ").arg(mGameWithArtwork, QString::number(differing))));
+        QVERIFY2(differing == 0, qPrintable(qsl("'%1' is no longer drawn with its own artwork: %2 pixels inside its border differ").arg(mGameWithArtwork, QString::number(differing))));
 
         pDialog->deleteLater();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
@@ -330,17 +346,23 @@ private slots:
 
         QListWidgetItem* pItem = listedItem(pDialog, mGameWithArtwork);
         QVERIFY2(pItem, qPrintable(qsl("'%1' is not listed under 'All games' at all").arg(mGameWithArtwork)));
-        // sampled clear of the rounded corners, the logo and the name
+        // A custom color tints the compact monogram badge rather than flooding the entire chip
+        const QColor expectedBadgeBg = dlgConnectionProfiles::badgeBackgroundFor(mGameWithArtwork, picked, uiDesign::themeTokens());
         const QImage drawn = pItem->icon().pixmap(QSize(120, 30)).toImage();
-        QVERIFY2(drawn.pixelColor(28, 2) == picked,
-                 qPrintable(qsl("'%1' was given the color %2 but is drawn with %3, so the color picked for it was lost").arg(mGameWithArtwork, picked.name(), drawn.pixelColor(28, 2).name())));
+        QCOMPARE(pItem->data(dlgConnectionProfiles::csmCustomColorRole).value<QColor>(), picked);
+        QVERIFY2(pItem->data(dlgConnectionProfiles::csmIconPathRole).toString().isEmpty(), "custom color should replace the catalog banner artwork");
+        // Inside the top-left of the 22x22 monogram badge (4,4..26,26), clear of the 1px frame and initials
+        QVERIFY2(
+                drawn.pixelColor(6, 6).rgb() == expectedBadgeBg.rgb(),
+                qPrintable(qsl("'%1' was given the color %2 (badge wash %3) but badge interior reads %4").arg(mGameWithArtwork, picked.name(), expectedBadgeBg.name(), drawn.pixelColor(6, 6).name())));
 
         pDialog->listWidget_profiles->setCurrentItem(pItem);
         pDialog->slot_resetCustomIcon();
         QVERIFY2(!colorFile.exists(), "resetting the icon left the custom color behind, so the artwork can never come back");
         pItem = listedItem(pDialog, mGameWithArtwork);
         QVERIFY(pItem);
-        QVERIFY2(pItem->icon().pixmap(QSize(120, 30)).toImage().pixelColor(28, 2) != picked, "resetting the icon still draws the custom color");
+        QVERIFY2(!pItem->data(dlgConnectionProfiles::csmCustomColorRole).isValid(), "resetting the icon kept the custom color role");
+        QCOMPARE(pItem->data(dlgConnectionProfiles::csmIconPathRole).toString(), mArtworkPath);
 
         QDir(MudletApp::getMudletPath(enums::profileHomePath, mGameWithArtwork)).removeRecursively();
         pDialog->deleteLater();

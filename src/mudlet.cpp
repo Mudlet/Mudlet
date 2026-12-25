@@ -1571,6 +1571,7 @@ void mudlet::init()
     mpSplitter_profileContainer->installEventFilter(this);
 
     mpHBoxLayout_profileContainer->addWidget(mpSplitter_profileContainer);
+    buildEmptyMainWindowState();
 
     mpButtonConnect = new QToolButton(this);
     mpButtonConnect->setText(tr("Connect"));
@@ -3577,6 +3578,7 @@ void mudlet::closeHost(const QString& name)
     }
     emit signal_adjustAccessibleNames();
     updateMultiViewControls();
+    updateEmptyMainWindowVisibility();
     // Update main window title since a profile was closed
     updateMainWindowTitle();
 }
@@ -4066,6 +4068,7 @@ void mudlet::addConsoleForNewHost(Host* pH)
         mpCurrentActiveHost->mainConsoleView()->hide();
     }
     mpSplitter_profileContainer->addWidget(pConsole);
+    updateEmptyMainWindowVisibility();
 
     pConsole->show();
 
@@ -5472,6 +5475,295 @@ void mudlet::restyleMainToolBar()
             mpToolBarReplay->setStyleSheet(replaySheet);
         }
     }
+
+    restyleEmptyMainWindow();
+}
+
+void mudlet::buildEmptyMainWindowState()
+{
+    if (!mpWidget_profileContainer || !mpHBoxLayout_profileContainer || mpEmptyMainWindowState) {
+        return;
+    }
+
+    mpEmptyMainWindowState = new QWidget(mpWidget_profileContainer);
+    mpEmptyMainWindowState->setObjectName(qsl("mainWindowEmptyState"));
+    mpEmptyMainWindowState->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+
+    auto* pOuterLayout = new QVBoxLayout(mpEmptyMainWindowState);
+    pOuterLayout->setContentsMargins(24, 24, 24, 24);
+    pOuterLayout->addStretch(1);
+
+    auto* pCenterRow = new QHBoxLayout();
+    pCenterRow->setContentsMargins(0, 0, 0, 0);
+    pCenterRow->addStretch(1);
+
+    auto* pCard = new QFrame(mpEmptyMainWindowState);
+    pCard->setObjectName(qsl("mainWindowEmptyCard"));
+    pCard->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+    pCard->setMaximumWidth(580);
+
+    auto* pCardLayout = new QVBoxLayout(pCard);
+    pCardLayout->setContentsMargins(28, 26, 28, 24);
+    pCardLayout->setSpacing(12);
+
+    mpEmptyStateEmblem = new QLabel(pCard);
+    mpEmptyStateEmblem->setObjectName(qsl("mainWindowEmptyEmblem"));
+    mpEmptyStateEmblem->setFixedSize(64, 64);
+    mpEmptyStateEmblem->setAlignment(Qt::AlignCenter);
+    pCardLayout->addWidget(mpEmptyStateEmblem, 0, Qt::AlignHCenter);
+
+    //: Heading displayed in the empty main window before any game profile is open
+    auto* pTitle = new QLabel(tr("Welcome to Mudlet"), pCard);
+    pTitle->setObjectName(qsl("mainWindowEmptyTitle"));
+    pTitle->setAlignment(Qt::AlignCenter);
+    pTitle->setWordWrap(true);
+    pCardLayout->addWidget(pTitle);
+
+    //: Subtitle displayed in the empty main window explaining how to open a saved profile or quick-connect
+    auto* pSubtitle = new QLabel(tr("Choose a saved world or explore Featured Games in Profile Manager, or jump straight in with Quick Connect."), pCard);
+    pSubtitle->setObjectName(qsl("mainWindowEmptySubtitle"));
+    pSubtitle->setAlignment(Qt::AlignCenter);
+    pSubtitle->setWordWrap(true);
+    pCardLayout->addWidget(pSubtitle);
+
+    auto* pActionRow = new QHBoxLayout();
+    pActionRow->setContentsMargins(0, 6, 0, 4);
+    pActionRow->setSpacing(10);
+    pActionRow->addStretch(1);
+
+    //: Primary button in the empty main window to open the Profile Manager dialog
+    mpEmptyOpenProfilesBtn = new QPushButton(tr("Open Profile Manager"), pCard);
+    mpEmptyOpenProfilesBtn->setObjectName(qsl("mainEmptyOpenProfilesBtn"));
+    mpEmptyOpenProfilesBtn->setProperty(uiDesign::scmProp_primaryButton, true);
+    mpEmptyOpenProfilesBtn->setAutoDefault(false);
+    connect(mpEmptyOpenProfilesBtn, &QPushButton::clicked, this, &mudlet::slot_showConnectionDialog);
+    pActionRow->addWidget(mpEmptyOpenProfilesBtn);
+
+    //: Secondary button in the empty main window to open Profile Manager focused directly on Quick Connect
+    mpEmptyQuickConnectBtn = new QPushButton(tr("Quick Connect"), pCard);
+    mpEmptyQuickConnectBtn->setObjectName(qsl("mainEmptyQuickConnectBtn"));
+    mpEmptyQuickConnectBtn->setAutoDefault(false);
+    connect(mpEmptyQuickConnectBtn, &QPushButton::clicked, this, &mudlet::openQuickConnectFromEmptyState);
+    pActionRow->addWidget(mpEmptyQuickConnectBtn);
+
+    pActionRow->addStretch(1);
+    pCardLayout->addLayout(pActionRow);
+
+    // "Continue playing" recent profiles strip (populated dynamically from saved profiles on disk)
+    mpEmptyRecentsSection = new QWidget(pCard);
+    mpEmptyRecentsSection->setObjectName(qsl("mainEmptyRecentsSection"));
+    auto* pRecentsLayout = new QVBoxLayout(mpEmptyRecentsSection);
+    pRecentsLayout->setContentsMargins(0, 4, 0, 2);
+    pRecentsLayout->setSpacing(6);
+    //: Small section heading on the empty main window above one-click buttons for recently played profiles
+    auto* pRecentsHeading = new QLabel(tr("Continue playing"), mpEmptyRecentsSection);
+    pRecentsHeading->setObjectName(qsl("mainEmptyRecentsHeading"));
+    pRecentsHeading->setAlignment(Qt::AlignCenter);
+    pRecentsLayout->addWidget(pRecentsHeading);
+    mpEmptyRecentsRow = new QHBoxLayout();
+    mpEmptyRecentsRow->setContentsMargins(0, 0, 0, 0);
+    mpEmptyRecentsRow->setSpacing(8);
+    pRecentsLayout->addLayout(mpEmptyRecentsRow);
+    mpEmptyRecentsSection->hide();
+    pCardLayout->addWidget(mpEmptyRecentsSection);
+
+    auto* pDivider = new QFrame(pCard);
+    pDivider->setObjectName(qsl("mainWindowEmptyDivider"));
+    pDivider->setFixedHeight(1);
+    pCardLayout->addWidget(pDivider);
+
+    mpEmptyStateHints = new QLabel(pCard);
+    mpEmptyStateHints->setObjectName(qsl("mainWindowEmptyHints"));
+    mpEmptyStateHints->setAlignment(Qt::AlignCenter);
+    mpEmptyStateHints->setWordWrap(true);
+    pCardLayout->addWidget(mpEmptyStateHints);
+
+    pCenterRow->addWidget(pCard);
+    pCenterRow->addStretch(1);
+    pOuterLayout->addLayout(pCenterRow);
+    pOuterLayout->addStretch(1);
+
+    mpHBoxLayout_profileContainer->addWidget(mpEmptyMainWindowState);
+    restyleEmptyMainWindow();
+    updateEmptyMainWindowVisibility();
+}
+
+void mudlet::restyleEmptyMainWindow()
+{
+    if (!mpEmptyMainWindowState) {
+        return;
+    }
+
+    const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+    const QColor cardBodyInk = uiDesign::readableOn(tokens.card, tokens.text, tokens.text, uiDesign::scmTextMinimumRatio);
+    const QColor cardMutedInk = uiDesign::readableOn(tokens.card, tokens.mutedText, tokens.text, uiDesign::scmTextMinimumRatio);
+    const QColor emblemBg = uiDesign::blend(tokens.card, tokens.accent, uiDesign::scmSoftWashStrength);
+    const QColor emblemInk = uiDesign::readableOn(emblemBg, tokens.accentText, tokens.text, uiDesign::scmQuietMinimumRatio);
+
+    if (mpEmptyStateEmblem) {
+        mpEmptyStateEmblem->setPixmap(uiDesign::themedGlyphPixmap(qsl(":/icons/about-mudlet.svg"), emblemInk, 52, 42, devicePixelRatioF()));
+    }
+
+    if (mpEmptyStateHints) {
+        const QString connectShortcut = mKeySequenceConnect.isEmpty() ? QString() : keySequenceForProse(mKeySequenceConnect);
+        if (!connectShortcut.isEmpty()) {
+            //: Shortcut and import tip shown at the bottom of the empty main window card; %1 is the keyboard shortcut to open Profile Manager (e.g. Alt+C)
+            mpEmptyStateHints->setText(tr("Shortcut: %1 opens Profile Manager \u00b7 Drag a .zip archive onto Profile Manager to import a profile.").arg(connectShortcut));
+        } else {
+            //: Tip shown at the bottom of the empty main window card when no Connect keyboard shortcut is assigned
+            mpEmptyStateHints->setText(tr("Tip: Drag a .zip archive onto Profile Manager to import an existing profile."));
+        }
+    }
+
+    const QString selectorPrefix = qsl("QWidget#mainWindowEmptyState");
+    const QString sheet = uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(mpEmptyMainWindowState), selectorPrefix)
+                          + qsl("QWidget#mainWindowEmptyState { background-color: %1; }"
+                                "QFrame#mainWindowEmptyCard { background-color: %2; border: 1px solid %3; border-radius: %4px; }"
+                                "QLabel#mainWindowEmptyEmblem { background-color: %5; border: 1px solid %6; border-radius: %4px; }"
+                                "QLabel#mainWindowEmptyTitle { color: %7; font-size: %8pt; font-weight: 600; background: transparent; }"
+                                "QLabel#mainWindowEmptySubtitle { color: %9; font-size: %10pt; background: transparent; }"
+                                "QLabel#mainEmptyRecentsHeading { color: %9; font-size: %12pt; font-weight: 600; background: transparent; }"
+                                "QToolButton[mainEmptyRecent=\"true\"] { background-color: %13; color: %7; border: 1px solid %3; border-radius: %14px; padding: 6px 8px; font-size: %12pt; }"
+                                "QToolButton[mainEmptyRecent=\"true\"]:hover { background-color: %15; border-color: %6; }"
+                                "QFrame#mainWindowEmptyDivider { background-color: %11; border: none; }"
+                                "QLabel#mainWindowEmptyHints { color: %9; font-size: %12pt; background: transparent; }")
+                                    .arg(tokens.page.name(),
+                                         tokens.card.name(),
+                                         tokens.border.name(),
+                                         QString::number(uiDesign::scmRadiusPanel),
+                                         emblemBg.name(),
+                                         tokens.accent.name(),
+                                         cardBodyInk.name(),
+                                         QString::number(uiDesign::typeSize(uiDesign::TypeStep::Title)),
+                                         cardMutedInk.name(),
+                                         QString::number(uiDesign::typeSize(uiDesign::TypeStep::Body)),
+                                         tokens.separator.name(),
+                                         QString::number(uiDesign::typeSize(uiDesign::TypeStep::Caption)),
+                                         tokens.pane.name(),
+                                         QString::number(uiDesign::scmRadiusInput),
+                                         tokens.hoverSoft);
+    if (mpEmptyMainWindowState->styleSheet() != sheet) {
+        mpEmptyMainWindowState->setStyleSheet(sheet);
+    }
+    uiDesign::keepClickFocusOffControls(mpEmptyMainWindowState);
+    refreshEmptyMainWindowRecents();
+}
+
+void mudlet::refreshEmptyMainWindowRecents()
+{
+    if (!mpEmptyRecentsSection || !mpEmptyRecentsRow) {
+        return;
+    }
+    while (QLayoutItem* pItem = mpEmptyRecentsRow->takeAt(0)) {
+        if (pItem->widget()) {
+            pItem->widget()->deleteLater();
+        }
+        delete pItem;
+    }
+
+    const QString profilesRoot = MudletApp::getMudletPath(enums::profilesPath);
+    const QDir dir(profilesRoot);
+    if (!dir.exists()) {
+        mpEmptyRecentsSection->hide();
+        return;
+    }
+
+    QStringList archivedList;
+    if (auto* pSettings = MudletApp::getQSettings()) {
+        archivedList = pSettings->value(qsl("connectionDialogArchivedProfiles")).toStringList();
+    }
+
+    struct RecentEntry
+    {
+        QString name;
+        QDateTime lastPlayed;
+    };
+    QList<RecentEntry> candidates;
+    for (const QString& prof : dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+        if (prof == dlgConnectionProfiles::scmSelfTestProfile || archivedList.contains(prof, Qt::CaseInsensitive)) {
+            continue;
+        }
+        const QDateTime played = dlgConnectionProfiles::lastPlayedForProfile(prof);
+        candidates.append({prof, played});
+    }
+    std::sort(candidates.begin(), candidates.end(), [](const RecentEntry& a, const RecentEntry& b) {
+        if (a.lastPlayed.isValid() != b.lastPlayed.isValid()) {
+            return a.lastPlayed.isValid();
+        }
+        if (a.lastPlayed.isValid() && a.lastPlayed != b.lastPlayed) {
+            return a.lastPlayed > b.lastPlayed;
+        }
+        return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
+    });
+
+    if (candidates.isEmpty()) {
+        mpEmptyRecentsSection->hide();
+        return;
+    }
+
+    const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+    const qreal dpr = devicePixelRatioF();
+    const int limit = qMin<int>(4, static_cast<int>(candidates.size()));
+    mpEmptyRecentsRow->addStretch(1);
+    for (int i = 0; i < limit; ++i) {
+        const RecentEntry& entry = candidates.at(i);
+        auto* pBtn = new QToolButton(mpEmptyRecentsSection);
+        pBtn->setObjectName(qsl("mainEmptyRecentBtn_%1").arg(i));
+        pBtn->setProperty("mainEmptyRecent", true);
+        pBtn->setProperty("recentProfileName", entry.name);
+        pBtn->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        pBtn->setIconSize(QSize(32, 32));
+        pBtn->setMinimumWidth(112);
+        pBtn->setMaximumWidth(132);
+        pBtn->setCursor(Qt::PointingHandCursor);
+
+        QPixmap badge;
+        const QString customIconPath = MudletApp::getMudletPath(enums::profileDataItemPath, entry.name, qsl("profileicon"));
+        if (QFileInfo::exists(customIconPath)) {
+            const QPixmap src(customIconPath);
+            if (!src.isNull()) {
+                badge = dlgConnectionProfiles::framedBannerPixmap(src, QSize(32, 32), dpr, tokens.border);
+            }
+        }
+        if (badge.isNull()) {
+            badge = dlgConnectionProfiles::monogramBadgePixmap(entry.name, std::nullopt, QSize(32, 32), dpr, tokens);
+        }
+        pBtn->setIcon(QIcon(badge));
+        const QString rel = entry.lastPlayed.isValid() ? dlgConnectionProfiles::formatRelativeTimestamp(entry.lastPlayed) : QString();
+        const QString shortName = entry.name.size() > 16 ? entry.name.left(15) + QStringLiteral("\u2026") : entry.name;
+        pBtn->setText(rel.isEmpty() ? shortName : qsl("%1\n%2").arg(shortName, rel));
+        //: Tooltip for a one-click recent profile button on the empty main window; %1 is profile name
+        pBtn->setToolTip(utils::richText(tr("Connect to \"%1\"").arg(entry.name)));
+        connect(pBtn, &QToolButton::clicked, this, [this, name = entry.name]() {
+            slot_connectionDialogueFinished(name, true);
+        });
+        mpEmptyRecentsRow->addWidget(pBtn);
+    }
+    mpEmptyRecentsRow->addStretch(1);
+    mpEmptyRecentsSection->show();
+}
+
+void mudlet::updateEmptyMainWindowVisibility()
+{
+    if (!mpEmptyMainWindowState || !mpSplitter_profileContainer) {
+        return;
+    }
+    const bool hasProfileInMainWindow = mpSplitter_profileContainer->count() > 0;
+    if (!hasProfileInMainWindow) {
+        refreshEmptyMainWindowRecents();
+    }
+    mpEmptyMainWindowState->setVisible(!hasProfileInMainWindow);
+    mpSplitter_profileContainer->setVisible(hasProfileInMainWindow);
+}
+
+void mudlet::openQuickConnectFromEmptyState()
+{
+    slot_showConnectionDialog();
+    QTimer::singleShot(0ms, this, [this]() {
+        if (mpConnectionDialog) {
+            mpConnectionDialog->focusQuickConnect();
+        }
+    });
 }
 
 void mudlet::setEditorTreeWidgetIconSize(const int s)
@@ -6447,6 +6739,7 @@ void mudlet::assignKeySequences()
         mpShortcutConnect = new QShortcut(mKeySequenceConnect, this);
         connect(mpShortcutConnect.data(), &QShortcut::activated, this, &mudlet::slot_showConnectionDialog);
         dactionConnect->setShortcut(QKeySequence());
+        restyleEmptyMainWindow();
 
         delete mpShortcutDisconnect.data();
         mpShortcutDisconnect = new QShortcut(mKeySequenceDisconnect, this);
@@ -10014,6 +10307,9 @@ TMainConsole* mudlet::removeConsoleFromSplitter(const QString& profileName)
         }
     }
 
+    if (mpSplitter_profileContainer->count() == 0) {
+        updateEmptyMainWindowVisibility();
+    }
     return console;
 }
 
@@ -10038,6 +10334,7 @@ void mudlet::addConsoleToSplitter(TMainConsole* console, int index)
     } else {
         mpSplitter_profileContainer->insertWidget(index, console);
     }
+    updateEmptyMainWindowVisibility();
 
     // Always show the console initially when adding to main window
     // The proper hide/show logic will be handled by activateProfile() later
@@ -10840,9 +11137,11 @@ bool mudlet::eventFilter(QObject* watched, QEvent* event)
         if (event->type() == QEvent::ChildAdded) {
             // A console's own moves and resizes are where the splitter's layout, a drag of its handle included, shows
             static_cast<QChildEvent*>(event)->child()->installEventFilter(this);
+            QMetaObject::invokeMethod(this, &mudlet::updateEmptyMainWindowVisibility, Qt::QueuedConnection);
         } else if (event->type() == QEvent::ChildRemoved) {
             // Queued: the splitter still lists the child until it has seen the event, and a deleted one is half gone
             QMetaObject::invokeMethod(this, &mudlet::updateProfileTabColumns, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(this, &mudlet::updateEmptyMainWindowVisibility, Qt::QueuedConnection);
         }
         return QMainWindow::eventFilter(watched, event);
     }

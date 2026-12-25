@@ -26,13 +26,17 @@
 
 #include <pugixml.hpp>
 
+#include "ChipRow.h"
+#include "FlowLayout.h"
 #include "GMCPAuthenticator.h"
+#include "GripSplitter.h"
 #include "Host.h"
 #include "HostManager.h"
 #include "LuaInterface.h"
 #include "MudletApp.h"
 #include "MudletWebImport.h"
 #include "TGameDetails.h"
+#include "TelnetUri.h"
 #include "XMLexport.h"
 #include "XMLimport.h"
 #include "discord.h"
@@ -47,82 +51,631 @@
 #include <QDataStream>
 #include <QSaveFile>
 #include <QScopedValueRollback>
+#include <QScrollArea>
 #include <QScrollBar>
 #include <QtConcurrentRun>
 #include <QtMath>
 #include <QtUiTools>
+#include <QAccessible>
 #include <QApplication>
+#include <QButtonGroup>
+#include <QCollator>
 #include <QColorDialog>
+#include <QComboBox>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QDir>
+#include <QDirIterator>
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFontMetrics>
+#include <QHostAddress>
+#include <QFrame>
 #include <QFutureWatcher>
+#include <QHBoxLayout>
+#include <QLineEdit>
 #include <QListView>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPlainTextEdit>
 #include <QPointer>
 #include <QRandomGenerator>
 #include <QSettings>
+#include <QShortcut>
 #include <QSignalBlocker>
+#if !defined(QT_NO_SSL)
+#include <QSslSocket>
+#endif
 #include <QStyle>
 #include <QTabBar>
+#include <QTcpSocket>
 #include <QTime>
 #include <QTimeZone>
+#include <QToolButton>
+#include <QVBoxLayout>
 #include <algorithm>
 #include <array>
+#include <zip.h>
 #include <chrono>
 #include <functional>
 
 using namespace std::chrono_literals;
 
 static constexpr char scmProp_fieldState[] = "connectionFieldState";
+static constexpr char scmProp_filterChip[] = "connectionFilterChip";
+static constexpr char scmProp_inspectorCard[] = "connectionInspectorCard";
+static constexpr char scmProp_cardTitle[] = "connectionCardTitle";
+static constexpr char scmProp_densitySegment[] = "connectionDensitySegment";
+static constexpr char scmProp_dropActive[] = "connectionDropActive";
+static constexpr char scmProp_inlineError[] = "connectionInlineError";
+static constexpr char scmProp_noteLinkChip[] = "connectionNoteLinkChip";
+
+static constexpr char scmSettingsKey_sortMy[] = "connectionDialogSortMy";
+static constexpr char scmSettingsKey_sortAll[] = "connectionDialogSortAll";
+static constexpr char scmSettingsKey_viewModeMy[] = "connectionDialogViewModeMy";
+static constexpr char scmSettingsKey_viewModeAll[] = "connectionDialogViewModeAll";
+static constexpr char scmSettingsKey_pinnedProfiles[] = "connectionDialogPinnedProfiles";
+static constexpr char scmSettingsKey_groupByServer[] = "connectionDialogGroupByServer";
+static constexpr char scmSettingsKey_collapsedServers[] = "connectionDialogCollapsedServers";
+static constexpr char scmSettingsKey_temporaryProfiles[] = "connectionDialogTemporaryProfiles";
+static constexpr char scmSettingsKey_showSelfTest[] = "connectionDialogShowSelfTest";
+static constexpr char scmSettingsKey_dialogGeometry[] = "connectionDialogGeometry";
+static constexpr char scmSettingsKey_splitterState[] = "connectionDialogSplitterState";
+static constexpr char scmSettingsKey_archivedProfiles[] = "connectionDialogArchivedProfiles";
+static constexpr char scmSettingsKey_hiddenCatalogGames[] = "connectionDialogHiddenCatalogGames";
+static constexpr char scmSettingsKey_liveServerStatus[] = "connectionDialogLiveServerStatus";
+static constexpr char scmSettingsGroup_lastPlayed[] = "connectionDialogLastPlayed";
+static constexpr char scmSettingsGroup_playCount[] = "connectionDialogPlayCount";
 
 static constexpr int scmProfileChipWidth = 120;
 static constexpr int scmProfileChipHeight = 30;
+static constexpr int scmListRowGutter = 12;
+static constexpr int scmListThumbWidth = 56;
+static constexpr int scmListThumbHeight = 26;
+static constexpr int scmListMonogramSize = 32;
+static constexpr int scmListStarBox = 22;
+static constexpr int scmCatalogSubtitleMetaRole = Qt::UserRole + 30;
+static constexpr int scmDraftProfileRole = Qt::UserRole + 31;
 
-// User pictures are rounded too: a square one beside rounded generated chips reads as another kind of thing.
-// Built at the screen's pixel ratio, or the rounded edge and its text come back soft on a HiDPI screen.
-static QPixmap roundedChip(const QPixmap& face, const qreal ratio)
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+static constexpr Qt::CaseSensitivity scmProfileFsCase = Qt::CaseInsensitive;
+#else
+static constexpr Qt::CaseSensitivity scmProfileFsCase = Qt::CaseSensitive;
+#endif
+
+// Twelve balanced hues distributed around the wheel so generated monogram badges stay
+// visually distinct without harsh neon saturation.
+static constexpr std::array<qreal, 12> scmMonogramBadgeHues{0.03, 0.08, 0.13, 0.28, 0.38, 0.48, 0.56, 0.62, 0.70, 0.79, 0.88, 0.96};
+
+static QColor monogramHueColorFor(const QString& profileName, const bool darkPage)
 {
-    QPixmap chip(QSize(scmProfileChipWidth, scmProfileChipHeight) * ratio);
-    chip.setDevicePixelRatio(ratio);
+    const size_t bucket = static_cast<size_t>(qHash(profileName.trimmed().toLower())) % scmMonogramBadgeHues.size();
+    return QColor::fromHslF(scmMonogramBadgeHues.at(bucket), 0.52, darkPage ? 0.50 : 0.45);
+}
+
+struct ParsedQuickEndpoint
+{
+    QString host;
+    int port = 0;
+    std::optional<bool> useTls;
+    QString username;
+};
+
+static bool isPlausibleMudHost(const QString& host)
+{
+    if (host.isEmpty() || host.size() > 253) {
+        return false;
+    }
+    if (QHostAddress().setAddress(host)) {
+        return true;
+    }
+    if (host.startsWith(QLatin1Char('.')) || host.endsWith(QLatin1Char('.')) || host.contains(qsl(".."))) {
+        return false;
+    }
+    static const QRegularExpression validHostRx(qsl("^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$"));
+    return validHostRx.match(host).hasMatch();
+}
+
+static std::optional<ParsedQuickEndpoint> parseQuickConnectEndpoint(const QString& raw, const bool allowBareHost)
+{
+    const QString trimmed = raw.trimmed();
+    if (trimmed.isEmpty()) {
+        return std::nullopt;
+    }
+
+    // URI scheme forms: telnet://, telnets://, tls://, ssl://
+    if (const int schemeIdx = trimmed.indexOf(qsl("://")); schemeIdx > 0) {
+        const QString scheme = trimmed.left(schemeIdx).toLower();
+        QString uriToParse = trimmed;
+        std::optional<bool> forcedTls;
+        if (scheme == qsl("tls") || scheme == qsl("ssl")) {
+            uriToParse = qsl("telnets://") + trimmed.mid(schemeIdx + 3);
+            forcedTls = true;
+        } else if (scheme != qsl("telnet") && scheme != qsl("telnets")) {
+            return std::nullopt;
+        }
+        const auto parsed = parseTelnetUri(uriToParse);
+        if (!parsed) {
+            return std::nullopt;
+        }
+        return ParsedQuickEndpoint{parsed->host, parsed->port, forcedTls.value_or(parsed->useTls), parsed->username};
+    }
+
+    // Bracketed IPv6 with port: [::1]:4000
+    static const QRegularExpression ipv6PortRx(qsl("^\\[([^\\]]+)\\]:(\\d{1,5})$"));
+    if (const auto m = ipv6PortRx.match(trimmed); m.hasMatch()) {
+        const QString host = m.captured(1).trimmed();
+        bool ok = false;
+        const int port = m.captured(2).toInt(&ok);
+        QHostAddress addr;
+        if (ok && port >= 1 && port <= 65535 && addr.setAddress(host) && addr.protocol() == QAbstractSocket::IPv6Protocol) {
+            return ParsedQuickEndpoint{host, port, std::nullopt, QString()};
+        }
+        return std::nullopt;
+    }
+
+    // Do not split raw unbracketed IPv6 literals like "::1" or "2001:db8::1"
+    if (QHostAddress addr; addr.setAddress(trimmed)) {
+        if (!allowBareHost) {
+            return std::nullopt;
+        }
+        return ParsedQuickEndpoint{trimmed, 23, std::nullopt, QString()};
+    }
+
+    // Single-colon host:port (e.g., aardmud.org:4000)
+    static const QRegularExpression hostPortRx(qsl("^([^\\s:/]+):(\\d{1,5})$"));
+    if (const auto m = hostPortRx.match(trimmed); m.hasMatch()) {
+        const QString host = m.captured(1);
+        bool ok = false;
+        const int port = m.captured(2).toInt(&ok);
+        if (ok && port >= 1 && port <= 65535 && isPlausibleMudHost(host)) {
+            return ParsedQuickEndpoint{host, port, std::nullopt, QString()};
+        }
+        return std::nullopt;
+    }
+
+    // Space-separated "host port" (with optional trailing "tls"/"ssl"), common on MUD listings
+    static const QRegularExpression hostSpacePortRx(qsl("^([^\\s:/]+)\\s+(\\d{1,5})(?:\\s+(tls|ssl))?$"), QRegularExpression::CaseInsensitiveOption);
+    if (const auto m = hostSpacePortRx.match(trimmed); m.hasMatch()) {
+        const QString host = m.captured(1);
+        bool ok = false;
+        const int port = m.captured(2).toInt(&ok);
+        if (ok && port >= 1 && port <= 65535 && isPlausibleMudHost(host)) {
+            const std::optional<bool> tls = m.captured(3).isEmpty() ? std::nullopt : std::optional<bool>(true);
+            return ParsedQuickEndpoint{host, port, tls, QString()};
+        }
+        return std::nullopt;
+    }
+
+    // Bare host (only for Quick Connect bar, never for smart paste in Server Address)
+    if (allowBareHost && (trimmed.contains(QLatin1Char('.')) || trimmed.compare(qsl("localhost"), Qt::CaseInsensitive) == 0) && isPlausibleMudHost(trimmed)) {
+        return ParsedQuickEndpoint{trimmed, 23, std::nullopt, QString()};
+    }
+
+    return std::nullopt;
+}
+
+static QString canonicalHostForEndpoint(const QString& host)
+{
+    const QString lower = host.trimmed().toLower();
+    if (lower.isEmpty()) {
+        return lower;
+    }
+    for (const auto& game : TGameDetails::scmDefaultGames) {
+        if (game.hostUrl.compare(lower, Qt::CaseInsensitive) == 0 || game.alternateHostUrls.contains(lower, Qt::CaseInsensitive)) {
+            return game.hostUrl.trimmed().toLower();
+        }
+    }
+    return lower;
+}
+
+static QString findExistingProfileForEndpoint(const QString& host, const int port)
+{
+    const QString targetHost = canonicalHostForEndpoint(host);
+    if (targetHost.isEmpty()) {
+        return {};
+    }
+    const QString targetPort = port > 0 ? QString::number(port) : QString();
+    const QStringList onDisk = QDir(MudletApp::getMudletPath(enums::profilesPath)).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    QString firstMatch;
+    for (const QString& prof : onDisk) {
+        if (prof == dlgConnectionProfiles::scmSelfTestProfile) {
+            continue;
+        }
+        QString savedHost = MudletApp::readProfileData(prof, qsl("url")).trimmed();
+        QString savedPort = MudletApp::readProfileData(prof, qsl("port")).trimmed();
+        if (const auto it = TGameDetails::findGame(prof, Qt::CaseInsensitive); it != TGameDetails::scmDefaultGames.end()) {
+            if (savedHost.isEmpty()) {
+                savedHost = it->hostUrl;
+            }
+            if (savedPort.isEmpty()) {
+                savedPort = QString::number(it->port);
+            }
+        }
+        if (canonicalHostForEndpoint(savedHost) != targetHost) {
+            continue;
+        }
+        if (!targetPort.isEmpty() && !savedPort.isEmpty() && savedPort != targetPort) {
+            continue;
+        }
+        if (HostManager::self() && HostManager::self()->getHost(prof)) {
+            return prof;
+        }
+        if (firstMatch.isEmpty()) {
+            firstMatch = prof;
+        }
+    }
+    return firstMatch;
+}
+
+static QString cleanProfileNameForHost(const QString& host, const QStringList& takenNames)
+{
+    QString base = host.trimmed();
+    if (QHostAddress addr; addr.setAddress(base)) {
+        addr.setScopeId(QString());
+        base = addr.toString();
+        for (QChar& c : base) {
+            if (!MudletApp::scmAllowedProfileNameChars.contains(c)) {
+                c = QLatin1Char('-');
+            }
+        }
+    } else {
+        QStringList labels = base.split(QLatin1Char('.'), Qt::SkipEmptyParts);
+        static const QStringList genericPrefixes{qsl("mud"), qsl("www"), qsl("play"), qsl("game"), qsl("telnet")};
+        while (labels.size() >= 3 && genericPrefixes.contains(labels.first().toLower())) {
+            labels.removeFirst();
+        }
+        base = labels.isEmpty() ? qsl("QuickConnect") : labels.first();
+    }
+
+    QString sanitized;
+    sanitized.reserve(base.size());
+    for (const QChar ch : base) {
+        if (MudletApp::scmAllowedProfileNameChars.contains(ch)) {
+            sanitized.append(ch);
+        } else if (!sanitized.isEmpty() && sanitized.back() != QLatin1Char('-')) {
+            sanitized.append(QLatin1Char('-'));
+        }
+    }
+    sanitized = sanitized.trimmed();
+    if (sanitized.isEmpty() || !MudletApp::profileNameUsableAsIs(sanitized)) {
+        sanitized = qsl("QuickConnect");
+    }
+    sanitized[0] = sanitized[0].toUpper();
+
+    const auto isTaken = [&takenNames](const QString& candidate) {
+        return takenNames.contains(candidate, Qt::CaseInsensitive) || dlgConnectionProfiles::signInRemovalPending(candidate);
+    };
+
+    QString result = sanitized;
+    for (int suffix = 2; suffix < 100 && isTaken(result); ++suffix) {
+        result = qsl("%1-%2").arg(sanitized).arg(suffix);
+    }
+    return isTaken(result) ? QString() : result;
+}
+
+static QFont chipCaptionFont(const QFont& base)
+{
+    QFont caption = base;
+    caption.setPointSize(uiDesign::typeSize(uiDesign::TypeStep::Caption));
+    return caption;
+}
+
+QString dlgConnectionProfiles::monogramForProfile(const QString& profileName)
+{
+    const QString trimmed = profileName.trimmed();
+    if (trimmed.isEmpty()) {
+        return qsl("?");
+    }
+
+    static const QRegularExpression wordSplit(qsl("[^\\p{L}\\p{N}]+"));
+    const QStringList words = trimmed.split(wordSplit, Qt::SkipEmptyParts);
+    if (words.isEmpty()) {
+        return trimmed.left(1).toUpper();
+    }
+
+    if (words.size() >= 2) {
+        return (words.at(0).left(1) + words.at(1).left(1)).toUpper();
+    }
+
+    const QString& single = words.first();
+    // CamelCase or digit-to-letter boundary like "DarkMists", "StickMUD", or "3Kingdoms"
+    for (qsizetype i = 1; i < single.size(); ++i) {
+        const QChar prev = single.at(i - 1);
+        const QChar curr = single.at(i);
+        if ((curr.isUpper() && (prev.isLower() || prev.isDigit())) || (curr.isLetter() && prev.isDigit())) {
+            return (single.left(1) + QString(curr)).toUpper();
+        }
+    }
+
+    return single.left(2).toUpper();
+}
+
+QColor dlgConnectionProfiles::badgeBackgroundFor(const QString& profileName, const std::optional<QColor>& customColor, const uiDesign::ThemeTokens& tokens)
+{
+    if (customColor.has_value() && customColor->isValid()) {
+        // Keep custom user colors theme-harmonious and out of the mid-luminance contrast dead zone
+        const qreal targetLightness = tokens.darkPage ? qMin(customColor->lightnessF(), 0.45) : qMax(customColor->lightnessF(), 0.40);
+        const QColor toned =
+                customColor->hslHueF() >= 0.0 ? QColor::fromHslF(customColor->hslHueF(), qMin(customColor->hslSaturationF(), 0.65), targetLightness) : QColor::fromHslF(0.0, 0.0, targetLightness);
+        return uiDesign::blend(tokens.field, toned, tokens.darkPage ? 0.32 : 0.20);
+    }
+    const QColor tint = monogramHueColorFor(profileName, tokens.darkPage);
+    return uiDesign::blend(tokens.field, tint, tokens.darkPage ? 0.28 : 0.16);
+}
+
+QColor dlgConnectionProfiles::badgeForegroundFor(const QColor& badgeBackground, const std::optional<QColor>& accentHint, const uiDesign::ThemeTokens& tokens)
+{
+    const QColor wanted = (accentHint.has_value() && accentHint->isValid()) ? uiDesign::blend(tokens.text, *accentHint, 0.30) : tokens.text;
+    const QColor darkEnd = QColor::fromHslF(0.0, 0.0, 0.0);
+    const QColor lightEnd = QColor::fromHslF(0.0, 0.0, 1.0);
+    const QColor fallback = uiDesign::contrastRatio(badgeBackground, darkEnd) >= uiDesign::contrastRatio(badgeBackground, lightEnd) ? darkEnd : lightEnd;
+    return uiDesign::readableOn(badgeBackground, wanted, fallback, uiDesign::scmTextMinimumRatio);
+}
+
+QPixmap
+dlgConnectionProfiles::monogramBadgePixmap(const QString& profileName, const std::optional<QColor>& customColor, const QSize& logicalSize, const qreal ratio, const uiDesign::ThemeTokens& tokens)
+{
+    const qreal effectiveRatio = qMax(1.0, ratio);
+    const QSize physicalSize(qMax(1, qRound(logicalSize.width() * effectiveRatio)), qMax(1, qRound(logicalSize.height() * effectiveRatio)));
+    QPixmap badge(physicalSize);
+    badge.setDevicePixelRatio(effectiveRatio);
+    badge.fill(Qt::transparent);
+
+    const QColor bg = badgeBackgroundFor(profileName, customColor, tokens);
+    const std::optional<QColor> tint = (customColor.has_value() && customColor->isValid()) ? customColor : std::optional<QColor>(monogramHueColorFor(profileName, tokens.darkPage));
+    const QColor fg = badgeForegroundFor(bg, tint, tokens);
+    const QColor frame = uiDesign::blend(tokens.border, fg, 0.22);
+
+    QPainter painter(&badge);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setRenderHint(QPainter::TextAntialiasing, true);
+
+    const qreal radius = qMin(static_cast<qreal>(uiDesign::scmRadiusChip), logicalSize.height() / 4.0);
+    const QRectF bounds(0.0, 0.0, logicalSize.width(), logicalSize.height());
+    QPainterPath clipPath;
+    clipPath.addRoundedRect(bounds, radius, radius);
+    painter.setClipPath(clipPath);
+    painter.fillRect(bounds, bg);
+
+    painter.setPen(QPen(frame, 1.0));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRoundedRect(bounds.adjusted(0.5, 0.5, -0.5, -0.5), qMax(0.0, radius - 0.5), qMax(0.0, radius - 0.5));
+
+    QFont font = QApplication::font();
+    font.setWeight(QFont::DemiBold);
+    font.setPixelSize(qMax(9, qRound(logicalSize.height() * 0.46)));
+    painter.setFont(font);
+    painter.setPen(fg);
+    painter.drawText(bounds, Qt::AlignCenter, monogramForProfile(profileName));
+    return badge;
+}
+
+QPixmap dlgConnectionProfiles::framedBannerPixmap(const QPixmap& source, const QSize& logicalSize, const qreal ratio, const QColor& borderColor)
+{
+    const qreal effectiveRatio = qMax(1.0, ratio);
+    const QSize physicalSize(qMax(1, qRound(logicalSize.width() * effectiveRatio)), qMax(1, qRound(logicalSize.height() * effectiveRatio)));
+    QPixmap chip(physicalSize);
+    chip.setDevicePixelRatio(effectiveRatio);
     chip.fill(Qt::transparent);
 
+    if (source.isNull()) {
+        return chip;
+    }
+
+    // Aspect-safe center-crop so non-4:1 custom images never stretch or distort
+    const QPixmap scaled = source.scaled(physicalSize, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+    const QRect cropRect((scaled.width() - physicalSize.width()) / 2, (scaled.height() - physicalSize.height()) / 2, physicalSize.width(), physicalSize.height());
+    const QPixmap cropped = scaled.copy(cropRect);
+
     QPainter painter(&chip);
-    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    const QRectF bounds(0.0, 0.0, logicalSize.width(), logicalSize.height());
     QPainterPath corner;
-    corner.addRoundedRect(QRectF(0, 0, scmProfileChipWidth, scmProfileChipHeight), uiDesign::scmRadiusChip, uiDesign::scmRadiusChip);
+    corner.addRoundedRect(bounds, uiDesign::scmRadiusChip, uiDesign::scmRadiusChip);
     painter.setClipPath(corner);
-    painter.drawPixmap(QRect(0, 0, scmProfileChipWidth, scmProfileChipHeight), face);
+    painter.drawPixmap(QRect(0, 0, logicalSize.width(), logicalSize.height()), cropped);
+
+    if (borderColor.isValid()) {
+        painter.setPen(QPen(borderColor, 1.0));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRoundedRect(bounds.adjusted(0.5, 0.5, -0.5, -0.5), uiDesign::scmRadiusChip - 0.5, uiDesign::scmRadiusChip - 0.5);
+    }
+    return chip;
+}
+
+static QColor sampledEdgeBackdropColor(const QImage& img, const QColor& fallback)
+{
+    if (img.isNull() || img.width() <= 0 || img.height() <= 0) {
+        return fallback;
+    }
+    const int w = img.width();
+    const int h = img.height();
+    const QList<QPoint> probes{
+            {0, 0},
+            {w - 1, 0},
+            {0, h - 1},
+            {w - 1, h - 1},
+            {w / 4, 0},
+            {w / 2, 0},
+            {(3 * w) / 4, 0},
+            {w / 4, h - 1},
+            {w / 2, h - 1},
+            {(3 * w) / 4, h - 1},
+            {0, h / 2},
+            {w - 1, h / 2},
+    };
+    int rSum = 0;
+    int gSum = 0;
+    int bSum = 0;
+    int count = 0;
+    for (const QPoint& pt : probes) {
+        const QColor c = img.pixelColor(qBound(0, pt.x(), w - 1), qBound(0, pt.y(), h - 1));
+        if (c.alpha() >= 200) {
+            rSum += c.red();
+            gSum += c.green();
+            bSum += c.blue();
+            ++count;
+        }
+    }
+    if (count < 4) {
+        return fallback;
+    }
+    return QColor(rSum / count, gSum / count, bSum / count);
+}
+
+// Renders game artwork completely uncropped (Qt::KeepAspectRatio) centered inside a rounded
+// framed container whose backdrop matches the artwork's opaque edge color (or fallbackBg for
+// transparent logos), capping upscaling so classic 120x30/240x60 game logos stay sharp on wide panes.
+static QPixmap containedBannerPixmap(const QPixmap& source,
+                                     const QSize& logicalSize,
+                                     const qreal ratio,
+                                     const QColor& borderColor,
+                                     const QColor& fallbackBg,
+                                     const int cornerRadius,
+                                     const qreal maxUpscale,
+                                     const int padX,
+                                     const int padY)
+{
+    const qreal effectiveRatio = qMax(1.0, ratio);
+    const QSize physicalSize(qMax(1, qRound(logicalSize.width() * effectiveRatio)), qMax(1, qRound(logicalSize.height() * effectiveRatio)));
+    QPixmap chip(physicalSize);
+    chip.setDevicePixelRatio(effectiveRatio);
+    chip.fill(Qt::transparent);
+
+    if (source.isNull()) {
+        return chip;
+    }
+
+    const QImage srcImg = source.toImage().convertToFormat(QImage::Format_ARGB32);
+    const QColor backdrop = sampledEdgeBackdropColor(srcImg, fallbackBg);
+
+    const qreal srcLogicalW = qMax(1.0, source.width() / qMax(1.0, source.devicePixelRatio()));
+    const qreal srcLogicalH = qMax(1.0, source.height() / qMax(1.0, source.devicePixelRatio()));
+    const int innerW = qMax(1, logicalSize.width() - padX * 2);
+    const int innerH = qMax(1, logicalSize.height() - padY * 2);
+    const int capW = maxUpscale > 0.0 ? qMin(innerW, qMax(1, qRound(srcLogicalW * maxUpscale))) : innerW;
+    const int capH = maxUpscale > 0.0 ? qMin(innerH, qMax(1, qRound(srcLogicalH * maxUpscale))) : innerH;
+
+    const QSize targetLogical = QSize(qMax(1, qRound(srcLogicalW)), qMax(1, qRound(srcLogicalH))).scaled(QSize(capW, capH), Qt::KeepAspectRatio);
+    const QSize targetPhysical(qMax(1, qRound(targetLogical.width() * effectiveRatio)), qMax(1, qRound(targetLogical.height() * effectiveRatio)));
+    const QPixmap scaled = source.scaled(targetPhysical, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+
+    QPainter painter(&chip);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    const QRectF bounds(0.0, 0.0, logicalSize.width(), logicalSize.height());
+    QPainterPath corner;
+    corner.addRoundedRect(bounds, cornerRadius, cornerRadius);
+    painter.setClipPath(corner);
+    painter.fillRect(bounds, backdrop);
+
+    const QRect drawRect((logicalSize.width() - targetLogical.width()) / 2, (logicalSize.height() - targetLogical.height()) / 2, targetLogical.width(), targetLogical.height());
+    painter.drawPixmap(drawRect, scaled);
+
+    if (borderColor.isValid()) {
+        painter.setPen(QPen(borderColor, 1.0));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRoundedRect(bounds.adjusted(0.5, 0.5, -0.5, -0.5), qMax(0.0, cornerRadius - 0.5), qMax(0.0, cornerRadius - 0.5));
+    }
     return chip;
 }
 
 static QIcon chipIcon(const QPixmap& source, const qreal ratio)
 {
-    const QPixmap face = source.scaled(QSize(scmProfileChipWidth, scmProfileChipHeight) * ratio, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-    return QIcon(roundedChip(face, ratio));
+    const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+    return QIcon(dlgConnectionProfiles::framedBannerPixmap(source, QSize(scmProfileChipWidth, scmProfileChipHeight), ratio, tokens.border));
 }
+
+struct ProfileChipDelegate::Impl
+{
+    enum class Density : int {
+        List = 0,
+        Compact = 1,
+        Cards = 2,
+    };
+
+    Density density = Density::List;
+    uiDesign::ThemeTokens tokens;
+    QColor accentBar;
+    QColor chosenTextInk;
+    QColor chosenMutedInk;
+    QColor separatorInk;
+    QColor openPillBg;
+    QColor openPillInk;
+    QColor savedPillBg;
+    QColor savedPillInk;
+    QColor subtlePillBg;
+    QColor subtlePillInk;
+    QColor pinInkSelected;
+    QColor selectedSurface;
+    mutable QHash<QString, QPixmap> pixmapCache;
+};
 
 ProfileChipDelegate::ProfileChipDelegate(QObject* parent)
 : QStyledItemDelegate(parent)
+, mpImpl(std::make_unique<Impl>())
 {
     restyle(uiDesign::themeTokens());
 }
 
+ProfileChipDelegate::~ProfileChipDelegate() = default;
+
 void ProfileChipDelegate::restyle(const uiDesign::ThemeTokens& tokens)
 {
+    mpImpl->tokens = tokens;
+    mpImpl->pixmapCache.clear();
+    mpImpl->selectedSurface = uiDesign::blend(tokens.field, tokens.accent, uiDesign::scmAccentWashStrength);
+    mpImpl->accentBar = tokens.accent;
+    mpImpl->chosenTextInk = tokens.accentText;
+    mpImpl->chosenMutedInk = uiDesign::readableOn(mpImpl->selectedSurface, tokens.mutedText, tokens.accentText, uiDesign::scmTextMinimumRatio);
+    mpImpl->separatorInk = tokens.separator;
+
     // Walked to the quiet floor: on the light appearance the platform's accent is a pale
     // selection highlight, which on a white list is no ring at all
     mHaloInk = uiDesign::readableOn(tokens.field, tokens.accent, tokens.text, uiDesign::scmQuietMinimumRatio);
     mChosenInk = uiDesign::readableOn(tokens.field, uiDesign::stateColor(uiDesign::scmStateHue_update, tokens.darkPage), tokens.text, uiDesign::scmQuietMinimumRatio);
+    mTextInk = tokens.text;
+    mMutedTextInk = tokens.mutedText;
+    mDisabledTextInk = tokens.disabledText;
+    const QColor warnHue = uiDesign::stateColor(uiDesign::scmStateHue_warning, tokens.darkPage);
+    mPinInk = uiDesign::readableOn(tokens.field, warnHue, tokens.text, uiDesign::scmTextMinimumRatio);
+    mpImpl->pinInkSelected = uiDesign::readableOn(mpImpl->selectedSurface, warnHue, tokens.accentText, uiDesign::scmTextMinimumRatio);
+
+    const QColor okHue = uiDesign::stateColor(uiDesign::scmStateHue_ok, tokens.darkPage);
+    mpImpl->openPillBg = uiDesign::blend(tokens.field, okHue, tokens.darkPage ? 0.24 : 0.14);
+    mpImpl->openPillInk = uiDesign::readableOn(mpImpl->openPillBg, okHue, tokens.text, uiDesign::scmTextMinimumRatio);
+    mOpenInk = mpImpl->openPillInk;
+
+    mpImpl->savedPillBg = uiDesign::blend(tokens.field, tokens.accent, tokens.darkPage ? 0.22 : 0.12);
+    mpImpl->savedPillInk = uiDesign::readableOn(mpImpl->savedPillBg, tokens.accentText, tokens.text, uiDesign::scmTextMinimumRatio);
+    mAccentInk = mpImpl->savedPillInk;
+
+    mpImpl->subtlePillBg = uiDesign::blend(tokens.field, tokens.border, tokens.darkPage ? 0.35 : 0.45);
+    mpImpl->subtlePillInk = uiDesign::readableOn(mpImpl->subtlePillBg, tokens.mutedText, tokens.text, uiDesign::scmTextMinimumRatio);
+
+    mCardFill = tokens.card;
+    mBorderInk = tokens.border;
+    mMarkerFill = uiDesign::blend(tokens.field, tokens.marker, tokens.darkPage ? 0.42 : 0.35);
+}
+
+void ProfileChipDelegate::setHighlightQuery(const QString& query)
+{
+    mHighlightQuery = query.trimmed();
+}
+
+QString ProfileChipDelegate::highlightQuery() const
+{
+    return mHighlightQuery;
 }
 
 QColor ProfileChipDelegate::haloInk() const
@@ -138,13 +691,19 @@ QColor ProfileChipDelegate::chosenInk() const
 static constexpr int scmChipHaloRoom = ProfileChipDelegate::scmChipHaloGap + ProfileChipDelegate::scmChipHaloWidth;
 
 // Not the style's decoration rectangle: that lays the picture against the top of a
-// taller row, leaving no room under it for the halo
+// taller row, leaving no room under it for the halo and plain-text caption
 static QRect chipRectIn(const QRect& item)
 {
-    if (item.width() < scmProfileChipWidth || item.height() < scmProfileChipHeight) {
+    if (item.width() < scmProfileChipWidth || item.height() < scmProfileChipHeight + 2 * scmChipHaloRoom) {
         return {};
     }
-    return QRect(item.left() + (item.width() - scmProfileChipWidth) / 2, item.top() + (item.height() - scmProfileChipHeight) / 2, scmProfileChipWidth, scmProfileChipHeight);
+    return QRect(item.left() + (item.width() - scmProfileChipWidth) / 2, item.top() + scmChipHaloRoom, scmProfileChipWidth, scmProfileChipHeight);
+}
+
+static QRect cardStarRectIn(const QRect& item)
+{
+    constexpr int starBox = 20;
+    return QRect(item.right() - starBox - 8, item.top() + 8, starBox, starBox);
 }
 
 QRect ProfileChipDelegate::chipRect(const QListView* pView, const QModelIndex& index) const
@@ -152,50 +711,769 @@ QRect ProfileChipDelegate::chipRect(const QListView* pView, const QModelIndex& i
     if (!pView || !index.isValid()) {
         return {};
     }
-    return chipRectIn(pView->visualRect(index));
+    const QRect item = pView->visualRect(index);
+    const auto density = static_cast<Impl::Density>(qBound(0, property("density").toInt(), 2));
+    if (density == Impl::Density::Cards) {
+        const int bannerW = qMax(40, item.width() - 12);
+        const int bannerH = qBound(38, bannerW / 4, 62);
+        return QRect(item.left() + 6, item.top() + 6, bannerW, bannerH);
+    }
+    if (density == Impl::Density::Compact) {
+        return QRect(item.left() + scmListRowGutter, item.top() + (item.height() - 18) / 2, 40, 18);
+    }
+    return QRect(item.left() + scmListRowGutter, item.top() + (item.height() - scmListThumbHeight) / 2, scmListThumbWidth, scmListThumbHeight);
+}
+
+QRect ProfileChipDelegate::pinHitRect(const QRect& itemRect) const
+{
+    if (itemRect.isEmpty()) {
+        return {};
+    }
+    const auto density = static_cast<Impl::Density>(qBound(0, property("density").toInt(), 2));
+    if (density == Impl::Density::Cards) {
+        return cardStarRectIn(itemRect);
+    }
+    return QRect(itemRect.right() - scmListStarBox - 8, itemRect.top() + (itemRect.height() - scmListStarBox) / 2, scmListStarBox, scmListStarBox);
+}
+
+static void drawHighlightedText(QPainter* painter, const QRect& rect, const QFont& font, const QColor& ink, const QColor& markerFill, const QString& elided, const QString& query)
+{
+    const QFontMetrics fm(font);
+    if (!query.isEmpty()) {
+        const int matchPos = elided.indexOf(query, 0, Qt::CaseInsensitive);
+        if (matchPos >= 0) {
+            const int matchX = rect.left() + fm.horizontalAdvance(elided.left(matchPos));
+            const int matchW = fm.horizontalAdvance(elided.mid(matchPos, query.size()));
+            const QRect highlightRect(qMax(rect.left(), matchX - 1), rect.top() + 1, qMin(rect.right() - matchX + 2, matchW + 2), qMax(1, rect.height() - 2));
+            painter->fillRect(highlightRect, markerFill);
+        }
+    }
+    painter->setFont(font);
+    painter->setPen(ink);
+    painter->drawText(rect, Qt::AlignLeft | Qt::AlignVCenter, elided);
+}
+
+static int drawPillBadge(QPainter* painter, const int x, const int centerY, const QFont& font, const QString& text, const QColor& bg, const QColor& fg, const QColor& border, const int maxRight)
+{
+    const QFontMetrics fm(font);
+    const int w = fm.horizontalAdvance(text) + 10;
+    const int h = qMax(16, fm.height() + 2);
+    if (x + w > maxRight) {
+        return x;
+    }
+    const QRect pillRect(x, centerY - h / 2, w, h);
+    painter->save();
+    painter->setPen(border.isValid() ? QPen(border, 1.0) : Qt::NoPen);
+    painter->setBrush(bg);
+    painter->drawRoundedRect(pillRect, uiDesign::scmRadiusChip, uiDesign::scmRadiusChip);
+    painter->setFont(font);
+    painter->setPen(fg);
+    painter->drawText(pillRect, Qt::AlignCenter, text);
+    painter->restore();
+    return x + w + 5;
 }
 
 QSize ProfileChipDelegate::sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const
 {
-    Q_UNUSED(option)
-    Q_UNUSED(index)
-    return {scmProfileChipWidth + 2 * scmChipHaloRoom, scmProfileChipHeight + 2 * scmChipHaloRoom};
+    const auto density = static_cast<Impl::Density>(qBound(0, property("density").toInt(), 2));
+    const auto rowKind = static_cast<dlgConnectionProfiles::RowKind>(index.data(dlgConnectionProfiles::csmRowKindRole).toInt());
+    if (rowKind == dlgConnectionProfiles::RowKind::SectionHeader || rowKind == dlgConnectionProfiles::RowKind::ArchivedHeader) {
+        const int headerH = qMax(24, QFontMetrics(chipCaptionFont(option.font)).height() + 10);
+        return {option.rect.width(), headerH};
+    }
+    if (rowKind == dlgConnectionProfiles::RowKind::ServerGroupHeader) {
+        const int groupH = qMax(36, QFontMetrics(option.font).height() + 16);
+        return {option.rect.width(), groupH};
+    }
+
+    QFont titleFont = option.font;
+    titleFont.setWeight(QFont::DemiBold);
+    const QFont subFont = chipCaptionFont(option.font);
+
+    if (density == Impl::Density::Cards) {
+        const int requestedW = property("cardWidth").toInt();
+        const int cardW = qBound(148, requestedW > 0 ? requestedW : 176, 320);
+        const int bannerH = qBound(38, (cardW - 12) / 4, 62);
+        const int pillH = qMax(16, QFontMetrics(subFont).height() + 2);
+        const int cardH = 6 + bannerH + 8 + QFontMetrics(titleFont).height() + 3 + QFontMetrics(subFont).height() + 6 + pillH + 8;
+        return {cardW, cardH};
+    }
+
+    if (density == Impl::Density::Compact) {
+        const int rowH = qMax(30, QFontMetrics(titleFont).height() + 10);
+        return {option.rect.width(), rowH};
+    }
+
+    // Default structured 2-line list row sized dynamically from font metrics
+    const int textBlockHeight = QFontMetrics(titleFont).height() + 3 + QFontMetrics(subFont).height();
+    const int rowHeight = qMax(48, textBlockHeight + 14);
+    return {option.rect.width(), rowHeight};
 }
 
 void ProfileChipDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const
 {
-    const QRect chip = chipRectIn(option.rect);
-    if (chip.isEmpty()) {
+    if (!index.isValid() || option.rect.isEmpty()) {
         return;
     }
 
+    const auto rowKind = static_cast<dlgConnectionProfiles::RowKind>(index.data(dlgConnectionProfiles::csmRowKindRole).toInt());
+    if (rowKind == dlgConnectionProfiles::RowKind::SectionHeader || rowKind == dlgConnectionProfiles::RowKind::ArchivedHeader) {
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        const bool isArchivedHeader = (rowKind == dlgConnectionProfiles::RowKind::ArchivedHeader);
+        const bool hovered = (option.state & QStyle::State_MouseOver) != 0;
+        if (isArchivedHeader && hovered) {
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(uiDesign::blend(mpImpl->tokens.field, mpImpl->tokens.accent, uiDesign::scmHoverWashStrength));
+            painter->drawRoundedRect(QRectF(option.rect).adjusted(2, 2, -2, -1), uiDesign::scmRadiusChip, uiDesign::scmRadiusChip);
+        }
+        QFont headerFont = chipCaptionFont(option.font);
+        headerFont.setWeight(QFont::DemiBold);
+        const QFontMetrics fm(headerFont);
+        const QString heading = index.data(Qt::DisplayRole).toString();
+        int textX = option.rect.left() + scmListRowGutter;
+        if (isArchivedHeader) {
+            const bool collapsed = index.data(dlgConnectionProfiles::csmGroupCollapsedRole).toBool();
+            const qreal ratio = painter->device() ? qMax(1.0, painter->device()->devicePixelRatioF()) : 1.0;
+            const QString chevronPath = collapsed ? qsl(":/icons/about-chevron-right.svg") : qsl(":/icons/about-chevron-down.svg");
+            const QPixmap chevron = uiDesign::themedGlyphPixmap(chevronPath, mMutedTextInk, 12, 10, ratio);
+            painter->drawPixmap(QRect(textX, option.rect.top() + (option.rect.height() - 12) / 2 + 2, 12, 12), chevron);
+            textX += 16;
+        }
+        const int textW = fm.horizontalAdvance(heading);
+        const QRect textRect(textX, option.rect.top() + 4, qMin(textW + 4, option.rect.right() - textX - 8), option.rect.height() - 4);
+        painter->setFont(headerFont);
+        painter->setPen(mMutedTextInk);
+        painter->drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter, heading);
+
+        const int lineX = textRect.right() + 8;
+        const int lineY = textRect.center().y();
+        if (lineX < option.rect.right() - 8) {
+            painter->setPen(QPen(mpImpl->separatorInk, 1.0));
+            painter->drawLine(lineX, lineY, option.rect.right() - 8, lineY);
+        }
+        painter->restore();
+        return;
+    }
+
+    if (rowKind == dlgConnectionProfiles::RowKind::ServerGroupHeader) {
+        const bool collapsed = index.data(dlgConnectionProfiles::csmGroupCollapsedRole).toBool();
+        const bool hasOpen = index.data(dlgConnectionProfiles::csmGroupHasOpenRole).toBool();
+        const int groupCount = index.data(dlgConnectionProfiles::csmGroupCountRole).toInt();
+        const QString serverTitle = index.data(Qt::DisplayRole).toString();
+        const QString endpoint = index.data(dlgConnectionProfiles::csmHostRole).toString();
+        const QString iconPath = index.data(dlgConnectionProfiles::csmIconPathRole).toString();
+        const bool hovered = option.state & QStyle::State_MouseOver;
+        const qreal ratio = painter->device() ? qMax(1.0, painter->device()->devicePixelRatioF()) : 1.0;
+
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
+
+        const QRectF bgRect = QRectF(option.rect).adjusted(2, 2, -2, -1);
+        const QColor fill = hovered ? uiDesign::blend(mCardFill, mpImpl->tokens.accent, uiDesign::scmHoverWashStrength) : mCardFill;
+        painter->setPen(QPen(mpImpl->separatorInk, 1.0));
+        painter->setBrush(fill);
+        painter->drawRoundedRect(bgRect, uiDesign::scmRadiusInput, uiDesign::scmRadiusInput);
+
+        // Expand/collapse chevron glyph
+        const QString chevronPath = collapsed ? qsl(":/icons/about-chevron-right.svg") : qsl(":/icons/about-chevron-down.svg");
+        const QPixmap chevron = uiDesign::themedGlyphPixmap(chevronPath, mMutedTextInk, 14, 12, ratio);
+        const int chevX = option.rect.left() + 10;
+        painter->drawPixmap(QRect(chevX, option.rect.top() + (option.rect.height() - 14) / 2, 14, 14), chevron);
+
+        // Compact 44x20 framed server banner or 22x22 monogram badge
+        int x = chevX + 18;
+        constexpr int grpBannerW = 44;
+        constexpr int grpBannerH = 20;
+        if (!iconPath.isEmpty()) {
+            const QString cacheKey = qsl("gb|%1|%2").arg(iconPath).arg(qRound(ratio * 100));
+            QPixmap thumb = mpImpl->pixmapCache.value(cacheKey);
+            if (thumb.isNull()) {
+                const QPixmap source(iconPath);
+                if (!source.isNull()) {
+                    thumb = containedBannerPixmap(source, QSize(grpBannerW, grpBannerH), ratio, mBorderInk, mpImpl->tokens.card, uiDesign::scmRadiusChip, 2.0, 2, 2);
+                    mpImpl->pixmapCache.insert(cacheKey, thumb);
+                }
+            }
+            if (!thumb.isNull()) {
+                painter->drawPixmap(QRect(x, option.rect.top() + (option.rect.height() - grpBannerH) / 2, grpBannerW, grpBannerH), thumb);
+                x += grpBannerW + 8;
+            }
+        } else {
+            constexpr int grpBadge = 22;
+            const QString cacheKey = qsl("gm|%1|%2").arg(serverTitle).arg(qRound(ratio * 100));
+            QPixmap badge = mpImpl->pixmapCache.value(cacheKey);
+            if (badge.isNull()) {
+                badge = dlgConnectionProfiles::monogramBadgePixmap(serverTitle, std::nullopt, QSize(grpBadge, grpBadge), ratio, mpImpl->tokens);
+                mpImpl->pixmapCache.insert(cacheKey, badge);
+            }
+            painter->drawPixmap(QRect(x, option.rect.top() + (option.rect.height() - grpBadge) / 2, grpBadge, grpBadge), badge);
+            x += grpBadge + 8;
+        }
+
+        // Right-aligned count pill + optional blue dot if any alt inside is currently open
+        const QFont subFont = chipCaptionFont(option.font);
+        QFont pillFont = subFont;
+        pillFont.setPointSize(qMax(7, subFont.pointSize() - 1));
+        pillFont.setWeight(QFont::DemiBold);
+        const QFontMetrics pillFm(pillFont);
+        //: Badge on a collapsed/expanded server stack header showing how many profiles belong to that server
+        const QString countLabel = dlgConnectionProfiles::tr("%1 profiles").arg(groupCount);
+        const int countW = pillFm.horizontalAdvance(countLabel) + 10;
+        int rightX = option.rect.right() - 10;
+        drawPillBadge(painter, rightX - countW, option.rect.center().y(), pillFont, countLabel, mpImpl->subtlePillBg, mpImpl->subtlePillInk, QColor(), rightX + 1);
+        rightX -= (countW + 6);
+
+        if (hasOpen) {
+            constexpr int dotSize = 8;
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(mpImpl->openPillInk);
+            painter->drawEllipse(QRect(rightX - dotSize, option.rect.center().y() - dotSize / 2, dotSize, dotSize));
+            rightX -= (dotSize + 8);
+        }
+
+        QFont titleFont = option.font;
+        titleFont.setWeight(QFont::DemiBold);
+        const QFontMetrics titleFm(titleFont);
+        const QFontMetrics subFm(subFont);
+        const int titleNaturalW = titleFm.horizontalAdvance(serverTitle);
+        const int maxTitleW = qMax(40, rightX - x);
+        const QString elidedTitle = titleFm.elidedText(serverTitle, Qt::ElideRight, maxTitleW);
+        const int drawnTitleW = titleFm.horizontalAdvance(elidedTitle);
+        painter->setFont(titleFont);
+        painter->setPen(mTextInk);
+        painter->drawText(QRect(x, option.rect.top(), drawnTitleW + 2, option.rect.height()), Qt::AlignLeft | Qt::AlignVCenter, elidedTitle);
+
+        const int epX = x + drawnTitleW + 8;
+        if (!endpoint.isEmpty() && epX + 32 < rightX) {
+            painter->setFont(subFont);
+            painter->setPen(mMutedTextInk);
+            painter->drawText(QRect(epX, option.rect.top(), rightX - epX, option.rect.height()), Qt::AlignLeft | Qt::AlignVCenter, subFm.elidedText(endpoint, Qt::ElideRight, rightX - epX));
+        }
+
+        painter->restore();
+        return;
+    }
+
+    // Let the itemRowStyleSheet() paint only the rounded hover / selected row pill surface
+    // without QStyledItemDelegate::paint() re-reading DisplayRole/DecorationRole underneath us.
+    QStyleOptionViewItem bgOption(option);
+    initStyleOption(&bgOption, index);
+    bgOption.text.clear();
+    bgOption.icon = QIcon();
+    bgOption.features &= ~(QStyleOptionViewItem::HasDecoration | QStyleOptionViewItem::HasDisplay);
+    const QStyle* pStyle = option.widget ? option.widget->style() : QApplication::style();
+    pStyle->drawControl(QStyle::CE_ItemViewItem, &bgOption, painter, option.widget);
+
     const bool chosen = option.state & QStyle::State_Selected;
+    const bool hovered = option.state & QStyle::State_MouseOver;
+    const bool enabled = option.state & QStyle::State_Enabled;
+
+    const bool isDraft = index.data(scmDraftProfileRole).toBool();
+    const QString title = index.data(dlgConnectionProfiles::csmNameRole).toString();
+    if (title.isEmpty()) {
+        return;
+    }
+    //: Display title in the profile list while a newly created profile draft has not yet been named and saved
+    const QString effectiveTitle = isDraft ? dlgConnectionProfiles::tr("New profile") : title;
+
+    const QString iconPath = index.data(dlgConnectionProfiles::csmIconPathRole).toString();
+    const QVariant colorVar = index.data(dlgConnectionProfiles::csmCustomColorRole);
+    const std::optional<QColor> customColor = (colorVar.canConvert<QColor>() && colorVar.value<QColor>().isValid()) ? std::optional<QColor>(colorVar.value<QColor>()) : std::nullopt;
+    const bool pinned = index.data(dlgConnectionProfiles::csmPinnedRole).toBool();
+    const bool saved = index.data(dlgConnectionProfiles::csmHasSavedFolderRole).toBool();
+    const bool isOpen = index.data(dlgConnectionProfiles::csmIsOpenRole).toBool();
+    const bool tls = index.data(dlgConnectionProfiles::csmTlsRole).toBool();
+    const bool autoLogin = index.data(dlgConnectionProfiles::csmAutoLoginRole).toBool();
+    const bool ownUi = index.data(dlgConnectionProfiles::csmOwnUiRole).toBool();
+    const int liveReachState = index.data(dlgConnectionProfiles::csmLiveReachStateRole).toInt();
+    const int liveLatencyMs = index.data(dlgConnectionProfiles::csmLiveLatencyMsRole).toInt();
+    const int savedCount = index.data(dlgConnectionProfiles::csmSavedCountRole).toInt();
+    const QString host = index.data(dlgConnectionProfiles::csmHostRole).toString();
+    const QString port = index.data(dlgConnectionProfiles::csmPortRole).toString();
+    const QString login = index.data(dlgConnectionProfiles::csmLoginRole).toString();
+    const QDateTime lastPlayed = index.data(dlgConnectionProfiles::csmLastPlayedRole).toDateTime();
+
+    const bool indentedChild = index.data(dlgConnectionProfiles::csmIndentedChildRole).toBool();
+    const auto density = static_cast<Impl::Density>(qBound(0, property("density").toInt(), 2));
+    const qreal ratio = painter->device() ? qMax(1.0, painter->device()->devicePixelRatioF()) : 1.0;
+
+    // Shared pill specifications across List, Compact, and Visual Cards
+    struct PillSpec
+    {
+        QString label;
+        QColor bg;
+        QColor fg;
+        QColor border;
+    };
+    QList<PillSpec> pills;
+    if (isOpen) {
+        pills.append({dlgConnectionProfiles::tr("\u25cf Open"), mpImpl->openPillBg, mpImpl->openPillInk, mpImpl->openPillInk});
+    } else if (liveReachState == 1) {
+        //: Live server reachability pill badge on a profile row showing latency in milliseconds; %1 is ms
+        const QString reachLabel = liveLatencyMs > 0 ? dlgConnectionProfiles::tr("\u25cf %1ms").arg(liveLatencyMs) : dlgConnectionProfiles::tr("\u25cf Online");
+        pills.append({reachLabel, mpImpl->openPillBg, mpImpl->openPillInk, mpImpl->openPillInk});
+    } else if (liveReachState < 0) {
+        //: Live server reachability pill badge on a profile row when the server did not respond
+        pills.append({dlgConnectionProfiles::tr("\u25cb Offline"), mpImpl->subtlePillBg, mpImpl->subtlePillInk, QColor()});
+    }
+    if (savedCount > 0) {
+        //: Pill badge on a Featured Games entry showing the user already has 1 saved profile for this game
+        const QString savedText = savedCount == 1 ? dlgConnectionProfiles::tr("\u2713 Saved")
+                                                  //: Pill badge on a Featured Games entry showing how many saved profiles the user has for this game; %1 is count
+                                                  : dlgConnectionProfiles::tr("\u2713 %1 saved").arg(savedCount);
+        pills.append({savedText, mpImpl->savedPillBg, mpImpl->savedPillInk, mpImpl->savedPillInk});
+    }
+    if (tls) {
+        pills.append({dlgConnectionProfiles::tr("TLS"), mpImpl->subtlePillBg, mpImpl->subtlePillInk, QColor()});
+    }
+    if (autoLogin) {
+        pills.append({dlgConnectionProfiles::tr("Auto"), mpImpl->subtlePillBg, mpImpl->subtlePillInk, QColor()});
+    }
+    if (ownUi) {
+        pills.append({dlgConnectionProfiles::tr("GUI"), mpImpl->subtlePillBg, mpImpl->subtlePillInk, QColor()});
+    }
+
+    QFont titleFont = option.font;
+    titleFont.setWeight(QFont::DemiBold);
+    const QFontMetrics titleFm(titleFont);
+    const QFont subFont = chipCaptionFont(option.font);
+    const QFontMetrics subFm(subFont);
+    QFont pillFont = subFont;
+    pillFont.setPointSize(qMax(7, subFont.pointSize() - 1));
+    pillFont.setWeight(QFont::DemiBold);
+    const QColor titleInk = !enabled ? mDisabledTextInk : (chosen ? mpImpl->chosenTextInk : mTextInk);
+    const QColor subInk = !enabled ? mDisabledTextInk : (chosen ? mpImpl->chosenMutedInk : mMutedTextInk);
+    const QString relTime = lastPlayed.isValid() ? dlgConnectionProfiles::formatRelativeTimestamp(lastPlayed) : QString();
+    const QString catalogMeta = index.data(scmCatalogSubtitleMetaRole).toString();
+
+    // --- Visual Cards density (spacious 4:1 banner over high-contrast title, metadata & pills) ---
+    if (density == Impl::Density::Cards) {
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
+
+        const QRectF cardRect = QRectF(option.rect).adjusted(1.5, 1.5, -1.5, -1.5);
+        const QColor fill = chosen ? mpImpl->selectedSurface : (hovered ? uiDesign::blend(mCardFill, mpImpl->tokens.accent, uiDesign::scmHoverWashStrength) : mCardFill);
+        painter->setBrush(fill);
+        painter->setPen(chosen ? QPen(mpImpl->accentBar, 2.0) : QPen(mBorderInk, 1.0));
+        painter->drawRoundedRect(cardRect, uiDesign::scmRadiusPanel, uiDesign::scmRadiusPanel);
+
+        const int bannerW = qMax(40, option.rect.width() - 12);
+        const int bannerH = qBound(38, bannerW / 4, 62);
+        const QRect bannerRect(option.rect.left() + 6, option.rect.top() + 6, bannerW, bannerH);
+        bool drewBanner = false;
+        if (!iconPath.isEmpty()) {
+            const QString cacheKey = qsl("cb|%1|%2x%3|%4").arg(iconPath).arg(bannerW).arg(bannerH).arg(qRound(ratio * 100));
+            QPixmap banner = mpImpl->pixmapCache.value(cacheKey);
+            if (banner.isNull()) {
+                const QPixmap source(iconPath);
+                if (!source.isNull()) {
+                    banner = containedBannerPixmap(source, QSize(bannerW, bannerH), ratio, mBorderInk, mpImpl->tokens.card, uiDesign::scmRadiusChip, 2.0, 4, 3);
+                    mpImpl->pixmapCache.insert(cacheKey, banner);
+                }
+            }
+            if (!banner.isNull()) {
+                painter->drawPixmap(bannerRect, banner);
+                drewBanner = true;
+            }
+        }
+        if (!drewBanner) {
+            const QColor washBg = dlgConnectionProfiles::badgeBackgroundFor(title, customColor, mpImpl->tokens);
+            const QColor washFg = dlgConnectionProfiles::badgeForegroundFor(washBg, customColor, mpImpl->tokens);
+            painter->setPen(QPen(mBorderInk, 1.0));
+            painter->setBrush(washBg);
+            painter->drawRoundedRect(bannerRect, uiDesign::scmRadiusChip, uiDesign::scmRadiusChip);
+            QFont monoFont = titleFont;
+            monoFont.setPointSize(qMax(12, titleFont.pointSize() + 3));
+            painter->setFont(monoFont);
+            painter->setPen(washFg);
+            painter->drawText(bannerRect, Qt::AlignCenter, dlgConnectionProfiles::monogramForProfile(title));
+        }
+
+        const bool showStar = (pinned || (hovered && saved)) && title != dlgConnectionProfiles::scmSelfTestProfile;
+        if (showStar) {
+            const QRect starRect = cardStarRectIn(option.rect);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(mpImpl->tokens.field);
+            painter->drawRoundedRect(starRect, uiDesign::scmRadiusChip, uiDesign::scmRadiusChip);
+            QFont starFont = option.font;
+            starFont.setWeight(QFont::Bold);
+            painter->setFont(starFont);
+            painter->setPen(pinned ? mPinInk : mMutedTextInk);
+            painter->drawText(starRect, Qt::AlignCenter, pinned ? QStringLiteral("\u2605") : QStringLiteral("\u2606"));
+        }
+
+        // On Featured Games cards, surface a crisp top-left checkmark badge when the user already has saved profile(s)
+        if (savedCount > 0 && title != dlgConnectionProfiles::scmSelfTestProfile) {
+            const QString cornerLabel = savedCount == 1 ? dlgConnectionProfiles::tr("\u2713 Saved") : dlgConnectionProfiles::tr("\u2713 %1").arg(savedCount);
+            const QFontMetrics cornerFm(pillFont);
+            const int badgeW = qMin(bannerRect.width() - (showStar ? 30 : 8), cornerFm.horizontalAdvance(cornerLabel) + 12);
+            const int badgeH = qMax(16, cornerFm.height() + 4);
+            const QRectF savedCornerRect(bannerRect.left() + 4, bannerRect.top() + 4, badgeW, badgeH);
+            painter->setPen(QPen(mpImpl->savedPillInk, 1.0));
+            painter->setBrush(mpImpl->savedPillBg);
+            painter->drawRoundedRect(savedCornerRect, uiDesign::scmRadiusChip, uiDesign::scmRadiusChip);
+            painter->setFont(pillFont);
+            painter->setPen(mpImpl->savedPillInk);
+            painter->drawText(savedCornerRect, Qt::AlignCenter, cornerLabel);
+        }
+
+        const int contentLeft = option.rect.left() + 8;
+        const int contentRight = option.rect.right() - 8;
+        const int contentW = qMax(0, contentRight - contentLeft);
+        int y = bannerRect.bottom() + 7;
+
+        const QRect titleRect(contentLeft, y, contentW, titleFm.height());
+        drawHighlightedText(painter, titleRect, titleFont, titleInk, mMarkerFill, titleFm.elidedText(effectiveTitle, Qt::ElideRight, contentW), mHighlightQuery);
+        y += titleFm.height() + 3;
+
+        QStringList cardSubParts;
+        if (isDraft) {
+            //: Card subtitle shown in the profile list for an unsaved new profile draft
+            cardSubParts << dlgConnectionProfiles::tr("Draft");
+        } else if (!catalogMeta.isEmpty()) {
+            cardSubParts << catalogMeta;
+        } else if (!host.isEmpty()) {
+            cardSubParts << (!port.isEmpty() && port != qsl("0") ? qsl("%1:%2").arg(host, port) : host);
+        }
+        if (!relTime.isEmpty()) {
+            cardSubParts << relTime;
+        }
+        const QString cardSub = cardSubParts.join(qsl(" \u00b7 "));
+        if (!cardSub.isEmpty()) {
+            const QRect subRect(contentLeft, y, contentW, subFm.height());
+            drawHighlightedText(painter, subRect, subFont, subInk, mMarkerFill, subFm.elidedText(cardSub, Qt::ElideRight, contentW), mHighlightQuery);
+        }
+        y += subFm.height() + 6;
+
+        int pillX = contentLeft;
+        const int pillCenterY = y + qMax(16, subFm.height() + 2) / 2;
+        for (const auto& pill : pills) {
+            pillX = drawPillBadge(painter, pillX, pillCenterY, pillFont, pill.label, pill.bg, pill.fg, pill.border, contentRight);
+        }
+
+        painter->restore();
+        return;
+    }
+
+    // --- Compact single-line dense row (~30px tall) ---
+    if (density == Impl::Density::Compact) {
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
+
+        if (indentedChild) {
+            painter->setPen(QPen(mpImpl->separatorInk, 1.0));
+            const int guideX = option.rect.left() + scmListRowGutter + 8;
+            painter->drawLine(guideX, option.rect.top(), guideX, option.rect.bottom());
+        }
+
+        const int leadingX = option.rect.left() + scmListRowGutter + (indentedChild ? 20 : 0);
+        constexpr int compactBannerW = 40;
+        constexpr int compactBannerH = 18;
+        constexpr int compactBadge = 20;
+        const int visualSlotW = indentedChild ? compactBadge : compactBannerW;
+
+        bool drewThumb = false;
+        if (!iconPath.isEmpty() && !indentedChild) {
+            const QString cacheKey = qsl("b|%1|%2x%3|%4").arg(iconPath).arg(compactBannerW).arg(compactBannerH).arg(qRound(ratio * 100));
+            QPixmap thumb = mpImpl->pixmapCache.value(cacheKey);
+            if (thumb.isNull()) {
+                const QPixmap source(iconPath);
+                if (!source.isNull()) {
+                    thumb = containedBannerPixmap(source, QSize(compactBannerW, compactBannerH), ratio, mBorderInk, mpImpl->tokens.card, uiDesign::scmRadiusChip, 2.0, 2, 1);
+                    mpImpl->pixmapCache.insert(cacheKey, thumb);
+                }
+            }
+            if (!thumb.isNull()) {
+                painter->drawPixmap(QRect(leadingX, option.rect.top() + (option.rect.height() - compactBannerH) / 2, compactBannerW, compactBannerH), thumb);
+                drewThumb = true;
+            }
+        }
+        if (!drewThumb) {
+            const QString badgeSeed = (indentedChild && !login.isEmpty()) ? login : title;
+            const QString colorKey = customColor.has_value() ? customColor->name() : QString();
+            const QString cacheKey = qsl("m|%1|%2|%3|%4").arg(badgeSeed, colorKey).arg(compactBadge).arg(qRound(ratio * 100));
+            QPixmap badge = mpImpl->pixmapCache.value(cacheKey);
+            if (badge.isNull()) {
+                badge = dlgConnectionProfiles::monogramBadgePixmap(badgeSeed, customColor, QSize(compactBadge, compactBadge), ratio, mpImpl->tokens);
+                mpImpl->pixmapCache.insert(cacheKey, badge);
+            }
+            painter->drawPixmap(QRect(leadingX + (visualSlotW - compactBadge) / 2, option.rect.top() + (option.rect.height() - compactBadge) / 2, compactBadge, compactBadge), badge);
+        }
+
+        const QRect starRect = pinHitRect(option.rect);
+        int rightEdge = option.rect.right() - 10;
+        const bool showStar = (pinned || (hovered && saved)) && title != dlgConnectionProfiles::scmSelfTestProfile;
+        if (showStar) {
+            QFont starFont = option.font;
+            starFont.setWeight(QFont::Bold);
+            painter->setFont(starFont);
+            painter->setPen(pinned ? (chosen ? mpImpl->pinInkSelected : mPinInk) : (chosen ? mpImpl->chosenMutedInk : mMutedTextInk));
+            painter->drawText(starRect, Qt::AlignCenter, pinned ? QStringLiteral("\u2605") : QStringLiteral("\u2606"));
+        }
+        if (saved && title != dlgConnectionProfiles::scmSelfTestProfile) {
+            rightEdge = starRect.left() - 6;
+        }
+
+        const QString trailingMeta = !relTime.isEmpty() ? relTime : (!host.isEmpty() ? (!port.isEmpty() && port != qsl("0") ? qsl("%1:%2").arg(host, port) : host) : QString());
+        if (!trailingMeta.isEmpty()) {
+            const QFontMetricsF subFmF(subFont);
+            const int rawMetaW = qCeil(qMax(subFmF.horizontalAdvance(trailingMeta), subFmF.boundingRect(trailingMeta).width())) + 6;
+            const int maxMetaW = qMin(260, qMax(140, option.rect.width() / 3));
+            const int metaW = qMin(maxMetaW, rawMetaW);
+            const QString drawnMeta = (rawMetaW > maxMetaW) ? subFm.elidedText(trailingMeta, Qt::ElideRight, metaW) : trailingMeta;
+            const QRect metaRect(rightEdge - metaW, option.rect.top(), metaW, option.rect.height());
+            painter->setFont(subFont);
+            painter->setPen(subInk);
+            painter->drawText(metaRect, Qt::AlignRight | Qt::AlignVCenter, drawnMeta);
+            rightEdge = metaRect.left() - 8;
+        }
+
+        const int textLeft = leadingX + visualSlotW + 8;
+        const QString displayTitle = (indentedChild && !login.isEmpty() && !effectiveTitle.contains(login, Qt::CaseInsensitive)) ? qsl("%1 \u00b7 %2").arg(login, effectiveTitle) : effectiveTitle;
+        const int available = qMax(0, rightEdge - textLeft);
+        int pillsW = 0;
+        const QFontMetrics pillFm(pillFont);
+        for (const auto& pill : pills) {
+            pillsW += pillFm.horizontalAdvance(pill.label) + 15;
+        }
+        const int titleMaxW = pills.isEmpty() ? available : qMax(qMin(available, 90), available - pillsW - 6);
+        const QString elidedTitle = titleFm.elidedText(displayTitle, Qt::ElideRight, qMax(0, titleMaxW));
+        const int drawnTitleW = qCeil(QFontMetricsF(titleFont).horizontalAdvance(elidedTitle)) + 4;
+        const QRect titleRect(textLeft, option.rect.top(), drawnTitleW, option.rect.height());
+        drawHighlightedText(painter, titleRect, titleFont, titleInk, mMarkerFill, elidedTitle, mHighlightQuery);
+
+        int pillX = titleRect.right() + 6;
+        for (const auto& pill : pills) {
+            pillX = drawPillBadge(painter, pillX, option.rect.center().y(), pillFont, pill.label, pill.bg, pill.fg, pill.border, rightEdge);
+        }
+
+        painter->restore();
+        if (chosen && !option.rect.isEmpty()) {
+            uiDesign::paintAccentBar(painter, option.rect, mpImpl->accentBar, uiDesign::scmRadiusPanel);
+        }
+        return;
+    }
 
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing, true);
-    painter->setBrush(Qt::NoBrush);
+    painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
 
-    const auto icon = index.data(Qt::DecorationRole).value<QIcon>();
-    if (!icon.isNull()) {
-        // The typed search clears a non-matching row's enabled flag; the base delegate's
-        // greying for that has to be carried over here
-        icon.paint(painter, chip, Qt::AlignCenter, (option.state & QStyle::State_Enabled) ? QIcon::Normal : QIcon::Disabled);
+    // Subtle vertical thread guide linking sibling alt profiles under a server stack header
+    if (indentedChild) {
+        painter->setPen(QPen(mpImpl->separatorInk, 1.0));
+        const int guideX = option.rect.left() + scmListRowGutter + 8;
+        painter->drawLine(guideX, option.rect.top(), guideX, option.rect.bottom());
     }
 
-    if (chosen || (option.state & QStyle::State_MouseOver)) {
-        constexpr qreal standOff = scmChipHaloGap + scmChipHaloWidth / 2.0;
-        painter->setPen(QPen(chosen ? mChosenInk : mHaloInk, scmChipHaloWidth));
-        painter->drawRoundedRect(QRectF(chip).adjusted(-standOff, -standOff, standOff, standOff), uiDesign::scmRadiusChip + standOff, uiDesign::scmRadiusChip + standOff);
+    // 1. Leading thumbnail (48x26 framed banner artwork) or 32x32 muted WCAG monogram badge
+    const int leadingX = option.rect.left() + scmListRowGutter + (indentedChild ? 20 : 0);
+    const int visualSlotW = indentedChild ? 32 : scmListThumbWidth;
+    const auto drawLeadingVisual = [&](const int slotW, const int bannerW, const int bannerH, const int badgeSize) {
+        if (!iconPath.isEmpty() && !indentedChild) {
+            const QString cacheKey = qsl("b|%1|%2x%3|%4").arg(iconPath).arg(bannerW).arg(bannerH).arg(qRound(ratio * 100));
+            QPixmap thumb = mpImpl->pixmapCache.value(cacheKey);
+            if (thumb.isNull()) {
+                const QPixmap source(iconPath);
+                if (!source.isNull()) {
+                    thumb = containedBannerPixmap(source, QSize(bannerW, bannerH), ratio, mBorderInk, mpImpl->tokens.card, uiDesign::scmRadiusChip, 2.0, 2, 2);
+                    mpImpl->pixmapCache.insert(cacheKey, thumb);
+                }
+            }
+            if (!thumb.isNull()) {
+                const QRect thumbRect(leadingX + (slotW - bannerW) / 2, option.rect.top() + (option.rect.height() - bannerH) / 2, bannerW, bannerH);
+                painter->drawPixmap(thumbRect, thumb);
+                return;
+            }
+        }
+        // Fallback / custom profile / nested alt: calm theme-aware monogram badge
+        const QString badgeSeed = (indentedChild && !login.isEmpty()) ? login : title;
+        const QString colorKey = customColor.has_value() ? customColor->name() : QString();
+        const QString cacheKey = qsl("m|%1|%2|%3|%4").arg(badgeSeed, colorKey).arg(badgeSize).arg(qRound(ratio * 100));
+        QPixmap badge = mpImpl->pixmapCache.value(cacheKey);
+        if (badge.isNull()) {
+            badge = dlgConnectionProfiles::monogramBadgePixmap(badgeSeed, customColor, QSize(badgeSize, badgeSize), ratio, mpImpl->tokens);
+            mpImpl->pixmapCache.insert(cacheKey, badge);
+        }
+        const QRect badgeRect(leadingX + (slotW - badgeSize) / 2, option.rect.top() + (option.rect.height() - badgeSize) / 2, badgeSize, badgeSize);
+        painter->drawPixmap(badgeRect, badge);
+    };
+
+    drawLeadingVisual(visualSlotW, scmListThumbWidth, scmListThumbHeight, indentedChild ? 26 : scmListMonogramSize);
+
+    // 2. Trailing star hit-target + relative timestamp
+    const QRect starRect = pinHitRect(option.rect);
+    int rightEdge = option.rect.right() - 10;
+    const bool showStar = (pinned || (hovered && saved)) && title != dlgConnectionProfiles::scmSelfTestProfile;
+    if (showStar) {
+        QFont starFont = option.font;
+        starFont.setWeight(QFont::Bold);
+        painter->setFont(starFont);
+        painter->setPen(pinned ? (chosen ? mpImpl->pinInkSelected : mPinInk) : (chosen ? mpImpl->chosenMutedInk : mMutedTextInk));
+        painter->drawText(starRect, Qt::AlignCenter, pinned ? QStringLiteral("\u2605") : QStringLiteral("\u2606"));
+    }
+    if (saved && title != dlgConnectionProfiles::scmSelfTestProfile) {
+        rightEdge = starRect.left() - 6;
+    }
+
+    const int textLeft = leadingX + visualSlotW + 10;
+    const int totalTextHeight = titleFm.height() + 3 + subFm.height();
+    const int topY = option.rect.top() + (option.rect.height() - totalTextHeight) / 2;
+
+    int line1Right = rightEdge;
+    if (!relTime.isEmpty()) {
+        const QFontMetricsF subFmF(subFont);
+        const int timeW = qCeil(qMax(subFmF.horizontalAdvance(relTime), subFmF.boundingRect(relTime).width())) + 6;
+        const QRect timeRect(rightEdge - timeW, topY, timeW, titleFm.height());
+        painter->setFont(subFont);
+        painter->setPen(subInk);
+        painter->drawText(timeRect, Qt::AlignRight | Qt::AlignVCenter, relTime);
+        line1Right = timeRect.left() - 8;
+    }
+
+    int pillsTotalWidth = 0;
+    const QFontMetrics pillFm(pillFont);
+    for (const auto& pill : pills) {
+        pillsTotalWidth += pillFm.horizontalAdvance(pill.label) + 15;
+    }
+
+    const QString displayTitle = (indentedChild && !login.isEmpty() && !title.contains(login, Qt::CaseInsensitive)) ? qsl("%1 \u00b7 %2").arg(login, title) : title;
+    const int availableLine1 = qMax(0, line1Right - textLeft);
+    const int titleMaxW = pills.isEmpty() ? availableLine1 : qMax(qMin(availableLine1, 100), availableLine1 - pillsTotalWidth - 6);
+    const QString elidedTitle = titleFm.elidedText(displayTitle, Qt::ElideRight, qMax(0, titleMaxW));
+    const int drawnTitleW = qCeil(QFontMetricsF(titleFont).horizontalAdvance(elidedTitle)) + 4;
+    const QRect titleRect(textLeft, topY, drawnTitleW, titleFm.height());
+    drawHighlightedText(painter, titleRect, titleFont, titleInk, mMarkerFill, elidedTitle, mHighlightQuery);
+
+    int pillX = titleRect.right() + 8;
+    const int pillCenterY = titleRect.center().y();
+    for (const auto& pill : pills) {
+        pillX = drawPillBadge(painter, pillX, pillCenterY, pillFont, pill.label, pill.bg, pill.fg, pill.border, line1Right);
+    }
+
+    // 3. Quiet secondary subtitle line: host:port · character (character/profile focused when nested under server)
+    QStringList subParts;
+    if (isDraft) {
+        //: Subtitle shown in the profile list for an unsaved new profile draft
+        subParts << dlgConnectionProfiles::tr("Draft \u2014 finish setup in the details panel");
+    } else if (indentedChild) {
+        subParts << title;
+    } else if (!host.isEmpty()) {
+        subParts << (!port.isEmpty() && port != qsl("0") ? qsl("%1:%2").arg(host, port) : host);
+    } else if (saved && title != dlgConnectionProfiles::scmSelfTestProfile) {
+        //: Subtitle shown on a saved profile that has no server address configured
+        subParts << dlgConnectionProfiles::tr("Offline profile");
+    }
+    if (!indentedChild && !login.isEmpty()) {
+        subParts << login;
+    }
+    if (!indentedChild && !catalogMeta.isEmpty()) {
+        subParts << catalogMeta;
+    }
+    const QStringList rowTags = index.data(dlgConnectionProfiles::csmTagsRole).toStringList();
+    if (!indentedChild && !rowTags.isEmpty()) {
+        QStringList hashTags;
+        hashTags.reserve(qMin(static_cast<int>(rowTags.size()), 3));
+        for (int t = 0; t < qMin(static_cast<int>(rowTags.size()), 3); ++t) {
+            hashTags << qsl("#%1").arg(rowTags.at(t));
+        }
+        subParts << hashTags.join(QLatin1Char(' '));
+    }
+    const QString subtitle = subParts.join(qsl(" \u00b7 "));
+    if (!subtitle.isEmpty() && rightEdge > textLeft) {
+        const QRect subRect(textLeft, topY + titleFm.height() + 3, rightEdge - textLeft, subFm.height());
+        const QString elidedSub = subFm.elidedText(subtitle, Qt::ElideRight, subRect.width());
+        drawHighlightedText(painter, subRect, subFont, subInk, mMarkerFill, elidedSub, mHighlightQuery);
     }
 
     painter->restore();
+
+    // Crisp 3px leading accent bar over the selected row's wash (matches Settings & Package Manager)
+    if (chosen && !option.rect.isEmpty()) {
+        uiDesign::paintAccentBar(painter, option.rect, mpImpl->accentBar, uiDesign::scmRadiusPanel);
+    }
 }
 
 // Listing what is expected rather than what to watch out for keeps an
 // unrecognised file - a stored password, a character name the user typed - on
 // the side of asking. ProfileDeletionSafetyTest fails if the connection form
 // comes to write anything this does not name:
-const QStringList dlgConnectionProfiles::scmConnectionDetailFiles{qsl("url"), qsl("port"), qsl("ssl_tsl"), qsl("description"), qsl("website"), qsl("autologin"), qsl("autoreconnect")};
+const QStringList dlgConnectionProfiles::scmConnectionDetailFiles{qsl("url"), qsl("port"), qsl("ssl_tsl"), qsl("description"), qsl("website"), qsl("autologin"), qsl("autoreconnect"), qsl("tags")};
+
+static QStringList parseProfileTags(const QString& raw)
+{
+    QStringList result;
+    QSet<QString> seen;
+    const QStringList lines = raw.split(QRegularExpression(qsl("[\\r\\n]+")), Qt::SkipEmptyParts);
+    for (const QString& line : lines) {
+        const QString clean = line.trimmed();
+        if (clean.isEmpty()) {
+            continue;
+        }
+        const QString lower = clean.toLower();
+        if (!seen.contains(lower)) {
+            seen.insert(lower);
+            result.append(clean);
+        }
+    }
+    return result;
+}
+
+static QStringList readProfileTags(const QString& profileName)
+{
+    if (profileName.isEmpty() || profileName == dlgConnectionProfiles::scmSelfTestProfile) {
+        return {};
+    }
+    return parseProfileTags(MudletApp::readProfileData(profileName, qsl("tags")));
+}
+
+static QString serializeProfileTags(const QStringList& tags)
+{
+    QStringList cleaned;
+    QSet<QString> seen;
+    for (const QString& tag : tags) {
+        const QString trimmed = tag.trimmed();
+        if (trimmed.isEmpty()) {
+            continue;
+        }
+        const QString lower = trimmed.toLower();
+        if (!seen.contains(lower)) {
+            seen.insert(lower);
+            cleaned.append(trimmed);
+        }
+    }
+    return cleaned.join(QLatin1Char('\n'));
+}
+
+static QStringList archivedProfilesList()
+{
+    auto* pSettings = MudletApp::getQSettings();
+    return pSettings ? pSettings->value(QLatin1String(scmSettingsKey_archivedProfiles)).toStringList() : QStringList();
+}
+
+static bool isProfileArchivedOnDisk(const QString& profileName)
+{
+    return !profileName.isEmpty() && archivedProfilesList().contains(profileName, Qt::CaseInsensitive);
+}
+
+static QStringList hiddenCatalogGamesList()
+{
+    auto* pSettings = MudletApp::getQSettings();
+    return pSettings ? pSettings->value(QLatin1String(scmSettingsKey_hiddenCatalogGames)).toStringList() : QStringList();
+}
+
+static bool isCatalogGameHidden(const QString& gameName)
+{
+    return !gameName.isEmpty() && hiddenCatalogGamesList().contains(gameName, Qt::CaseInsensitive);
+}
+
+static bool catalogGameHasCardArt(const GameDetail& game)
+{
+    return !game.icon.isEmpty() && QFileInfo::exists(game.icon);
+}
 
 const QString dlgConnectionProfiles::scmSelfTestProfile = qsl("Mudlet self-test");
 
@@ -220,10 +1498,426 @@ QString dlgConnectionProfiles::profileFolderPath(const QString& profilesPath, co
     return candidate;
 }
 
+static bool isExportExcludedRelativePath(const QString& relativePath)
+{
+    const QString top = relativePath.section(QLatin1Char('/'), 0, 0);
+    if (relativePath == top) {
+        return MudletApp::profileDataItemHoldsSecret(top) || top == qsl("encryption_key") || top == qsl("reconnect");
+    }
+    return top == qsl("passwords");
+}
+
+static bool isAlreadyCompressedSuffix(const QString& fileName)
+{
+    static const QStringList suffixes{qsl("mp3"),
+                                      qsl("ogg"),
+                                      qsl("opus"),
+                                      qsl("m4a"),
+                                      qsl("aac"),
+                                      qsl("flac"),
+                                      qsl("png"),
+                                      qsl("jpg"),
+                                      qsl("jpeg"),
+                                      qsl("gif"),
+                                      qsl("webp"),
+                                      qsl("mp4"),
+                                      qsl("webm"),
+                                      qsl("zip"),
+                                      qsl("mpackage"),
+                                      qsl("woff2")};
+    return suffixes.contains(QFileInfo(fileName).suffix(), Qt::CaseInsensitive);
+}
+
+static QString suggestedProfileExportFileName(const QString& profileName)
+{
+    static const QRegularExpression unsafeChars(qsl(R"([\\/:*?"<>|])"));
+    QString sanitized = profileName;
+    sanitized.replace(unsafeChars, qsl("_"));
+    return qsl("%1-mudlet-profile.zip").arg(sanitized);
+}
+
+static bool exportProfileFolderToZip(const QString& profileName, const QString& archivePathFileName, QString* pErrorMessage)
+{
+    const QString profilesPath = MudletApp::getMudletPath(enums::profilesPath);
+    const QString homePath = dlgConnectionProfiles::profileFolderPath(profilesPath, profileName);
+    if (homePath.isEmpty() || !QDir(homePath).exists()) {
+        if (pErrorMessage) {
+            //: Error message when exporting a profile .zip fails because the profile folder does not exist on disk
+            *pErrorMessage = dlgConnectionProfiles::tr("No saved profile folder was found for \"%1\".").arg(profileName);
+        }
+        return false;
+    }
+
+    const QDir home(homePath);
+    const QString archiveCanonical = QFileInfo(archivePathFileName).canonicalFilePath();
+    const QString profilesCanonical = QFileInfo(profilesPath).canonicalFilePath();
+
+    QMap<QString, QString> files;
+    QDirIterator walk(homePath, QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+    while (walk.hasNext()) {
+        const QString path = walk.next();
+        const QString relative = home.relativeFilePath(path);
+        const QString canonical = walk.fileInfo().canonicalFilePath();
+        if (canonical.isEmpty() || isExportExcludedRelativePath(relative) || (!archiveCanonical.isEmpty() && canonical == archiveCanonical)) {
+            continue;
+        }
+        if (walk.fileInfo().isSymLink() && !profilesCanonical.isEmpty() && canonical.startsWith(profilesCanonical + QLatin1Char('/'))
+            && isExportExcludedRelativePath(canonical.mid(profilesCanonical.size() + 1).section(QLatin1Char('/'), 1))) {
+            continue;
+        }
+        files.insert(relative, path);
+    }
+
+    int zipError = 0;
+    zip* archive = zip_open(archivePathFileName.toUtf8().constData(), ZIP_CREATE | ZIP_TRUNCATE, &zipError);
+    if (!archive) {
+        zip_error_t err;
+        zip_error_init_with_code(&err, zipError);
+        if (pErrorMessage) {
+            //: Error message when exporting a profile .zip archive cannot create the file; %1 is file path, %2 is error detail
+            *pErrorMessage = dlgConnectionProfiles::tr("Could not create \"%1\": %2").arg(archivePathFileName, QString::fromUtf8(zip_error_strerror(&err)));
+        }
+        zip_error_fini(&err);
+        return false;
+    }
+
+    const QString root = profileName + QLatin1Char('/');
+    for (const auto& [relative, path] : files.asKeyValueRange()) {
+        zip_source* source = zip_source_file(archive, path.toUtf8().constData(), 0, -1);
+        if (!source) {
+            if (pErrorMessage) {
+                *pErrorMessage = QString::fromUtf8(zip_strerror(archive));
+            }
+            zip_discard(archive);
+            return false;
+        }
+        const zip_int64_t index = zip_file_add(archive, (root + relative).toUtf8().constData(), source, ZIP_FL_ENC_UTF_8 | ZIP_FL_OVERWRITE);
+        if (index < 0) {
+            zip_source_free(source);
+            if (pErrorMessage) {
+                *pErrorMessage = QString::fromUtf8(zip_strerror(archive));
+            }
+            zip_discard(archive);
+            return false;
+        }
+        const bool store = isAlreadyCompressedSuffix(relative);
+        zip_set_file_compression(archive, static_cast<zip_uint64_t>(index), store ? ZIP_CM_STORE : ZIP_CM_DEFLATE, store ? 0 : 9);
+    }
+
+    if (zip_close(archive) != 0) {
+        if (pErrorMessage) {
+            *pErrorMessage = QString::fromUtf8(zip_strerror(archive));
+        }
+        zip_discard(archive);
+        return false;
+    }
+    return true;
+}
+
+struct dlgConnectionProfiles::RedesignState
+{
+    QLineEdit* pSearchInput = nullptr;
+    QAction* pSearchIconAction = nullptr;
+    QAction* pSearchClearAction = nullptr;
+    QLabel* pSearchCountLabel = nullptr;
+    QToolButton* pOpenFilterChip = nullptr;
+    bool filterOpenOnly = false;
+    QToolButton* pNotesFilterChip = nullptr;
+    bool filterHasNotes = false;
+    QToolButton* pPasswordFilterChip = nullptr;
+    bool filterHasPassword = false;
+    QToolButton* pRecentWeekFilterChip = nullptr;
+    bool filterPlayedThisWeek = false;
+    QToolButton* pLiveStatusChip = nullptr;
+    bool liveServerStatusEnabled = false;
+    struct LiveProbeCacheEntry
+    {
+        int state = 0; // 1 = online, -1 = offline
+        int latencyMs = 0;
+        QDateTime checkedUtc;
+    };
+    struct LiveProbeTarget
+    {
+        QString cacheKey;
+        QString host;
+        quint16 port = 0;
+        bool tls = false;
+    };
+    QHash<QString, LiveProbeCacheEntry> liveProbeCache;
+    QList<LiveProbeTarget> liveProbeQueue;
+    QPointer<QTcpSocket> pLiveProbeSocket;
+    QPointer<QTimer> pLiveProbeTimer;
+    QElapsedTimer liveProbeElapsed;
+    bool liveProbeRunning = false;
+    std::function<void()> runNextLiveProbeFn;
+    QToolButton* pGroupByServerChip = nullptr;
+    bool groupByServer = false;
+    QSet<QString> collapsedServerGroups;
+    QWidget* pDiscoverFacetsBar = nullptr;
+    QList<QPair<QString, QToolButton*>> languageFacetChips;
+    QToolButton* pFacetOwnUiChip = nullptr;
+    QToolButton* pFacetTlsChip = nullptr;
+    QList<QPair<QString, QToolButton*>> playstyleFacetChips;
+    QList<QPair<QString, QToolButton*>> genreFacetChips;
+    QToolButton* pFacetScreenReaderChip = nullptr;
+    QToolButton* pResetFacetsButton = nullptr;
+    QString lastBannerProfileName;
+    QString lastBannerIconPath;
+    QSet<QString> activeLanguages;
+    bool filterOwnUi = false;
+    bool filterTls = false;
+    QSet<QString> activePlaystyles;
+    QSet<QString> activeGenres;
+    bool filterScreenReader = false;
+
+    bool hasDiscoverFacets() const { return !activeLanguages.isEmpty() || filterOwnUi || filterTls || !activePlaystyles.isEmpty() || !activeGenres.isEmpty() || filterScreenReader; }
+
+    void clearDiscoverFacets()
+    {
+        for (const auto& entry : languageFacetChips) {
+            if (entry.second) {
+                const QSignalBlocker blocker(entry.second);
+                entry.second->setChecked(false);
+            }
+        }
+        activeLanguages.clear();
+        if (pFacetOwnUiChip) {
+            const QSignalBlocker blocker(pFacetOwnUiChip);
+            pFacetOwnUiChip->setChecked(false);
+        }
+        filterOwnUi = false;
+        if (pFacetTlsChip) {
+            const QSignalBlocker blocker(pFacetTlsChip);
+            pFacetTlsChip->setChecked(false);
+        }
+        filterTls = false;
+        for (const auto& entry : playstyleFacetChips) {
+            if (entry.second) {
+                const QSignalBlocker blocker(entry.second);
+                entry.second->setChecked(false);
+            }
+        }
+        activePlaystyles.clear();
+        for (const auto& entry : genreFacetChips) {
+            if (entry.second) {
+                const QSignalBlocker blocker(entry.second);
+                entry.second->setChecked(false);
+            }
+        }
+        activeGenres.clear();
+        if (pFacetScreenReaderChip) {
+            const QSignalBlocker blocker(pFacetScreenReaderChip);
+            pFacetScreenReaderChip->setChecked(false);
+        }
+        filterScreenReader = false;
+    }
+    QFrame* pEmptyFilterFrame = nullptr;
+    QLabel* pEmptyFilterLabel = nullptr;
+    QPushButton* pClearFiltersButton = nullptr;
+    QPushButton* pCreateFromSearchButton = nullptr;
+    QFrame* pSavedBannerFrame = nullptr;
+    QLabel* pSavedBannerLabel = nullptr;
+    QPushButton* pJumpToSavedButton = nullptr;
+    QStringList jumpTargetProfiles;
+    QList<QShortcut*> pinnedShortcuts;
+    QShortcut* pFocusSearchShortcut = nullptr;
+    QShortcut* pMyTabShortcut = nullptr;
+    QShortcut* pFeaturedTabShortcut = nullptr;
+    QHash<QString, QStringList> catalogSavedProfiles;
+    QString lastUrlText;
+    QFrame* pQuickConnectBar = nullptr;
+    QLineEdit* pQuickConnectInput = nullptr;
+    QAction* pQuickConnectIconAction = nullptr;
+    QPushButton* pQuickConnectButton = nullptr;
+    QCheckBox* pQuickConnectSave = nullptr;
+    QToolButton* pQuickConnectDuplicateChip = nullptr;
+    QString quickConnectDuplicateProfile;
+    QScrollArea* pInspectorScroll = nullptr;
+    QWidget* pInspectorContent = nullptr;
+    QWidget* pInspectorHeader = nullptr;
+    QLabel* pInspectorTitleLabel = nullptr;
+    QLabel* pInspectorSubtitleLabel = nullptr;
+    QFrame* pCredentialsCard = nullptr;
+    QLabel* pCredentialsTitle = nullptr;
+    QLabel* pKeychainBadge = nullptr;
+    QFrame* pStartupCard = nullptr;
+    QToolButton* pStartupDisclosureBtn = nullptr;
+    QWidget* pStartupBody = nullptr;
+    QFrame* pAboutGameCard = nullptr;
+    QLabel* pAboutGameTitle = nullptr;
+    QLabel* pAboutGameText = nullptr;
+    QFrame* pPersonalNotesCard = nullptr;
+    QWidget* pNoteLinksBar = nullptr;
+    uiDesign::FlowLayout* pNoteLinksLayout = nullptr;
+    QStringList lastRenderedNoteLinks;
+    QToolButton* pCheckServerButton = nullptr;
+    QLabel* pServerStatusLabel = nullptr;
+    QPointer<QTcpSocket> pServerProbeSocket;
+    QPointer<QTimer> pServerProbeTimer;
+    QElapsedTimer serverProbeElapsed;
+    quint64 serverProbeGeneration = 0;
+    std::function<void(bool)> cancelServerCheckFn;
+    std::function<void()> startServerCheckFn;
+    QFrame* pTagsCard = nullptr;
+    QLabel* pTagsTitle = nullptr;
+    uiDesign::ChipRow* pTagsChipRow = nullptr;
+    QWidget* pMyTagsFilterBar = nullptr;
+    uiDesign::FlowLayout* pMyTagsFilterLayout = nullptr;
+    QList<QPair<QString, QToolButton*>> myTagFilterChips;
+    QSet<QString> activeMyTags;
+    QWidget* pDensitySwitcher = nullptr;
+    QButtonGroup* pDensityGroup = nullptr;
+    QToolButton* pDensityListBtn = nullptr;
+    QToolButton* pDensityCompactBtn = nullptr;
+    QToolButton* pDensityCardsBtn = nullptr;
+    uiDesign::GripSplitter* pMainSplitter = nullptr;
+    int currentDensity = 0;
+    bool archivedSectionCollapsed = true;
+    QFrame* pHiddenCatalogBar = nullptr;
+    QLabel* pHiddenCatalogLabel = nullptr;
+    QToolButton* pRestoreHiddenCatalogBtn = nullptr;
+    QToolButton* pInspectorArchiveButton = nullptr;
+    QToolButton* pInspectorMoreButton = nullptr;
+    std::function<void()> showInspectorActionsMenuFn;
+    QPushButton* pNoticeUndoButton = nullptr;
+    std::function<void()> pendingUndoAction;
+    std::function<void(const QString&, bool)> setProfileArchivedFn;
+    std::function<void(const QString&, bool)> setCatalogGameHiddenFn;
+    QPushButton* pImportButton = nullptr;
+    QLabel* pDropHintBanner = nullptr;
+    QFrame* pNewProfileBanner = nullptr;
+    QLabel* pNewProfileTitle = nullptr;
+    QLabel* pNewProfileSubtitle = nullptr;
+    QComboBox* pNewProfileTemplateCombo = nullptr;
+    QPushButton* pCreateProfileButton = nullptr;
+    QPushButton* pCancelNewProfileButton = nullptr;
+    bool creatingNewProfile = false;
+    bool suppressInitialNewProfileErrors = false;
+    QString previousSelectionBeforeNew;
+    QString newProfileTemplateSource;
+    std::function<void()> cancelNewProfileDraftFn;
+    std::function<void(const QString&)> exportProfileZipFn;
+    std::function<void(bool)> setDropHighlightFn;
+    QLabel* pNameErrorLabel = nullptr;
+    QLabel* pHostErrorLabel = nullptr;
+    QLabel* pPortErrorLabel = nullptr;
+
+    static void setInlineError(QLabel* pLabel, const QString& message)
+    {
+        if (!pLabel) {
+            return;
+        }
+        if (message.isEmpty()) {
+            pLabel->clear();
+            pLabel->setToolTip(QString());
+            pLabel->hide();
+        } else {
+            pLabel->setText(message);
+            pLabel->setToolTip(utils::richText(message));
+            pLabel->show();
+        }
+    }
+
+    void clearInlineErrors() const
+    {
+        setInlineError(pNameErrorLabel, QString());
+        setInlineError(pHostErrorLabel, QString());
+        setInlineError(pPortErrorLabel, QString());
+    }
+
+    void applyDensityToView(QListWidget* pList, ProfileChipDelegate* pDelegate, const int mode)
+    {
+        currentDensity = qBound(0, mode, 2);
+        if (pDelegate) {
+            pDelegate->setProperty("density", currentDensity);
+        }
+        if (!pList) {
+            return;
+        }
+        if (currentDensity == 2) {
+            pList->setViewMode(QListView::IconMode);
+            pList->setFlow(QListView::LeftToRight);
+            pList->setWrapping(true);
+            pList->setResizeMode(QListView::Adjust);
+            pList->setMovement(QListView::Static);
+            pList->setSpacing(6);
+            updateCardsWidth(pList, pDelegate);
+        } else {
+            pList->setViewMode(QListView::ListMode);
+            pList->setFlow(QListView::TopToBottom);
+            pList->setWrapping(false);
+            pList->setResizeMode(QListView::Adjust);
+            pList->setSpacing(0);
+            pList->setGridSize(QSize());
+        }
+        pList->doItemsLayout();
+        pList->viewport()->update();
+    }
+
+    void updateCardsWidth(QListWidget* pList, ProfileChipDelegate* pDelegate) const
+    {
+        if (!pList || !pDelegate || currentDensity != 2) {
+            return;
+        }
+        const int avail = qMax(200, pList->viewport()->width() - 12);
+        const int cols = (avail >= 560) ? 3 : ((avail >= 340) ? 2 : 1);
+        const int cardW = qMax(148, (avail - (cols - 1) * 6 - 4) / cols);
+        if (pDelegate->property("cardWidth").toInt() != cardW) {
+            pDelegate->setProperty("cardWidth", cardW);
+            pList->doItemsLayout();
+            pList->viewport()->update();
+        }
+    }
+};
+
 dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
 : QDialog(parent)
+, mpState(std::make_unique<RedesignState>())
 {
     setupUi(this);
+
+    // Replace the fixed horizontal layout and 328px inspector clamp with Mudlet's resizable GripSplitter.
+    // Move the outer horizontal margins inside the splitter panes and footer (matching dlgPackageManager)
+    // so both panes breathe beside the grip seam and RTL QSplitter geometry never clips the tab strip edge.
+    verticalLayout_2->setContentsMargins(0, 12, 0, 12);
+    horizontalLayout_3->setContentsMargins(12, 0, 12, 0);
+    verticalLayout_3->setContentsMargins(12, 0, 4, 0);
+    verticalLayout->setContentsMargins(4, 0, 12, 0);
+
+    uiDesign::removeFromLayoutTree(horizontalLayout, widget_topLeft);
+    uiDesign::removeFromLayoutTree(horizontalLayout, widget_topRight);
+    widget_topLeft->setMinimumWidth(356);
+    widget_topRight->setMinimumWidth(316);
+    widget_topRight->setMaximumWidth(QWIDGETSIZE_MAX);
+    widget_topRight->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+
+    mpState->pMainSplitter = new uiDesign::GripSplitter(Qt::Horizontal, widget_top);
+    mpState->pMainSplitter->setObjectName(qsl("connectionSplitter"));
+    uiDesign::markAsShellSurface(mpState->pMainSplitter);
+    mpState->pMainSplitter->setChildrenCollapsible(false);
+    mpState->pMainSplitter->addWidget(widget_topLeft);
+    mpState->pMainSplitter->addWidget(widget_topRight);
+    mpState->pMainSplitter->setCollapsible(0, false);
+    mpState->pMainSplitter->setCollapsible(1, false);
+    mpState->pMainSplitter->setStretchFactor(0, 3);
+    mpState->pMainSplitter->setStretchFactor(1, 2);
+    mpState->pMainSplitter->setSizes({452, 352});
+    horizontalLayout->setSpacing(0);
+    horizontalLayout->addWidget(mpState->pMainSplitter);
+
+    connect(mpState->pMainSplitter, &QSplitter::splitterMoved, this, [this]() {
+        if (mpState->currentDensity == 2) {
+            mpState->updateCardsWidth(listWidget_profiles, mpProfileChipDelegate);
+        }
+        if (auto* pCurrent = listWidget_profiles->currentItem()) {
+            updateInspectorBanner(pCurrent->data(csmNameRole).toString(), pCurrent->data(csmIconPathRole).toString());
+        }
+        if (!widget_topLeft->isHidden() && welcome_message->isHidden()) {
+            if (auto* pSettings = MudletApp::getQSettings()) {
+                pSettings->setValue(QLatin1String(scmSettingsKey_splitterState), mpState->pMainSplitter->saveState());
+            }
+        }
+    });
 
     mDateTimeFormat = utils::dateTimeFormatWithoutZone(mudlet::self()->getUserLocale().dateTimeFormat());
     // Undoes the sizing the .ui pins for 64px bitmaps; done here rather than in the file so
@@ -242,6 +1936,55 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     for (QLabel* pLabel : {notificationAreaIconLabelWarning, notificationAreaIconLabelError, notificationAreaIconLabelInformation, notificationAreaMessageBox}) {
         pLabel->setAutoFillBackground(false);
     }
+    //: Quiet Undo button inside the connection dialog notice bar after archiving a profile or hiding a catalog game
+    mpState->pNoticeUndoButton = new QPushButton(tr("Undo"), notificationArea);
+    mpState->pNoticeUndoButton->setObjectName(qsl("connectionNoticeUndoButton"));
+    mpState->pNoticeUndoButton->setAutoDefault(false);
+    mpState->pNoticeUndoButton->hide();
+    if (auto* pNoticeLayout = qobject_cast<QHBoxLayout*>(notificationArea->layout())) {
+        pNoticeLayout->addWidget(mpState->pNoticeUndoButton, 0, Qt::AlignVCenter);
+    }
+    connect(mpState->pNoticeUndoButton, &QPushButton::clicked, this, [this]() {
+        auto undoFn = std::move(mpState->pendingUndoAction);
+        mpState->pendingUndoAction = nullptr;
+        mpState->pNoticeUndoButton->hide();
+        clearNotificationArea();
+        if (undoFn) {
+            undoFn();
+        }
+    });
+    // Calm cross-reference callout when selecting a Discover game that already has saved profile(s)
+    mpState->pSavedBannerFrame = new QFrame(widget_topRight);
+    mpState->pSavedBannerFrame->setObjectName(qsl("connectionSavedBanner"));
+    auto* pSavedBannerLayout = new QHBoxLayout(mpState->pSavedBannerFrame);
+    pSavedBannerLayout->setContentsMargins(10, 6, 10, 6);
+    pSavedBannerLayout->setSpacing(8);
+    mpState->pSavedBannerLabel = new QLabel(mpState->pSavedBannerFrame);
+    mpState->pSavedBannerLabel->setWordWrap(true);
+    pSavedBannerLayout->addWidget(mpState->pSavedBannerLabel, 1);
+    //: Button shown in Discover games when the user already has saved profiles for the selected server
+    mpState->pJumpToSavedButton = new QPushButton(tr("Jump to my profiles \u2192"), mpState->pSavedBannerFrame);
+    mpState->pJumpToSavedButton->setObjectName(qsl("connectionJumpToMyProfilesButton"));
+    mpState->pJumpToSavedButton->setAutoDefault(false);
+    pSavedBannerLayout->addWidget(mpState->pJumpToSavedButton);
+    mpState->pSavedBannerFrame->hide();
+    verticalLayout->insertWidget(0, mpState->pSavedBannerFrame);
+    connect(mpState->pJumpToSavedButton, &QPushButton::clicked, this, [this]() {
+        const QString target = mpState->jumpTargetProfiles.isEmpty() ? QString() : mpState->jumpTargetProfiles.first();
+        if (mpTabBar && mpTabBar->isVisible()) {
+            mpTabBar->setCurrentIndex(scmMyGamesTab);
+        }
+        clearAllFilters();
+        if (!target.isEmpty()) {
+            const auto items = findData(*listWidget_profiles, target, csmNameRole);
+            if (!items.isEmpty()) {
+                listWidget_profiles->setCurrentItem(items.first());
+                listWidget_profiles->scrollToItem(items.first());
+            }
+        }
+        listWidget_profiles->setFocus();
+    });
+
     // Under the details the notices mostly explain, where one coming or going only shortens the Information box.
     // Under the games list it moved the game under the pointer between the two clicks of a double-click.
     uiDesign::removeFromLayoutTree(verticalLayout_3, notificationArea);
@@ -263,20 +2006,722 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     mpTabBar = new QTabBar(this);
     // QTabWidget gives this dialog a second QTabBar, so this one needs a name
     mpTabBar->setObjectName(qsl("gamesTabBar"));
-    //: Tab showing only the games the user already has profiles for
-    mpTabBar->insertTab(scmMyGamesTab, tr("My games"));
-    //: Tab showing every game Mudlet has a built-in profile for
-    mpTabBar->insertTab(scmAllGamesTab, tr("All games"));
+    //: Tab showing only the user's own saved profiles
+    mpTabBar->insertTab(scmMyGamesTab, tr("My profiles"));
+    //: Tab showing Mudlet's built-in featured games
+    mpTabBar->insertTab(scmAllGamesTab, tr("Featured Games"));
     mpTabBar->setAccessibleName(tr("games shown"));
-    mpTabBar->setAccessibleDescription(tr("Switch between showing only your own games and all of the games Mudlet knows about."));
+    mpTabBar->setAccessibleDescription(tr("Switch between showing only your own profiles and browsing featured games Mudlet ships with."));
     // Before prepareTabStrip(), so a script's sheet that takes the tabs finds them packed as they were before the design
     mpTabBar->setExpanding(false);
     uiDesign::prepareTabStrip(mpTabBar);
-    uiDesign::prepareTabStrip(tabWidget_connectionInfo->tabBar());
     verticalLayout_gamesList->insertWidget(0, mpTabBar);
     // Or the list's own frame lies against the hairline and the two read as one thick line
     verticalLayout_gamesList->insertSpacing(1, uiDesign::scmTabPaneInset);
-    setTabOrder(mpTabBar, listWidget_profiles);
+
+    // Compact controls bar directly beneath the games tab strip (sort selector + quick filter pills)
+    mpListControls = new QWidget(widget_topLeft);
+    mpListControls->setObjectName(qsl("connectionListControls"));
+    uiDesign::markAsShellSurface(mpListControls);
+    auto* pControlsLayout = new QVBoxLayout(mpListControls);
+    pControlsLayout->setContentsMargins(0, 0, 0, 0);
+    pControlsLayout->setSpacing(6);
+
+    mpListToolbarLayout = new QHBoxLayout();
+    mpListToolbarLayout->setContentsMargins(0, 0, 0, 0);
+    mpListToolbarLayout->setSpacing(6);
+
+    mpState->pSearchInput = new QLineEdit(mpListControls);
+    mpState->pSearchInput->setObjectName(qsl("connectionSearchInput"));
+    //: Placeholder text in the always-visible live filter input above the profile list
+    mpState->pSearchInput->setPlaceholderText(tr("Filter profiles..."));
+    //: Accessible name for the live profile filter input
+    mpState->pSearchInput->setAccessibleName(tr("Filter profiles"));
+    //: Accessible description for the live profile filter input
+    mpState->pSearchInput->setAccessibleDescription(
+            tr("Filter profiles by name, server address, character name, or description. Press / or Ctrl+F to focus, Ctrl+1 or Ctrl+2 to switch tabs, Up or Down to step through matches, Enter to "
+               "connect, or Escape to clear."));
+    //: Tooltip for the live profile filter input showing keyboard shortcuts
+    mpState->pSearchInput->setToolTip(utils::richText(tr("Filter profiles (/ or Ctrl+F) \u00b7 Switch tabs (Ctrl+1 / Ctrl+2) \u00b7 Connect (Enter)")));
+    mpState->pSearchIconAction = mpState->pSearchInput->addAction(QIcon(), QLineEdit::LeadingPosition);
+    mpState->pSearchClearAction = mpState->pSearchInput->addAction(QIcon(), QLineEdit::TrailingPosition);
+    //: Tooltip for the inline clear button inside the profile filter bar
+    mpState->pSearchClearAction->setToolTip(tr("Clear filter (Esc)"));
+    mpState->pSearchClearAction->setVisible(false);
+    connect(mpState->pSearchClearAction, &QAction::triggered, this, [this]() {
+        mpState->pSearchInput->clear();
+        mpState->pSearchInput->setFocus();
+    });
+    connect(mpState->pSearchInput, &QLineEdit::textChanged, this, [this](const QString& text) {
+        mpState->pSearchClearAction->setVisible(!text.isEmpty());
+        if (mpProfileChipDelegate) {
+            mpProfileChipDelegate->setHighlightQuery(text);
+        }
+        applyFilterVisibility();
+        listWidget_profiles->viewport()->update();
+    });
+    mpListToolbarLayout->addWidget(mpState->pSearchInput, 1);
+
+    mpSortCombo = new QComboBox(mpListControls);
+    mpSortCombo->setObjectName(qsl("connectionSortCombo"));
+    //: Accessible name for the sort order dropdown above the games list
+    mpSortCombo->setAccessibleName(tr("Sort profiles"));
+    //: Tooltip for the sort order dropdown above the games list
+    mpSortCombo->setToolTip(utils::richText(tr("Choose how the games list is ordered.")));
+    mpSortCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    mpSortCombo->setMinimumContentsLength(18);
+    mpListToolbarLayout->addWidget(mpSortCombo);
+
+    // 3-way view density switcher (List / Compact / Cards) persisted per tab
+    mpState->pDensitySwitcher = new QWidget(mpListControls);
+    mpState->pDensitySwitcher->setObjectName(qsl("connectionDensitySwitcher"));
+    uiDesign::markAsShellSurface(mpState->pDensitySwitcher);
+    auto* pDensityLayout = new QHBoxLayout(mpState->pDensitySwitcher);
+    pDensityLayout->setContentsMargins(0, 0, 0, 0);
+    pDensityLayout->setSpacing(0);
+    mpState->pDensityGroup = new QButtonGroup(mpState->pDensitySwitcher);
+    mpState->pDensityGroup->setExclusive(true);
+
+    const auto makeDensityBtn = [this, pDensityLayout](const int id, const QString& objName, const QString& label, const QString& side, const QString& tip) {
+        auto* pBtn = new QToolButton(mpState->pDensitySwitcher);
+        pBtn->setObjectName(objName);
+        pBtn->setCheckable(true);
+        pBtn->setProperty(scmProp_densitySegment, side);
+        pBtn->setText(label);
+        pBtn->setToolTip(utils::richText(tip));
+        mpState->pDensityGroup->addButton(pBtn, id);
+        pDensityLayout->addWidget(pBtn);
+        return pBtn;
+    };
+    //: Segmented view-density button for 2-line balanced profile rows
+    mpState->pDensityListBtn = makeDensityBtn(0, qsl("connectionDensityList"), tr("List"), qsl("first"), tr("Balanced two-line rows with artwork, status badges, and recency."));
+    //: Segmented view-density button for compact 1-line dense rows
+    mpState->pDensityCompactBtn = makeDensityBtn(1, qsl("connectionDensityCompact"), tr("Compact"), qsl("middle"), tr("Dense single-line rows for scanning large profile lists quickly."));
+    //: Segmented view-density button for visual 4:1 banner cards
+    mpState->pDensityCardsBtn = makeDensityBtn(2, qsl("connectionDensityCards"), tr("Cards"), qsl("last"), tr("Visual cards displaying 4:1 game banners over titles and status badges."));
+    mpState->pDensityListBtn->setChecked(true);
+    mpListToolbarLayout->addWidget(mpState->pDensitySwitcher);
+
+    connect(mpState->pDensityGroup, &QButtonGroup::idClicked, this, [this](const int mode) {
+        const bool myTab = showingOnlyMyProfiles();
+        if (auto* pSettings = MudletApp::getQSettings()) {
+            pSettings->setValue(myTab ? QLatin1String(scmSettingsKey_viewModeMy) : QLatin1String(scmSettingsKey_viewModeAll), mode);
+        }
+        mpState->applyDensityToView(listWidget_profiles, mpProfileChipDelegate, mode);
+        applyFilterVisibility();
+    });
+
+    pControlsLayout->addLayout(mpListToolbarLayout);
+
+    mpQuickFiltersBar = new QWidget(mpListControls);
+    mpQuickFiltersBar->setObjectName(qsl("connectionQuickFiltersBar"));
+    uiDesign::markAsShellSurface(mpQuickFiltersBar);
+    auto* pQuickFlow = new uiDesign::FlowLayout(mpQuickFiltersBar, 4, 4);
+    pQuickFlow->setContentsMargins(0, 0, 0, 0);
+    pQuickFlow->setWidthPolicy(uiDesign::FlowLayout::Width::WidestItem);
+    pQuickFlow->setLineAlignment(uiDesign::FlowLayout::LineAlignment::Centre);
+    QSizePolicy quickBarPolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
+    quickBarPolicy.setHeightForWidth(true);
+    mpQuickFiltersBar->setSizePolicy(quickBarPolicy);
+
+    mpPinnedFilterChip = new QToolButton(mpQuickFiltersBar);
+    mpPinnedFilterChip->setObjectName(qsl("connectionPinnedFilterChip"));
+    mpPinnedFilterChip->setCheckable(true);
+    mpPinnedFilterChip->setProperty(scmProp_filterChip, true);
+    //: Quick filter chip above My profiles that shows only pinned favorite profiles
+    mpPinnedFilterChip->setText(tr("\u2605 Pinned"));
+    //: Accessible description for the Pinned filter chip
+    mpPinnedFilterChip->setAccessibleDescription(tr("Show only pinned favorite profiles."));
+    pQuickFlow->addWidget(mpPinnedFilterChip);
+
+    mpState->pOpenFilterChip = new QToolButton(mpQuickFiltersBar);
+    mpState->pOpenFilterChip->setObjectName(qsl("connectionOpenFilterChip"));
+    mpState->pOpenFilterChip->setCheckable(true);
+    mpState->pOpenFilterChip->setProperty(scmProp_filterChip, true);
+    //: Quick filter chip above My profiles that shows only currently running sessions
+    mpState->pOpenFilterChip->setText(tr("\u25cf Open"));
+    //: Accessible description for the Open sessions filter chip
+    mpState->pOpenFilterChip->setAccessibleDescription(tr("Show only profiles that are currently open in Mudlet."));
+    pQuickFlow->addWidget(mpState->pOpenFilterChip);
+    connect(mpState->pOpenFilterChip, &QToolButton::toggled, this, [this](const bool checked) {
+        mpState->filterOpenOnly = checked;
+        applyFilterVisibility();
+    });
+
+    mpState->pNotesFilterChip = new QToolButton(mpQuickFiltersBar);
+    mpState->pNotesFilterChip->setObjectName(qsl("connectionFilterNotesChip"));
+    mpState->pNotesFilterChip->setCheckable(true);
+    mpState->pNotesFilterChip->setProperty(scmProp_filterChip, true);
+    //: Quick filter chip above My profiles showing only profiles with personal notes
+    mpState->pNotesFilterChip->setText(tr("Has notes"));
+    //: Tooltip for the Has notes quick filter chip
+    mpState->pNotesFilterChip->setToolTip(utils::richText(tr("Show only profiles that have Personal notes saved.")));
+    pQuickFlow->addWidget(mpState->pNotesFilterChip);
+    connect(mpState->pNotesFilterChip, &QToolButton::toggled, this, [this](const bool checked) {
+        mpState->filterHasNotes = checked;
+        applyFilterVisibility();
+    });
+
+    mpState->pPasswordFilterChip = new QToolButton(mpQuickFiltersBar);
+    mpState->pPasswordFilterChip->setObjectName(qsl("connectionFilterPasswordChip"));
+    mpState->pPasswordFilterChip->setCheckable(true);
+    mpState->pPasswordFilterChip->setProperty(scmProp_filterChip, true);
+    //: Quick filter chip above My profiles showing only profiles with a saved password
+    mpState->pPasswordFilterChip->setText(tr("Saved password"));
+    //: Tooltip for the Saved password quick filter chip
+    mpState->pPasswordFilterChip->setToolTip(utils::richText(tr("Show only profiles with a saved character password.")));
+    pQuickFlow->addWidget(mpState->pPasswordFilterChip);
+    connect(mpState->pPasswordFilterChip, &QToolButton::toggled, this, [this](const bool checked) {
+        mpState->filterHasPassword = checked;
+        applyFilterVisibility();
+    });
+
+    mpState->pRecentWeekFilterChip = new QToolButton(mpQuickFiltersBar);
+    mpState->pRecentWeekFilterChip->setObjectName(qsl("connectionFilterRecentWeekChip"));
+    mpState->pRecentWeekFilterChip->setCheckable(true);
+    mpState->pRecentWeekFilterChip->setProperty(scmProp_filterChip, true);
+    //: Quick filter chip above My profiles showing profiles played in the last 7 days
+    mpState->pRecentWeekFilterChip->setText(tr("This week"));
+    //: Tooltip for the Played this week quick filter chip
+    mpState->pRecentWeekFilterChip->setToolTip(utils::richText(tr("Show only profiles played in the last 7 days.")));
+    pQuickFlow->addWidget(mpState->pRecentWeekFilterChip);
+    connect(mpState->pRecentWeekFilterChip, &QToolButton::toggled, this, [this](const bool checked) {
+        mpState->filterPlayedThisWeek = checked;
+        applyFilterVisibility();
+    });
+
+    mpState->pGroupByServerChip = new QToolButton(mpQuickFiltersBar);
+    mpState->pGroupByServerChip->setObjectName(qsl("connectionGroupByServerChip"));
+    mpState->pGroupByServerChip->setCheckable(true);
+    mpState->pGroupByServerChip->setProperty(scmProp_filterChip, true);
+    //: Quick toggle chip above My profiles that clusters multiple characters on the same server into collapsible stacks
+    mpState->pGroupByServerChip->setText(tr("Group by server"));
+    //: Tooltip for the Group by server toggle chip
+    mpState->pGroupByServerChip->setToolTip(utils::richText(tr("Cluster multiple characters targeting the same MUD server into collapsible stacks.")));
+    if (auto* pSettings = MudletApp::getQSettings()) {
+        mpState->groupByServer = pSettings->value(QLatin1String(scmSettingsKey_groupByServer), false).toBool();
+        mpState->liveServerStatusEnabled = pSettings->value(QLatin1String(scmSettingsKey_liveServerStatus), false).toBool();
+        const QStringList savedCollapsed = pSettings->value(QLatin1String(scmSettingsKey_collapsedServers)).toStringList();
+        mpState->collapsedServerGroups = QSet<QString>(savedCollapsed.cbegin(), savedCollapsed.cend());
+    }
+    mpState->pGroupByServerChip->setChecked(mpState->groupByServer);
+    pQuickFlow->addWidget(mpState->pGroupByServerChip);
+    connect(mpState->pGroupByServerChip, &QToolButton::toggled, this, [this](const bool checked) {
+        mpState->groupByServer = checked;
+        if (auto* pSettings = MudletApp::getQSettings()) {
+            pSettings->setValue(QLatin1String(scmSettingsKey_groupByServer), checked);
+        }
+        const QString keepSelected = selectedProfileName();
+        sortProfileListItems();
+        applyFilterVisibility();
+        if (!keepSelected.isEmpty()) {
+            const auto items = findData(*listWidget_profiles, keepSelected, csmNameRole);
+            if (!items.isEmpty() && !items.first()->isHidden()) {
+                mProgrammaticProfileSelection = true;
+                listWidget_profiles->setCurrentItem(items.first());
+                mProgrammaticProfileSelection = false;
+            }
+        }
+    });
+
+    mpState->pLiveStatusChip = new QToolButton(mpQuickFiltersBar);
+    mpState->pLiveStatusChip->setObjectName(qsl("connectionLiveStatusChip"));
+    mpState->pLiveStatusChip->setCheckable(true);
+    mpState->pLiveStatusChip->setProperty(scmProp_filterChip, true);
+    //: Opt-in toggle chip above My profiles that probes saved MUD servers in the background for live online dots and latency
+    mpState->pLiveStatusChip->setText(tr("Live status"));
+    //: Tooltip for the opt-in Live status toggle chip
+    mpState->pLiveStatusChip->setToolTip(utils::richText(tr("Check saved servers in the background (cached 5 min) to show online dots and latency on cards.")));
+    mpState->pLiveStatusChip->setChecked(mpState->liveServerStatusEnabled);
+    pQuickFlow->addWidget(mpState->pLiveStatusChip);
+    connect(mpState->pLiveStatusChip, &QToolButton::toggled, this, [this](const bool checked) {
+        setLiveServerStatusEnabled(checked);
+    });
+
+    mpState->pSearchCountLabel = new QLabel(mpQuickFiltersBar);
+    mpState->pSearchCountLabel->setObjectName(qsl("connectionSearchCountLabel"));
+    mpState->pSearchCountLabel->hide();
+    pQuickFlow->addWidget(mpState->pSearchCountLabel);
+
+    mpQuickFiltersBar->hide();
+    pControlsLayout->addWidget(mpQuickFiltersBar);
+
+    // Auto-surfaced personal #Tag filter chips above My profiles (hidden when no tags are in use)
+    mpState->pMyTagsFilterBar = new QWidget(mpListControls);
+    mpState->pMyTagsFilterBar->setObjectName(qsl("connectionMyTagsFilterBar"));
+    uiDesign::markAsShellSurface(mpState->pMyTagsFilterBar);
+    mpState->pMyTagsFilterLayout = new uiDesign::FlowLayout(mpState->pMyTagsFilterBar, 4, 4);
+    mpState->pMyTagsFilterLayout->setContentsMargins(0, 0, 0, 0);
+    mpState->pMyTagsFilterLayout->setWidthPolicy(uiDesign::FlowLayout::Width::WidestItem);
+    mpState->pMyTagsFilterLayout->setLineAlignment(uiDesign::FlowLayout::LineAlignment::Centre);
+    QSizePolicy myTagsPolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
+    myTagsPolicy.setHeightForWidth(true);
+    mpState->pMyTagsFilterBar->setSizePolicy(myTagsPolicy);
+    mpState->pMyTagsFilterBar->hide();
+    pControlsLayout->addWidget(mpState->pMyTagsFilterBar);
+
+    // Structured catalog facet chips for Discover games (language, client UI, TLS, playstyle, genre, accessibility)
+    mpState->pDiscoverFacetsBar = new QWidget(mpListControls);
+    mpState->pDiscoverFacetsBar->setObjectName(qsl("connectionDiscoverFacetsBar"));
+    uiDesign::markAsShellSurface(mpState->pDiscoverFacetsBar);
+    auto* pFacetsFlow = new uiDesign::FlowLayout(mpState->pDiscoverFacetsBar, 4, 4);
+    pFacetsFlow->setContentsMargins(0, 0, 0, 0);
+    pFacetsFlow->setWidthPolicy(uiDesign::FlowLayout::Width::WidestItem);
+    pFacetsFlow->setLineAlignment(uiDesign::FlowLayout::LineAlignment::Centre);
+    QSizePolicy facetsPolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
+    facetsPolicy.setHeightForWidth(true);
+    mpState->pDiscoverFacetsBar->setSizePolicy(facetsPolicy);
+
+    const auto makeFacetChip = [this, pFacetsFlow](const QString& objName, const QString& label, const QString& tip) {
+        auto* pChip = new QToolButton(mpState->pDiscoverFacetsBar);
+        pChip->setObjectName(objName);
+        pChip->setCheckable(true);
+        pChip->setProperty(scmProp_filterChip, true);
+        pChip->setText(label);
+        if (!tip.isEmpty()) {
+            pChip->setToolTip(utils::richText(tip));
+        }
+        pFacetsFlow->addWidget(pChip);
+        return pChip;
+    };
+
+    QList<QPair<QString, QString>> langChoices{
+            //: Language facet chip on Discover games
+            {qsl("en"), tr("English")},
+            //: Language facet chip on Discover games
+            {qsl("de"), tr("German")},
+            //: Language facet chip on Discover games
+            {qsl("es"), tr("Spanish")},
+            //: Language facet chip on Discover games
+            {qsl("it"), tr("Italian")},
+            //: Language facet chip on Discover games
+            {qsl("zh"), tr("Chinese")},
+    };
+    const QString userLangCode = mudlet::self()->getUserLocale().name().section(QLatin1Char('_'), 0, 0).toLower();
+    for (int i = 1; i < langChoices.size(); ++i) {
+        if (langChoices.at(i).first == userLangCode) {
+            langChoices.move(i, 0);
+            break;
+        }
+    }
+    for (const auto& lang : langChoices) {
+        //: Tooltip for a language filter chip on Discover games; %1 is the language name
+        auto* pChip = makeFacetChip(qsl("connectionFacetLang_%1").arg(lang.first), lang.second, tr("Show games available in %1.").arg(lang.second));
+        mpState->languageFacetChips.append({lang.first, pChip});
+        connect(pChip, &QToolButton::toggled, this, [this, code = lang.first](const bool checked) {
+            if (checked) {
+                mpState->activeLanguages.insert(code);
+            } else {
+                mpState->activeLanguages.remove(code);
+            }
+            applyFilterVisibility();
+        });
+    }
+
+    //: Facet chip on Discover games for games that ship a custom Mudlet UI
+    mpState->pFacetOwnUiChip = makeFacetChip(qsl("connectionFacetOwnUi"), tr("Custom Mudlet UI"), tr("Show games that automatically install a custom Mudlet interface."));
+    connect(mpState->pFacetOwnUiChip, &QToolButton::toggled, this, [this](const bool checked) {
+        mpState->filterOwnUi = checked;
+        applyFilterVisibility();
+    });
+
+    //: Facet chip on Discover games for TLS-encrypted servers
+    mpState->pFacetTlsChip = makeFacetChip(qsl("connectionFacetTls"), tr("TLS"), tr("Show games that connect over TLS encryption."));
+    connect(mpState->pFacetTlsChip, &QToolButton::toggled, this, [this](const bool checked) {
+        mpState->filterTls = checked;
+        applyFilterVisibility();
+    });
+
+    const QList<QPair<QString, QString>> playstyleChoices{
+            //: Playstyle facet chip on Discover games
+            {qsl("Roleplay"), tr("Roleplay")},
+            //: Playstyle facet chip on Discover games
+            {qsl("PvE"), tr("PvE")},
+            //: Playstyle facet chip on Discover games
+            {qsl("PvP"), tr("PvP")},
+    };
+    for (const auto& style : playstyleChoices) {
+        //: Tooltip for a playstyle filter chip on Discover games; %1 is the playstyle name
+        auto* pChip = makeFacetChip(qsl("connectionFacetPlay_%1").arg(style.first), style.second, tr("Show games featuring %1 gameplay.").arg(style.second));
+        mpState->playstyleFacetChips.append({style.first, pChip});
+        connect(pChip, &QToolButton::toggled, this, [this, tag = style.first](const bool checked) {
+            if (checked) {
+                mpState->activePlaystyles.insert(tag);
+            } else {
+                mpState->activePlaystyles.remove(tag);
+            }
+            applyFilterVisibility();
+        });
+    }
+
+    //: Genre facet chip on Discover games for Sci-Fi games
+    auto* pSciFiChip = makeFacetChip(qsl("connectionFacetGenre_SciFi"), tr("Sci-Fi"), tr("Show science-fiction and space-themed games."));
+    mpState->genreFacetChips.append({qsl("Sci-Fi"), pSciFiChip});
+    connect(pSciFiChip, &QToolButton::toggled, this, [this](const bool checked) {
+        if (checked) {
+            mpState->activeGenres.insert(qsl("Sci-Fi"));
+        } else {
+            mpState->activeGenres.remove(qsl("Sci-Fi"));
+        }
+        applyFilterVisibility();
+    });
+
+    //: Accessibility facet chip on Discover games for screen-reader-friendly games
+    mpState->pFacetScreenReaderChip = makeFacetChip(qsl("connectionFacetScreenReader"), tr("Screen-reader"), tr("Show games with dedicated screen-reader or visually impaired support."));
+    connect(mpState->pFacetScreenReaderChip, &QToolButton::toggled, this, [this](const bool checked) {
+        mpState->filterScreenReader = checked;
+        applyFilterVisibility();
+    });
+
+    mpState->pResetFacetsButton = new QToolButton(mpState->pDiscoverFacetsBar);
+    mpState->pResetFacetsButton->setObjectName(qsl("connectionResetFacetsButton"));
+    //: Quiet reset action beside active Discover games facet chips
+    mpState->pResetFacetsButton->setText(tr("Reset filters"));
+    mpState->pResetFacetsButton->hide();
+    pFacetsFlow->addWidget(mpState->pResetFacetsButton);
+    connect(mpState->pResetFacetsButton, &QToolButton::clicked, this, [this]() {
+        mpState->clearDiscoverFacets();
+        applyFilterVisibility();
+    });
+
+    mpState->pDiscoverFacetsBar->hide();
+    pControlsLayout->addWidget(mpState->pDiscoverFacetsBar);
+
+    verticalLayout_gamesList->insertWidget(2, mpListControls);
+
+    // Helpful empty state when live search / filter chips match zero profiles
+    mpState->pEmptyFilterFrame = new QFrame(widget_topLeft);
+    mpState->pEmptyFilterFrame->setObjectName(qsl("connectionEmptyFilterState"));
+    auto* pEmptyLayout = new QVBoxLayout(mpState->pEmptyFilterFrame);
+    pEmptyLayout->setContentsMargins(16, 24, 16, 24);
+    pEmptyLayout->setSpacing(10);
+    pEmptyLayout->addStretch();
+    mpState->pEmptyFilterLabel = new QLabel(mpState->pEmptyFilterFrame);
+    mpState->pEmptyFilterLabel->setObjectName(qsl("connectionEmptyFilterLabel"));
+    mpState->pEmptyFilterLabel->setAlignment(Qt::AlignCenter);
+    mpState->pEmptyFilterLabel->setWordWrap(true);
+    pEmptyLayout->addWidget(mpState->pEmptyFilterLabel);
+    auto* pEmptyButtonsRow = new QHBoxLayout();
+    pEmptyButtonsRow->setSpacing(8);
+    pEmptyButtonsRow->addStretch();
+    //: Button in the empty-filter state to reset the search box and active filter chips
+    mpState->pClearFiltersButton = new QPushButton(tr("Clear filters"), mpState->pEmptyFilterFrame);
+    mpState->pClearFiltersButton->setObjectName(qsl("connectionClearFiltersButton"));
+    mpState->pClearFiltersButton->setAutoDefault(false);
+    pEmptyButtonsRow->addWidget(mpState->pClearFiltersButton);
+    //: Button in the empty-filter state to create a new profile prefilled with the search query
+    mpState->pCreateFromSearchButton = new QPushButton(mpState->pEmptyFilterFrame);
+    mpState->pCreateFromSearchButton->setObjectName(qsl("connectionCreateFromSearchButton"));
+    mpState->pCreateFromSearchButton->setAutoDefault(false);
+    mpState->pCreateFromSearchButton->hide();
+    pEmptyButtonsRow->addWidget(mpState->pCreateFromSearchButton);
+    pEmptyButtonsRow->addStretch();
+    pEmptyLayout->addLayout(pEmptyButtonsRow);
+    pEmptyLayout->addStretch();
+    mpState->pEmptyFilterFrame->hide();
+    verticalLayout_gamesList->addWidget(mpState->pEmptyFilterFrame);
+
+    mpState->pDropHintBanner = new QLabel(widget_topLeft);
+    mpState->pDropHintBanner->setObjectName(qsl("connectionDropHintBanner"));
+    mpState->pDropHintBanner->setAlignment(Qt::AlignCenter);
+    mpState->pDropHintBanner->setWordWrap(true);
+    //: Dropzone hint shown above the profile list while dragging a Mudlet .zip export archive over the dialog
+    mpState->pDropHintBanner->setText(tr("Drop a Mudlet .zip export archive here to import profiles"));
+    mpState->pDropHintBanner->hide();
+    if (const int listIdx = verticalLayout_gamesList->indexOf(listWidget_profiles); listIdx >= 0) {
+        verticalLayout_gamesList->insertWidget(listIdx, mpState->pDropHintBanner);
+    }
+    mpState->setDropHighlightFn = [this](const bool active) {
+        if (listWidget_profiles->property(scmProp_dropActive).toBool() != active) {
+            listWidget_profiles->setProperty(scmProp_dropActive, active ? QVariant(true) : QVariant());
+            uiDesign::repolish(listWidget_profiles);
+        }
+        if (mpState->pDropHintBanner) {
+            mpState->pDropHintBanner->setVisible(active);
+        }
+    };
+
+    // Quiet Discover games footer when one or more catalog games are hidden from the directory
+    mpState->pHiddenCatalogBar = new QFrame(widget_topLeft);
+    mpState->pHiddenCatalogBar->setObjectName(qsl("connectionHiddenGamesFooter"));
+    auto* pHiddenLayout = new QHBoxLayout(mpState->pHiddenCatalogBar);
+    pHiddenLayout->setContentsMargins(8, 4, 8, 4);
+    pHiddenLayout->setSpacing(6);
+    mpState->pHiddenCatalogLabel = new QLabel(mpState->pHiddenCatalogBar);
+    mpState->pHiddenCatalogLabel->setObjectName(qsl("connectionHiddenGamesLabel"));
+    pHiddenLayout->addWidget(mpState->pHiddenCatalogLabel);
+    pHiddenLayout->addStretch();
+    //: Quiet button in Discover games footer to restore all hidden catalog games
+    mpState->pRestoreHiddenCatalogBtn = new QToolButton(mpState->pHiddenCatalogBar);
+    mpState->pRestoreHiddenCatalogBtn->setObjectName(qsl("connectionRestoreHiddenGamesButton"));
+    mpState->pRestoreHiddenCatalogBtn->setText(tr("Restore all"));
+    pHiddenLayout->addWidget(mpState->pRestoreHiddenCatalogBtn);
+    mpState->pHiddenCatalogBar->hide();
+    verticalLayout_gamesList->addWidget(mpState->pHiddenCatalogBar);
+
+    connect(mpState->pRestoreHiddenCatalogBtn, &QToolButton::clicked, this, [this]() {
+        if (auto* pSettings = MudletApp::getQSettings()) {
+            pSettings->remove(QLatin1String(scmSettingsKey_hiddenCatalogGames));
+        }
+        updateTabLabels();
+        applyFilterVisibility();
+        clearNotificationArea();
+    });
+
+    mpState->setProfileArchivedFn = [this](const QString& profileName, const bool archive) {
+        if (profileName.isEmpty() || profileName == scmSelfTestProfile) {
+            return;
+        }
+        auto* pSettings = MudletApp::getQSettings();
+        if (!pSettings) {
+            return;
+        }
+        QStringList archived = pSettings->value(QLatin1String(scmSettingsKey_archivedProfiles)).toStringList();
+        const bool alreadyArchived = archived.contains(profileName, Qt::CaseInsensitive);
+        if (archive == alreadyArchived) {
+            return;
+        }
+        if (archive) {
+            archived.append(profileName);
+        } else {
+            archived.removeIf([&profileName](const QString& item) {
+                return item.compare(profileName, Qt::CaseInsensitive) == 0;
+            });
+        }
+        pSettings->setValue(QLatin1String(scmSettingsKey_archivedProfiles), archived);
+
+        const auto matching = findData(*listWidget_profiles, profileName, csmNameRole);
+        if (!matching.isEmpty()) {
+            matching.first()->setData(csmArchivedRole, archive);
+            updateItemAccessibleText(matching.first());
+        }
+        sortProfileListItems();
+        applyFilterVisibility();
+        if (auto* pCurrent = listWidget_profiles->currentItem()) {
+            slot_itemClicked(pCurrent);
+        }
+
+        if (archive) {
+            //: Notice shown after archiving a profile non-destructively; %1 is the profile name
+            showNotification(tr("Archived \"%1\". All saves, maps, and logs remain intact on disk.").arg(profileName), notificationAreaIconLabelInformation);
+            mpState->pendingUndoAction = [this, profileName]() {
+                if (mpState && mpState->setProfileArchivedFn) {
+                    mpState->setProfileArchivedFn(profileName, false);
+                }
+            };
+            mpState->pNoticeUndoButton->show();
+        } else {
+            //: Notice shown after unarchiving a profile back into the active list; %1 is the profile name
+            showNotification(tr("Restored \"%1\" from archived profiles.").arg(profileName), notificationAreaIconLabelInformation);
+        }
+    };
+
+    mpState->setCatalogGameHiddenFn = [this](const QString& gameName, const bool hide) {
+        if (gameName.isEmpty() || gameName == scmSelfTestProfile) {
+            return;
+        }
+        auto* pSettings = MudletApp::getQSettings();
+        if (!pSettings) {
+            return;
+        }
+        QStringList hidden = pSettings->value(QLatin1String(scmSettingsKey_hiddenCatalogGames)).toStringList();
+        const bool alreadyHidden = hidden.contains(gameName, Qt::CaseInsensitive);
+        if (hide == alreadyHidden) {
+            return;
+        }
+        if (hide) {
+            hidden.append(gameName);
+        } else {
+            hidden.removeIf([&gameName](const QString& item) {
+                return item.compare(gameName, Qt::CaseInsensitive) == 0;
+            });
+        }
+        pSettings->setValue(QLatin1String(scmSettingsKey_hiddenCatalogGames), hidden);
+
+        updateTabLabels();
+        applyFilterVisibility();
+
+        if (hide) {
+            //: Notice shown after hiding a catalog game from Featured Games; %1 is the game name
+            showNotification(tr("Hid \"%1\" from Featured Games.").arg(gameName), notificationAreaIconLabelInformation);
+            mpState->pendingUndoAction = [this, gameName]() {
+                if (mpState && mpState->setCatalogGameHiddenFn) {
+                    mpState->setCatalogGameHiddenFn(gameName, false);
+                }
+            };
+            mpState->pNoticeUndoButton->show();
+        }
+    };
+
+    // Inline Quick Connect footer strip at the bottom of the games column
+    mpState->pQuickConnectBar = new QFrame(widget_topLeft);
+    mpState->pQuickConnectBar->setObjectName(qsl("connectionQuickConnectBar"));
+    auto* pQuickConnectLayout = new QVBoxLayout(mpState->pQuickConnectBar);
+    pQuickConnectLayout->setContentsMargins(8, 6, 8, 6);
+    pQuickConnectLayout->setSpacing(4);
+
+    auto* pQuickInputRow = new QHBoxLayout();
+    pQuickInputRow->setContentsMargins(0, 0, 0, 0);
+    pQuickInputRow->setSpacing(6);
+    mpState->pQuickConnectInput = new QLineEdit(mpState->pQuickConnectBar);
+    mpState->pQuickConnectInput->setObjectName(qsl("connectionQuickConnectInput"));
+    //: Placeholder text in the inline Quick Connect footer strip beneath the games list
+    mpState->pQuickConnectInput->setPlaceholderText(tr("Quick connect: host:port or telnets://..."));
+    //: Accessible name for the inline Quick Connect input
+    mpState->pQuickConnectInput->setAccessibleName(tr("Quick connect address"));
+    //: Accessible description for the inline Quick Connect input
+    mpState->pQuickConnectInput->setAccessibleDescription(tr("Paste a server address such as host:port, host port, telnet://, or telnets:// and press Enter to connect immediately."));
+    mpState->pQuickConnectIconAction = mpState->pQuickConnectInput->addAction(QIcon(), QLineEdit::LeadingPosition);
+    pQuickInputRow->addWidget(mpState->pQuickConnectInput, 1);
+
+    //: Compact button beside the Quick Connect input to launch the typed server immediately
+    mpState->pQuickConnectButton = new QPushButton(tr("Go"), mpState->pQuickConnectBar);
+    mpState->pQuickConnectButton->setObjectName(qsl("connectionQuickConnectButton"));
+    //: Accessible name for the Quick Connect submit button
+    mpState->pQuickConnectButton->setAccessibleName(tr("Quick connect to server"));
+    mpState->pQuickConnectButton->setAutoDefault(false);
+    mpState->pQuickConnectButton->setEnabled(false);
+    pQuickInputRow->addWidget(mpState->pQuickConnectButton);
+    pQuickConnectLayout->addLayout(pQuickInputRow);
+
+    auto* pQuickOptionsRow = new QHBoxLayout();
+    pQuickOptionsRow->setContentsMargins(0, 0, 0, 0);
+    pQuickOptionsRow->setSpacing(6);
+    //: Checkbox under the Quick Connect input choosing whether to keep the auto-created profile permanently
+    mpState->pQuickConnectSave = new QCheckBox(tr("Save to My profiles"), mpState->pQuickConnectBar);
+    mpState->pQuickConnectSave->setObjectName(qsl("connectionQuickConnectSave"));
+    //: Tooltip for the Save to My profiles checkbox under Quick Connect
+    mpState->pQuickConnectSave->setToolTip(utils::richText(tr("Keep this server in My profiles after closing. Leave unchecked for a clean one-off visit.")));
+    mpState->pQuickConnectSave->setChecked(false);
+    pQuickOptionsRow->addWidget(mpState->pQuickConnectSave);
+    pQuickOptionsRow->addStretch();
+
+    mpState->pQuickConnectDuplicateChip = new QToolButton(mpState->pQuickConnectBar);
+    mpState->pQuickConnectDuplicateChip->setObjectName(qsl("connectionQuickConnectDuplicateChip"));
+    mpState->pQuickConnectDuplicateChip->setProperty(scmProp_filterChip, true);
+    mpState->pQuickConnectDuplicateChip->hide();
+    pQuickOptionsRow->addWidget(mpState->pQuickConnectDuplicateChip);
+    pQuickConnectLayout->addLayout(pQuickOptionsRow);
+
+    if (!mudlet::self()->mOnlyShownPredefinedProfiles.isEmpty()) {
+        mpState->pQuickConnectBar->hide();
+    }
+    verticalLayout_gamesList->addWidget(mpState->pQuickConnectBar);
+
+    connect(mpState->pQuickConnectInput, &QLineEdit::textChanged, this, [this](const QString& text) {
+        const auto parsed = parseQuickConnectEndpoint(text, true);
+        mpState->pQuickConnectButton->setEnabled(parsed.has_value());
+        mpState->quickConnectDuplicateProfile.clear();
+        if (parsed) {
+            const QString existing = findExistingProfileForEndpoint(parsed->host, parsed->port);
+            if (!existing.isEmpty()) {
+                mpState->quickConnectDuplicateProfile = existing;
+                //: Quiet chip shown under Quick Connect when the pasted server already has a saved profile; %1 is that profile name
+                mpState->pQuickConnectDuplicateChip->setText(tr("Open %1 \u2192").arg(existing));
+                //: Tooltip for the Quick Connect duplicate-server chip; %1 is the existing profile name
+                mpState->pQuickConnectDuplicateChip->setToolTip(utils::richText(tr("Launch your existing profile \"%1\" instead of creating a new one.").arg(existing)));
+                mpState->pQuickConnectDuplicateChip->show();
+                return;
+            }
+        }
+        mpState->pQuickConnectDuplicateChip->hide();
+    });
+
+    connect(mpState->pQuickConnectDuplicateChip, &QToolButton::clicked, this, [this]() {
+        const QString target = mpState->quickConnectDuplicateProfile;
+        if (target.isEmpty()) {
+            return;
+        }
+        if (switchToOpenProfile(target)) {
+            return;
+        }
+        if (mpTabBar && mpTabBar->isVisible() && mpTabBar->currentIndex() != scmMyGamesTab) {
+            mpTabBar->setCurrentIndex(scmMyGamesTab);
+        }
+        clearAllFilters();
+        const auto items = findData(*listWidget_profiles, target, csmNameRole);
+        if (!items.isEmpty()) {
+            listWidget_profiles->setCurrentItem(items.first());
+            listWidget_profiles->scrollToItem(items.first());
+            slot_connectOrSwitch();
+        }
+    });
+
+    connect(mpState->pQuickConnectButton, &QPushButton::clicked, this, [this]() {
+        const auto parsed = parseQuickConnectEndpoint(mpState->pQuickConnectInput->text(), true);
+        if (!parsed) {
+            return;
+        }
+#if defined(QT_NO_SSL)
+        if (parsed->useTls.value_or(false)) {
+            //: Warning shown when Quick Connect requests TLS in a build compiled without SSL support
+            showNotification(tr("TLS connections are not available in this Mudlet build."), notificationAreaIconLabelWarning);
+            return;
+        }
+#endif
+        const QStringList existingOnDisk = QDir(MudletApp::getMudletPath(enums::profilesPath)).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+        const QString profileName = cleanProfileNameForHost(parsed->host, existingOnDisk);
+        if (profileName.isEmpty()) {
+            //: Error shown when Quick Connect cannot generate a unique profile folder name
+            showNotification(tr("Could not create a profile name for this server address."), notificationAreaIconLabelError);
+            return;
+        }
+
+        const auto urlWrite = MudletApp::writeProfileData(profileName, qsl("url"), parsed->host);
+        const auto portWrite = MudletApp::writeProfileData(profileName, qsl("port"), QString::number(parsed->port));
+        if (!urlWrite.first || !portWrite.first) {
+            showNotification(tr("Could not save quick-connect details for %1.").arg(profileName), notificationAreaIconLabelError);
+            return;
+        }
+        if (parsed->useTls.value_or(false)) {
+            MudletApp::writeProfileData(profileName, qsl("ssl_tsl"), QString::number(Qt::Checked));
+        }
+        if (!parsed->username.isEmpty()) {
+            MudletApp::writeProfileData(profileName, qsl("login"), parsed->username);
+        }
+
+        if (!mpState->pQuickConnectSave->isChecked()) {
+            if (auto* pSettings = MudletApp::getQSettings()) {
+                QStringList tempProfiles = pSettings->value(QLatin1String(scmSettingsKey_temporaryProfiles)).toStringList();
+                if (!tempProfiles.contains(profileName, Qt::CaseInsensitive)) {
+                    tempProfiles.append(profileName);
+                    pSettings->setValue(QLatin1String(scmSettingsKey_temporaryProfiles), tempProfiles);
+                }
+            }
+        }
+
+        mpState->pQuickConnectInput->clear();
+        if (mpTabBar && mpTabBar->isVisible() && mpTabBar->currentIndex() != scmMyGamesTab) {
+            const QSignalBlocker blocker(mpTabBar);
+            mpTabBar->setCurrentIndex(scmMyGamesTab);
+        }
+        clearAllFilters();
+        fillout_form();
+        const auto items = findData(*listWidget_profiles, profileName, csmNameRole);
+        if (!items.isEmpty()) {
+            listWidget_profiles->setCurrentItem(items.first());
+            slot_itemClicked(items.first());
+            accept();
+        }
+    });
+
+    connect(mpState->pClearFiltersButton, &QPushButton::clicked, this, [this]() {
+        clearAllFilters();
+        mpState->pSearchInput->setFocus();
+    });
+    connect(mpState->pCreateFromSearchButton, &QPushButton::clicked, this, [this]() {
+        const QString desiredName = searchQuery();
+        clearAllFilters();
+        slot_addProfile();
+        if (!desiredName.isEmpty()) {
+            profile_name_entry->setText(desiredName);
+            profile_name_entry->selectAll();
+        }
+    });
+
+    setTabOrder(mpTabBar, mpState->pSearchInput);
+    setTabOrder(mpState->pSearchInput, mpSortCombo);
+    setTabOrder(mpSortCombo, listWidget_profiles);
     // setTabOrder() drops the games list from the head of the focus chain; without this the name
     // field opens focused, where typing a game's name renames a profile instead of picking that game
     listWidget_profiles->setFocus();
@@ -307,6 +2752,20 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     // connected only after the initial tab is set, so that setting it is not
     // mistaken for the user switching tabs
     connect(mpTabBar, &QTabBar::currentChanged, this, &dlgConnectionProfiles::slot_activeTabChanged);
+    populateSortCombo();
+    {
+        const int savedDensity =
+                MudletApp::getQSettings()
+                        ? qBound(0, MudletApp::getQSettings()->value(showingOnlyMyProfiles() ? QLatin1String(scmSettingsKey_viewModeMy) : QLatin1String(scmSettingsKey_viewModeAll), 0).toInt(), 2)
+                        : 0;
+        if (auto* pBtn = mpState->pDensityGroup->button(savedDensity)) {
+            const QSignalBlocker blocker(mpState->pDensityGroup);
+            pBtn->setChecked(true);
+        }
+        mpState->applyDensityToView(listWidget_profiles, mpProfileChipDelegate, savedDensity);
+    }
+    connect(mpSortCombo, &QComboBox::currentIndexChanged, this, &dlgConnectionProfiles::slot_sortModeChanged);
+    connect(mpPinnedFilterChip, &QToolButton::toggled, this, &dlgConnectionProfiles::slot_togglePinnedFilter);
 
     QAbstractButton* abort = dialog_buttonbox->button(QDialogButtonBox::Cancel);
     connect_button = dialog_buttonbox->addButton(tr("Connect"), QDialogButtonBox::AcceptRole);
@@ -405,6 +2864,841 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     new_profile_button->setMenu(pMenu_newProfile);
     new_profile_button->setProperty(uiDesign::scmProp_menuButton, true);
 
+    //: Visible button beside New in the connection dialog to import profiles from a .zip file
+    mpState->pImportButton = new QPushButton(tr("Import .zip"), profileAdminArea);
+    mpState->pImportButton->setObjectName(qsl("connectionImportButton"));
+    mpState->pImportButton->setAutoDefault(false);
+    //: Accessible name for the visible Import .zip button
+    mpState->pImportButton->setAccessibleName(tr("Import profiles from .zip"));
+    //: Tooltip for the visible Import .zip button beside New
+    mpState->pImportButton->setToolTip(
+            utils::richText(tr("Import profiles from a .zip archive exported by Mudlet, Mudlet Web or Mudlet for Android. You can also drop a .zip file onto this window.")));
+    horizontalLayout_5->addWidget(mpState->pImportButton);
+    connect(mpState->pImportButton, &QPushButton::clicked, this, &dlgConnectionProfiles::slot_importProfiles);
+
+    // Single-scroll profile inspector replacing the cramped Connect to / Options tab split.
+    // The original tabWidget_connectionInfo and informationArea stay hidden (never deleted) while
+    // their live controls are reparented cleanly into structured uiDesign cards inside a QScrollArea.
+    tabWidget_connectionInfo->hide();
+    informationArea->hide();
+
+    mpState->pInspectorScroll = new QScrollArea(widget_topRight);
+    mpState->pInspectorScroll->setObjectName(qsl("connectionInspectorScroll"));
+    mpState->pInspectorScroll->setWidgetResizable(true);
+    mpState->pInspectorScroll->setFrameShape(QFrame::NoFrame);
+    mpState->pInspectorScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    mpState->pInspectorScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    mpState->pInspectorScroll->setAutoFillBackground(false);
+    mpState->pInspectorScroll->viewport()->setAutoFillBackground(false);
+    uiDesign::markAsShellSurface(mpState->pInspectorScroll);
+
+    mpState->pInspectorContent = new QWidget(mpState->pInspectorScroll);
+    mpState->pInspectorContent->setObjectName(qsl("connectionInspectorContent"));
+    mpState->pInspectorContent->setAutoFillBackground(false);
+    uiDesign::markAsShellSurface(mpState->pInspectorContent);
+    auto* pInspectorLayout = new QVBoxLayout(mpState->pInspectorContent);
+    pInspectorLayout->setContentsMargins(0, 0, 0, 0);
+    pInspectorLayout->setSpacing(10);
+
+    // 1. Header: crisp full-width game banner artwork + profile title, recency caption, and pin toggle
+    mpState->pInspectorHeader = new QWidget(mpState->pInspectorContent);
+    mpState->pInspectorHeader->setObjectName(qsl("connectionInspectorHeader"));
+    uiDesign::markAsShellSurface(mpState->pInspectorHeader);
+    auto* pHeaderLayout = new QVBoxLayout(mpState->pInspectorHeader);
+    pHeaderLayout->setContentsMargins(0, 0, 0, 0);
+    pHeaderLayout->setSpacing(6);
+
+    mpInspectorBanner = new QLabel(mpState->pInspectorHeader);
+    mpInspectorBanner->setObjectName(qsl("connectionInspectorBanner"));
+    mpInspectorBanner->setAlignment(Qt::AlignCenter);
+    mpInspectorBanner->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    mpInspectorBanner->hide();
+    pHeaderLayout->addWidget(mpInspectorBanner);
+
+    auto* pHeaderTitleRow = new QHBoxLayout();
+    pHeaderTitleRow->setContentsMargins(0, 0, 0, 0);
+    pHeaderTitleRow->setSpacing(8);
+    auto* pTitleStack = new QVBoxLayout();
+    pTitleStack->setContentsMargins(0, 0, 0, 0);
+    pTitleStack->setSpacing(1);
+    mpState->pInspectorTitleLabel = new QLabel(mpState->pInspectorHeader);
+    mpState->pInspectorTitleLabel->setObjectName(qsl("connectionInspectorTitleLabel"));
+    mpState->pInspectorTitleLabel->setWordWrap(false);
+    pTitleStack->addWidget(mpState->pInspectorTitleLabel);
+    mpState->pInspectorSubtitleLabel = new QLabel(mpState->pInspectorHeader);
+    mpState->pInspectorSubtitleLabel->setObjectName(qsl("connectionInspectorSubtitleLabel"));
+    mpState->pInspectorSubtitleLabel->setWordWrap(true);
+    pTitleStack->addWidget(mpState->pInspectorSubtitleLabel);
+    pHeaderTitleRow->addLayout(pTitleStack, 1);
+
+    mpInspectorPinButton = new QToolButton(mpState->pInspectorHeader);
+    mpInspectorPinButton->setObjectName(qsl("connectionPinButton"));
+    mpInspectorPinButton->setCheckable(true);
+    //: Inspector header toggle button to pin the selected profile
+    mpInspectorPinButton->setText(tr("\u2606 Pin"));
+    //: Accessible name for the button that pins or unpins the selected profile to the top of My profiles
+    mpInspectorPinButton->setAccessibleName(tr("Pin profile"));
+    //: Tooltip for the pin toggle button on the selected profile
+    mpInspectorPinButton->setToolTip(utils::richText(tr("Pin this profile to the top of My profiles.")));
+    mpInspectorPinButton->setEnabled(false);
+    pHeaderTitleRow->addWidget(mpInspectorPinButton, 0, Qt::AlignTop);
+    connect(mpInspectorPinButton, &QToolButton::clicked, this, &dlgConnectionProfiles::slot_togglePinCurrentProfile);
+
+    mpState->pInspectorArchiveButton = new QToolButton(mpState->pInspectorHeader);
+    mpState->pInspectorArchiveButton->setObjectName(qsl("connectionArchiveButton"));
+    //: Header button in the profile inspector to non-destructively archive a saved profile or hide a catalog game
+    mpState->pInspectorArchiveButton->setText(tr("Archive"));
+    mpState->pInspectorArchiveButton->setEnabled(false);
+    pHeaderTitleRow->addWidget(mpState->pInspectorArchiveButton, 0, Qt::AlignTop);
+    connect(mpState->pInspectorArchiveButton, &QToolButton::clicked, this, [this]() {
+        const QString name = selectedProfileName();
+        if (name.isEmpty() || name == scmSelfTestProfile) {
+            return;
+        }
+        const QString folder = profileFolderPath(MudletApp::getMudletPath(enums::profilesPath), name);
+        const bool hasFolder = !folder.isEmpty() && QDir(folder).exists();
+        if (hasFolder) {
+            mpState->setProfileArchivedFn(name, !isProfileArchivedOnDisk(name));
+        } else if (!showingOnlyMyProfiles() && TGameDetails::findGame(name) != TGameDetails::scmDefaultGames.end()) {
+            mpState->setCatalogGameHiddenFn(name, true);
+        }
+    });
+
+    mpState->pInspectorMoreButton = new QToolButton(mpState->pInspectorHeader);
+    mpState->pInspectorMoreButton->setObjectName(qsl("connectionProfileActionsButton"));
+    //: Inspector header overflow button to add a character/alt, customize profile banner/color, export a .zip backup, or open the profile folder
+    mpState->pInspectorMoreButton->setText(tr("More \u25be"));
+    //: Accessible name for the profile actions menu button in the inspector header
+    mpState->pInspectorMoreButton->setAccessibleName(tr("Profile actions"));
+    //: Tooltip for the profile actions menu button in the inspector header
+    mpState->pInspectorMoreButton->setToolTip(utils::richText(tr("Add a character or alt, customize banner image or accent color, export a .zip backup, or open the profile folder.")));
+    mpState->pInspectorMoreButton->setEnabled(false);
+    mpState->pInspectorMoreButton->setVisible(false);
+    pHeaderTitleRow->addWidget(mpState->pInspectorMoreButton, 0, Qt::AlignTop);
+
+    mpState->showInspectorActionsMenuFn = [this]() {
+        const QString name = selectedProfileName();
+        if (name.isEmpty() || name == scmSelfTestProfile) {
+            return;
+        }
+        const QString folder = profileFolderPath(MudletApp::getMudletPath(enums::profilesPath), name);
+        const bool hasFolder = !folder.isEmpty() && QDir(folder).exists();
+
+        const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+        QMenu menu(this);
+        menu.setObjectName(qsl("connectionInspectorActionsMenu"));
+        menu.setStyleSheet(uiDesign::menuStyleSheet(tokens));
+        uiDesign::letPopupsTakeTheFieldsCorner(&menu);
+
+        //: Inspector menu action to create a new character or alt profile sharing this game's server settings and scripts
+        auto* pAddAltAct = menu.addAction(tr("Add character / alt\u2026"), this, [this, name]() {
+            showAddCharacterAltDialog(name);
+        });
+        pAddAltAct->setObjectName(qsl("connectionInspectorAddAlt"));
+
+        if (hasFolder) {
+            menu.addSeparator();
+
+            //: Inspector menu action to pick a custom banner image for the selected profile
+            auto* pBannerAct = menu.addAction(tr("Choose banner image\u2026"), this, &dlgConnectionProfiles::slot_setCustomIcon);
+            pBannerAct->setObjectName(qsl("connectionInspectorSetBanner"));
+
+            //: Inspector menu action to pick a custom accent color for the selected profile's monogram and banner
+            auto* pColorAct = menu.addAction(tr("Choose accent color\u2026"), this, &dlgConnectionProfiles::slot_setCustomColor);
+            pColorAct->setObjectName(qsl("connectionInspectorSetColor"));
+
+            const bool hasCustom = hasCustomIcon(name) || getCustomColor(name).has_value();
+            //: Inspector menu action to reset custom banner image and accent color back to defaults
+            auto* pResetAct = menu.addAction(tr("Reset appearance"), this, &dlgConnectionProfiles::slot_resetCustomIcon);
+            pResetAct->setObjectName(qsl("connectionInspectorResetAppearance"));
+            pResetAct->setEnabled(hasCustom);
+
+            menu.addSeparator();
+
+            //: Inspector menu action to save a timestamped .zip backup snapshot into Mudlet's profile-backups folder
+            auto* pSnapshotAct = menu.addAction(tr("Save backup snapshot"), this, [this, name]() {
+                QString backupPath;
+                QString err;
+                if (createProfileBackupSnapshot(name, &backupPath, &err)) {
+                    //: Confirmation shown in Profile Manager after saving a timestamped profile backup snapshot; %1 is profile name, %2 is archive filename
+                    showNotification(tr("Saved backup snapshot for \"%1\" (%2).").arg(name, QFileInfo(backupPath).fileName()), notificationAreaIconLabelInformation);
+                } else {
+                    //: Error shown in Profile Manager when creating a backup snapshot failed; %1 is profile name, %2 is error detail
+                    showNotification(tr("Could not save snapshot for \"%1\": %2").arg(name, err), notificationAreaIconLabelWarning);
+                }
+            });
+            pSnapshotAct->setObjectName(qsl("connectionInspectorBackupSnapshot"));
+
+            const QStringList snapshots = listProfileBackupSnapshots(name);
+            //: Inspector menu action to restore one of the profile's saved timestamped backup snapshots
+            auto* pRestoreAct = menu.addAction(snapshots.isEmpty() ? tr("Restore snapshot\u2026") : tr("Restore snapshot (%1)\u2026").arg(snapshots.size()), this, [this, name]() {
+                showRestoreBackupSnapshotDialog(name);
+            });
+            pRestoreAct->setObjectName(qsl("connectionInspectorRestoreSnapshot"));
+            pRestoreAct->setEnabled(!snapshots.isEmpty());
+
+            //: Inspector menu action to export a portable .zip backup of the selected profile
+            auto* pExportAct = menu.addAction(tr("Export backup (.zip)\u2026"), this, [this, name]() {
+                if (mpState && mpState->exportProfileZipFn) {
+                    mpState->exportProfileZipFn(name);
+                }
+            });
+            pExportAct->setObjectName(qsl("connectionInspectorExportZip"));
+
+            //: Inspector menu action to open the selected profile's directory in the system file manager
+            auto* pFolderAct = menu.addAction(tr("Open profile folder"), this, [folder]() {
+                QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
+            });
+            pFolderAct->setObjectName(qsl("connectionInspectorOpenFolder"));
+        }
+
+        const QPoint popupPos = (mpState->pInspectorMoreButton && mpState->pInspectorMoreButton->isVisible())
+                                        ? mpState->pInspectorMoreButton->mapToGlobal(QPoint(0, mpState->pInspectorMoreButton->height()))
+                                        : QCursor::pos();
+        menu.exec(popupPos);
+    };
+    connect(mpState->pInspectorMoreButton, &QToolButton::clicked, this, [this]() {
+        if (mpState && mpState->showInspectorActionsMenuFn) {
+            mpState->showInspectorActionsMenuFn();
+        }
+    });
+    mpInspectorBanner->installEventFilter(this);
+
+    pHeaderLayout->addLayout(pHeaderTitleRow);
+    pInspectorLayout->addWidget(mpState->pInspectorHeader);
+
+    // 1b. Focused New Profile creation sheet (shown only while creating a new profile draft)
+    mpState->pNewProfileBanner = new QFrame(mpState->pInspectorContent);
+    mpState->pNewProfileBanner->setObjectName(qsl("connectionNewProfileBanner"));
+    mpState->pNewProfileBanner->setProperty(scmProp_inspectorCard, true);
+    auto* pNewBannerLayout = new QVBoxLayout(mpState->pNewProfileBanner);
+    pNewBannerLayout->setContentsMargins(10, 8, 10, 10);
+    pNewBannerLayout->setSpacing(6);
+
+    //: Title on the focused New Profile creation banner in the inspector
+    mpState->pNewProfileTitle = new QLabel(tr("Create a new profile"), mpState->pNewProfileBanner);
+    mpState->pNewProfileTitle->setObjectName(qsl("connectionNewProfileTitle"));
+    mpState->pNewProfileTitle->setProperty(scmProp_cardTitle, true);
+    pNewBannerLayout->addWidget(mpState->pNewProfileTitle);
+
+    //: Short guidance text inside the New Profile creation banner
+    mpState->pNewProfileSubtitle =
+            new QLabel(tr("Enter a profile name and server address below (you can paste host:port or telnet://host:port), or start from an existing profile's settings."), mpState->pNewProfileBanner);
+    mpState->pNewProfileSubtitle->setObjectName(qsl("connectionNewProfileSubtitle"));
+    mpState->pNewProfileSubtitle->setWordWrap(true);
+    pNewBannerLayout->addWidget(mpState->pNewProfileSubtitle);
+
+    auto* pTemplateRow = new QHBoxLayout();
+    pTemplateRow->setContentsMargins(0, 0, 0, 0);
+    pTemplateRow->setSpacing(8);
+    //: Label beside the dropdown allowing a new profile to start from an existing profile's settings
+    auto* pTemplateLabel = new QLabel(tr("Start from:"), mpState->pNewProfileBanner);
+    pTemplateLabel->setObjectName(qsl("connectionNewProfileTemplateLabel"));
+    mpState->pNewProfileTemplateCombo = new QComboBox(mpState->pNewProfileBanner);
+    mpState->pNewProfileTemplateCombo->setObjectName(qsl("connectionNewProfileTemplateCombo"));
+    //: Accessible name for the optional template selector when creating a new profile
+    mpState->pNewProfileTemplateCombo->setAccessibleName(tr("Start from existing profile settings"));
+    pTemplateLabel->setBuddy(mpState->pNewProfileTemplateCombo);
+    pTemplateRow->addWidget(pTemplateLabel);
+    pTemplateRow->addWidget(mpState->pNewProfileTemplateCombo, 1);
+    pNewBannerLayout->addLayout(pTemplateRow);
+
+    auto* pNewActionsRow = new QHBoxLayout();
+    pNewActionsRow->setContentsMargins(0, 2, 0, 0);
+    pNewActionsRow->setSpacing(8);
+    //: Primary button inside the New Profile creation sheet to commit the new profile
+    mpState->pCreateProfileButton = new QPushButton(tr("Create profile"), mpState->pNewProfileBanner);
+    mpState->pCreateProfileButton->setObjectName(qsl("connectionCreateProfileButton"));
+    mpState->pCreateProfileButton->setProperty(uiDesign::scmProp_primaryButton, true);
+    mpState->pCreateProfileButton->setAutoDefault(false);
+    //: Secondary button inside the New Profile creation sheet to cancel and discard the unsaved draft
+    mpState->pCancelNewProfileButton = new QPushButton(tr("Cancel"), mpState->pNewProfileBanner);
+    mpState->pCancelNewProfileButton->setObjectName(qsl("connectionCancelNewProfileButton"));
+    mpState->pCancelNewProfileButton->setAutoDefault(false);
+    pNewActionsRow->addWidget(mpState->pCreateProfileButton);
+    pNewActionsRow->addWidget(mpState->pCancelNewProfileButton);
+    pNewActionsRow->addStretch();
+    pNewBannerLayout->addLayout(pNewActionsRow);
+    mpState->pNewProfileBanner->hide();
+    pInspectorLayout->addWidget(mpState->pNewProfileBanner);
+
+    connect(mpState->pNewProfileTemplateCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](const int index) {
+        if (!mpState->creatingNewProfile || index < 0) {
+            return;
+        }
+        const QString source = mpState->pNewProfileTemplateCombo->itemData(index).toString();
+        mpState->newProfileTemplateSource = source;
+        const QSignalBlocker hostBlocker(host_name_entry);
+        const QSignalBlocker portBlocker(port_entry);
+        const QSignalBlocker tlsBlocker(port_ssl_tsl);
+        const QSignalBlocker autoLoginBlocker(autologin_checkBox);
+        const QSignalBlocker autoReconnectBlocker(auto_reconnect);
+        if (source.isEmpty()) {
+            host_name_entry->clear();
+            port_entry->clear();
+            port_ssl_tsl->setChecked(false);
+            autologin_checkBox->setChecked(false);
+            auto_reconnect->setChecked(false);
+            mpState->lastUrlText.clear();
+            return;
+        }
+        QString url = readProfileData(source, qsl("url"));
+        QString port = readProfileData(source, qsl("port"));
+        const QString ssl = readProfileData(source, qsl("ssl_tsl"));
+        bool tls = (ssl.toInt() == Qt::Checked);
+        if (auto it = TGameDetails::findGame(source); it != TGameDetails::scmDefaultGames.end()) {
+            if (url.isEmpty()) {
+                url = it->hostUrl;
+            }
+            if (port.isEmpty()) {
+                port = QString::number(it->port);
+            }
+            if (ssl.isEmpty()) {
+                tls = it->tlsEnabled;
+            }
+        }
+        host_name_entry->setText(url);
+        mpState->lastUrlText = url;
+        port_entry->setText(port);
+        port_ssl_tsl->setChecked(tls);
+        autologin_checkBox->setChecked(readProfileData(source, qsl("autologin")).toInt() == Qt::Checked);
+        auto_reconnect->setChecked(readProfileData(source, qsl("autoreconnect")).toInt() == Qt::Checked);
+    });
+
+    mpState->cancelNewProfileDraftFn = [this]() {
+        if (!mpState->creatingNewProfile) {
+            return;
+        }
+        const QString restoreName = mpState->previousSelectionBeforeNew;
+        mpState->creatingNewProfile = false;
+        mpState->suppressInitialNewProfileErrors = false;
+        mpState->newProfileTemplateSource.clear();
+        mpState->previousSelectionBeforeNew.clear();
+        if (mpState->pNewProfileBanner) {
+            mpState->pNewProfileBanner->hide();
+        }
+        clearNotificationArea();
+        setFieldState(profile_name_entry, QString());
+        setFieldState(host_name_entry, QString());
+        setFieldState(port_entry, QString());
+
+        for (int i = listWidget_profiles->count() - 1; i >= 0; --i) {
+            if (auto* pCandidate = listWidget_profiles->item(i); pCandidate && pCandidate->data(scmDraftProfileRole).toBool()) {
+                delete listWidget_profiles->takeItem(i);
+            }
+        }
+        if (!restoreName.isEmpty()) {
+            const auto found = findData(*listWidget_profiles, restoreName, csmNameRole);
+            if (!found.isEmpty() && !found.first()->isHidden()) {
+                listWidget_profiles->setCurrentItem(found.first());
+                return;
+            }
+        }
+        for (int i = 0; i < listWidget_profiles->count(); ++i) {
+            if (auto* pCandidate = listWidget_profiles->item(i); pCandidate && !pCandidate->isHidden() && static_cast<RowKind>(pCandidate->data(csmRowKindRole).toInt()) == RowKind::Profile) {
+                listWidget_profiles->setCurrentItem(pCandidate);
+                return;
+            }
+        }
+    };
+
+    connect(mpState->pCancelNewProfileButton, &QPushButton::clicked, this, [this]() {
+        if (mpState->cancelNewProfileDraftFn) {
+            mpState->cancelNewProfileDraftFn();
+        }
+    });
+
+    connect(mpState->pCreateProfileButton, &QPushButton::clicked, this, [this]() {
+        if (!mpState->creatingNewProfile) {
+            return;
+        }
+        mpState->suppressInitialNewProfileErrors = false;
+        const QString typedName = profile_name_entry->text().trimmed();
+        if (typedName.isEmpty() || typedName == tr("new profile name")) {
+            //: Shown when clicking Create profile before replacing the placeholder profile name
+            showNotification(tr("Please enter a name for the new profile."), notificationAreaIconLabelWarning);
+            profile_name_entry->setFocus();
+            profile_name_entry->selectAll();
+            return;
+        }
+        slot_saveName();
+    });
+
+    mpState->exportProfileZipFn = [this](const QString& profileName) {
+        if (profileName.isEmpty() || profileName == scmSelfTestProfile) {
+            return;
+        }
+        QString targetPath = property("connectionExportArchiveTarget").toString();
+        if (targetPath.isEmpty()) {
+            QSettings& settings = *MudletApp::getQSettings();
+            const QString lastDir = settings.value(qsl("lastFileDialogLocation"), QDir::homePath()).toString();
+            const QString suggestedPath = QDir(lastDir).filePath(suggestedProfileExportFileName(profileName));
+            //: File dialog title when exporting a saved profile to a .zip archive from the connection dialog
+            targetPath = QFileDialog::getSaveFileName(this, tr("Export profile \"%1\"").arg(profileName), suggestedPath, tr("Mudlet profile archive (%1)").arg(qsl("*.zip")));
+            if (targetPath.isEmpty()) {
+                return;
+            }
+            if (!targetPath.endsWith(qsl(".zip"), Qt::CaseInsensitive)) {
+                targetPath.append(qsl(".zip"));
+            }
+            settings.setValue(qsl("lastFileDialogLocation"), QFileInfo(targetPath).absolutePath());
+        }
+        QString errorMessage;
+        if (exportProfileFolderToZip(profileName, targetPath, &errorMessage)) {
+            //: Confirmation shown in the connection dialog after exporting a profile to a .zip archive; %1 is profile name, %2 is the archive file name
+            showNotification(tr("Exported \"%1\" to %2 (passwords excluded).").arg(profileName, QFileInfo(targetPath).fileName()), notificationAreaIconLabelInformation);
+        } else {
+            //: Error shown in the connection dialog when exporting a profile to a .zip archive fails; %1 is profile name, %2 is the error reason
+            showNotification(tr("Could not export \"%1\": %2").arg(profileName, errorMessage), notificationAreaIconLabelWarning);
+        }
+    };
+
+    // 2. Unified Connection & Sign-in card (no more tab switch for Character Name & Password)
+    mpState->pCredentialsCard = new QFrame(mpState->pInspectorContent);
+    mpState->pCredentialsCard->setObjectName(qsl("connectionCardCredentials"));
+    mpState->pCredentialsCard->setProperty(scmProp_inspectorCard, true);
+    auto* pCredCardLayout = new QVBoxLayout(mpState->pCredentialsCard);
+    pCredCardLayout->setContentsMargins(10, 8, 10, 10);
+    pCredCardLayout->setSpacing(8);
+
+    auto* pCredHeaderRow = new QHBoxLayout();
+    pCredHeaderRow->setContentsMargins(0, 0, 0, 0);
+    pCredHeaderRow->setSpacing(6);
+    //: Card title in the connection dialog inspector covering server address, port, TLS, character name, and password
+    mpState->pCredentialsTitle = new QLabel(tr("Connection & sign-in"), mpState->pCredentialsCard);
+    mpState->pCredentialsTitle->setObjectName(qsl("connectionCredentialsTitle"));
+    mpState->pCredentialsTitle->setProperty(scmProp_cardTitle, true);
+    pCredHeaderRow->addWidget(mpState->pCredentialsTitle);
+    pCredHeaderRow->addStretch();
+    mpState->pKeychainBadge = new QLabel(mpState->pCredentialsCard);
+    mpState->pKeychainBadge->setObjectName(qsl("connectionKeychainBadge"));
+    pCredHeaderRow->addWidget(mpState->pKeychainBadge);
+    pCredCardLayout->addLayout(pCredHeaderRow);
+
+    auto* pCredGrid = new QGridLayout();
+    pCredGrid->setContentsMargins(0, 0, 0, 0);
+    pCredGrid->setHorizontalSpacing(8);
+    pCredGrid->setVerticalSpacing(3);
+    pCredGrid->setColumnStretch(1, 1);
+
+    const auto makeInlineErrorLabel = [this](const QString& objectName) {
+        auto* pErr = new QLabel(mpState->pCredentialsCard);
+        pErr->setObjectName(objectName);
+        pErr->setProperty(scmProp_inlineError, true);
+        pErr->setWordWrap(false);
+        QSizePolicy sp(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        sp.setRetainSizeWhenHidden(true);
+        pErr->setSizePolicy(sp);
+        pErr->hide();
+        return pErr;
+    };
+    mpState->pNameErrorLabel = makeInlineErrorLabel(qsl("connectionNameErrorLabel"));
+    mpState->pHostErrorLabel = makeInlineErrorLabel(qsl("connectionHostErrorLabel"));
+    mpState->pPortErrorLabel = makeInlineErrorLabel(qsl("connectionPortErrorLabel"));
+
+    const auto moveToCard = [](QWidget* pWidget, QWidget* pTargetParent) {
+        if (!pWidget) {
+            return;
+        }
+        if (QWidget* pOldParent = pWidget->parentWidget(); pOldParent && pOldParent->layout()) {
+            uiDesign::removeFromLayoutTree(pOldParent->layout(), pWidget);
+        }
+        pWidget->setParent(pTargetParent);
+    };
+
+    for (QWidget* pW : {static_cast<QWidget*>(label_profileName),
+                        static_cast<QWidget*>(profile_name_entry),
+                        static_cast<QWidget*>(label_serverUrl),
+                        static_cast<QWidget*>(host_name_entry),
+                        static_cast<QWidget*>(label_port),
+                        static_cast<QWidget*>(port_entry),
+                        static_cast<QWidget*>(port_ssl_tsl),
+                        static_cast<QWidget*>(label_characterName),
+                        static_cast<QWidget*>(login_entry),
+                        static_cast<QWidget*>(label_password),
+                        static_cast<QWidget*>(character_password_entry)}) {
+        moveToCard(pW, mpState->pCredentialsCard);
+    }
+
+    port_ssl_tsl->setLayoutDirection(Qt::LeftToRight);
+    mpState->pCheckServerButton = new QToolButton(mpState->pCredentialsCard);
+    mpState->pCheckServerButton->setObjectName(qsl("connectionCheckServerButton"));
+    mpState->pCheckServerButton->setAutoRaise(false);
+    //: Quiet chip button beside the port and TLS controls to test server reachability and latency on demand
+    mpState->pCheckServerButton->setText(tr("Check server"));
+    //: Accessible name for the on-demand server reachability check button
+    mpState->pCheckServerButton->setAccessibleName(tr("Check server reachability"));
+    //: Tooltip for the on-demand server reachability check button
+    mpState->pCheckServerButton->setToolTip(utils::richText(tr("Test whether this server responds on the configured port (and TLS if checked) and measure connection latency.")));
+
+    mpState->pServerStatusLabel = new QLabel(mpState->pCredentialsCard);
+    mpState->pServerStatusLabel->setObjectName(qsl("connectionServerStatusLabel"));
+    mpState->pServerStatusLabel->hide();
+
+    mpState->cancelServerCheckFn = [this](const bool clearStatus) {
+        if (!mpState) {
+            return;
+        }
+        ++mpState->serverProbeGeneration;
+        if (mpState->pServerProbeTimer) {
+            mpState->pServerProbeTimer->stop();
+            mpState->pServerProbeTimer->deleteLater();
+            mpState->pServerProbeTimer = nullptr;
+        }
+        if (mpState->pServerProbeSocket) {
+            mpState->pServerProbeSocket->disconnect(this);
+            mpState->pServerProbeSocket->abort();
+            mpState->pServerProbeSocket->deleteLater();
+            mpState->pServerProbeSocket = nullptr;
+        }
+        if (mpState->pCheckServerButton) {
+            mpState->pCheckServerButton->setEnabled(true);
+            //: Quiet chip button beside the port and TLS controls to test server reachability and latency on demand
+            mpState->pCheckServerButton->setText(tr("Check server"));
+        }
+        if (clearStatus && mpState->pServerStatusLabel) {
+            mpState->pServerStatusLabel->clear();
+            mpState->pServerStatusLabel->setToolTip(QString());
+            mpState->pServerStatusLabel->setProperty("serverCheckState", QString());
+            uiDesign::repolish(mpState->pServerStatusLabel);
+            mpState->pServerStatusLabel->hide();
+        }
+    };
+
+    mpState->startServerCheckFn = [this]() {
+        if (!mpState || !mpState->pServerStatusLabel || !mpState->pCheckServerButton) {
+            return;
+        }
+        const QString host = host_name_entry->text().trimmed();
+        bool portOk = false;
+        const int portInt = port_entry->text().trimmed().toInt(&portOk);
+        const bool useTls = port_ssl_tsl->isChecked();
+
+        mpState->cancelServerCheckFn(false);
+
+        const auto showStatus = [this](const QString& text, const QString& state, const QString& tip = QString()) {
+            if (!mpState || !mpState->pServerStatusLabel) {
+                return;
+            }
+            mpState->pServerStatusLabel->setProperty("serverCheckState", state);
+            uiDesign::repolish(mpState->pServerStatusLabel);
+            mpState->pServerStatusLabel->setText(text);
+            mpState->pServerStatusLabel->setToolTip(tip.isEmpty() ? QString() : utils::richText(tip));
+            mpState->pServerStatusLabel->show();
+        };
+
+        if (host.isEmpty() || !portOk || portInt <= 0 || portInt > 65535) {
+            //: Status caption shown when clicking Check server with a missing or invalid host or port
+            showStatus(tr("\u25cb Invalid address"), qsl("error"));
+            return;
+        }
+
+        const quint16 port = static_cast<quint16>(portInt);
+        const quint64 gen = ++mpState->serverProbeGeneration;
+        mpState->pCheckServerButton->setEnabled(false);
+        //: Button label while a server reachability check is in flight
+        mpState->pCheckServerButton->setText(tr("Checking\u2026"));
+        //: Live status text shown while testing server reachability
+        showStatus(tr("\u27f3 Checking\u2026"), qsl("checking"));
+        mpState->serverProbeElapsed.restart();
+
+        QPointer<dlgConnectionProfiles> safeThis(this);
+        auto finishProbe = [safeThis, gen, showStatus](const QString& text, const QString& state, const QString& tip = QString()) {
+            if (!safeThis || !safeThis->mpState || safeThis->mpState->serverProbeGeneration != gen) {
+                return;
+            }
+            safeThis->mpState->cancelServerCheckFn(false);
+            showStatus(text, state, tip);
+        };
+
+        auto* pTimer = new QTimer(this);
+        pTimer->setSingleShot(true);
+        pTimer->setInterval(4000);
+        mpState->pServerProbeTimer = pTimer;
+        connect(pTimer, &QTimer::timeout, this, [finishProbe, host, port]() {
+            //: Status caption when an on-demand server reachability check timed out after 4 seconds
+            finishProbe(tr("\u25cb Unreachable"), qsl("error"), tr("Connection to %1:%2 timed out after 4s.").arg(host).arg(port));
+        });
+        pTimer->start();
+
+#if !defined(QT_NO_SSL)
+        if (useTls) {
+            auto* pSsl = new QSslSocket(this);
+            mpState->pServerProbeSocket = pSsl;
+            connect(pSsl, &QSslSocket::encrypted, this, [safeThis, finishProbe]() {
+                const qint64 ms = (safeThis && safeThis->mpState) ? qMax<qint64>(1, safeThis->mpState->serverProbeElapsed.elapsed()) : 1;
+                //: Status caption when a TLS server reachability check succeeded; %1 is latency in milliseconds
+                finishProbe(tr("\u25cf Online \u00b7 TLS (%1ms)").arg(ms), qsl("online"));
+            });
+            connect(pSsl, qOverload<const QList<QSslError>&>(&QSslSocket::sslErrors), this, [safeThis, finishProbe](const QList<QSslError>& errors) {
+                const qint64 ms = (safeThis && safeThis->mpState) ? qMax<qint64>(1, safeThis->mpState->serverProbeElapsed.elapsed()) : 1;
+                const QString detail = errors.isEmpty() ? QString() : errors.first().errorString();
+                //: Status caption when a TLS server answered but presented a certificate warning (e.g. self-signed); %1 is latency in milliseconds
+                finishProbe(tr("\u25cf Online \u00b7 TLS cert (%1ms)").arg(ms), qsl("warning"), detail);
+            });
+            connect(pSsl, &QAbstractSocket::errorOccurred, this, [pSsl, finishProbe](QAbstractSocket::SocketError) {
+                //: Status caption when an on-demand server reachability check could not connect
+                finishProbe(tr("\u25cb Unreachable"), qsl("error"), pSsl->errorString());
+            });
+            pSsl->connectToHostEncrypted(host, port);
+            return;
+        }
+#else
+        Q_UNUSED(useTls)
+#endif
+
+        auto* pTcp = new QTcpSocket(this);
+        mpState->pServerProbeSocket = pTcp;
+        connect(pTcp, &QTcpSocket::connected, this, [safeThis, finishProbe]() {
+            const qint64 ms = (safeThis && safeThis->mpState) ? qMax<qint64>(1, safeThis->mpState->serverProbeElapsed.elapsed()) : 1;
+            //: Status caption when a plain TCP server reachability check succeeded; %1 is latency in milliseconds
+            finishProbe(tr("\u25cf Online (%1ms)").arg(ms), qsl("online"));
+        });
+        connect(pTcp, &QAbstractSocket::errorOccurred, this, [pTcp, finishProbe](QAbstractSocket::SocketError) {
+            //: Status caption when an on-demand server reachability check could not connect
+            finishProbe(tr("\u25cb Unreachable"), qsl("error"), pTcp->errorString());
+        });
+        pTcp->connectToHost(host, port);
+    };
+
+    connect(mpState->pCheckServerButton, &QToolButton::clicked, this, [this]() {
+        if (mpState && mpState->startServerCheckFn) {
+            mpState->startServerCheckFn();
+        }
+    });
+
+    auto* pPortRow = new QHBoxLayout();
+    pPortRow->setContentsMargins(0, 0, 0, 0);
+    pPortRow->setSpacing(10);
+    pPortRow->addWidget(port_entry);
+    pPortRow->addWidget(port_ssl_tsl);
+    pPortRow->addWidget(mpState->pCheckServerButton);
+    pPortRow->addWidget(mpState->pServerStatusLabel);
+    pPortRow->addStretch();
+
+    pCredGrid->addWidget(label_profileName, 0, 0);
+    pCredGrid->addWidget(profile_name_entry, 0, 1);
+    pCredGrid->addWidget(mpState->pNameErrorLabel, 1, 1);
+    pCredGrid->addWidget(label_serverUrl, 2, 0);
+    pCredGrid->addWidget(host_name_entry, 2, 1);
+    pCredGrid->addWidget(mpState->pHostErrorLabel, 3, 1);
+    pCredGrid->addWidget(label_port, 4, 0);
+    pCredGrid->addLayout(pPortRow, 4, 1);
+    pCredGrid->addWidget(mpState->pPortErrorLabel, 5, 1);
+    pCredGrid->addWidget(label_characterName, 6, 0);
+    pCredGrid->addWidget(login_entry, 6, 1);
+    pCredGrid->addWidget(label_password, 7, 0);
+    pCredGrid->addWidget(character_password_entry, 7, 1);
+    pCredCardLayout->addLayout(pCredGrid);
+
+    for (QWidget* pW : {static_cast<QWidget*>(autologin_checkBox), static_cast<QWidget*>(auto_reconnect)}) {
+        moveToCard(pW, mpState->pCredentialsCard);
+    }
+    auto* pAutoOptionsLayout = new QVBoxLayout();
+    pAutoOptionsLayout->setContentsMargins(0, 4, 0, 0);
+    pAutoOptionsLayout->setSpacing(4);
+    pAutoOptionsLayout->addWidget(autologin_checkBox);
+    pAutoOptionsLayout->addWidget(auto_reconnect);
+    pCredCardLayout->addLayout(pAutoOptionsLayout);
+    pInspectorLayout->addWidget(mpState->pCredentialsCard);
+
+    // 2b. Personal profile tags card powered by Mudlet's ChipRow (portable per-profile `tags` file)
+    mpState->pTagsCard = new QFrame(mpState->pInspectorContent);
+    mpState->pTagsCard->setObjectName(qsl("connectionTagsCard"));
+    mpState->pTagsCard->setProperty(scmProp_inspectorCard, true);
+    auto* pTagsLayout = new QVBoxLayout(mpState->pTagsCard);
+    pTagsLayout->setContentsMargins(10, 8, 10, 8);
+    pTagsLayout->setSpacing(6);
+    //: Card title in the profile inspector above the personal tags ChipRow
+    mpState->pTagsTitle = new QLabel(tr("Tags"), mpState->pTagsCard);
+    mpState->pTagsTitle->setObjectName(qsl("connectionTagsTitle"));
+    mpState->pTagsTitle->setProperty(scmProp_cardTitle, true);
+    pTagsLayout->addWidget(mpState->pTagsTitle);
+
+    mpState->pTagsChipRow = new uiDesign::ChipRow(mpState->pTagsCard);
+    mpState->pTagsChipRow->setObjectName(qsl("connectionTagsChipRow"));
+    //: Button label, tooltip, and input placeholder for adding a personal profile tag
+    mpState->pTagsChipRow->setAddWords(tr("Add tag"), tr("Add a personal tag to group and filter this profile."), tr("Tag name..."));
+    //: Accessible name and remove-button tooltip for a personal profile tag chip; %1 is the tag name
+    mpState->pTagsChipRow->setChipWords(tr("Tag %1"), tr("Remove tag %1"));
+    //: Tooltip origin caption shown on a personal profile tag chip
+    mpState->pTagsChipRow->setUnlistedOrigin(tr("Personal profile tag"));
+    pTagsLayout->addWidget(mpState->pTagsChipRow);
+    mpState->pTagsCard->hide();
+    pInspectorLayout->addWidget(mpState->pTagsCard);
+
+    connect(mpState->pTagsChipRow, &uiDesign::ChipRow::fieldOpening, this, [this]() {
+        const QStringList onDisk = QDir(MudletApp::getMudletPath(enums::profilesPath)).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+        QHash<QString, QPair<QString, int>> tagCounts;
+        for (const QString& prof : onDisk) {
+            for (const QString& tag : readProfileTags(prof)) {
+                const QString key = tag.toLower();
+                auto& entry = tagCounts[key];
+                if (entry.first.isEmpty()) {
+                    entry.first = tag;
+                }
+                ++entry.second;
+            }
+        }
+        QList<QPair<QString, int>> sortedTags = tagCounts.values();
+        std::sort(sortedTags.begin(), sortedTags.end(), [](const auto& a, const auto& b) {
+            if (a.second != b.second) {
+                return a.second > b.second;
+            }
+            return a.first.compare(b.first, Qt::CaseInsensitive) < 0;
+        });
+        QList<uiDesign::Suggestion> suggestions;
+        suggestions.reserve(sortedTags.size());
+        for (const auto& entry : sortedTags) {
+            //: Autocomplete note showing how many profiles already use this personal tag
+            suggestions.append({entry.first, tr("%n profile(s)", "", entry.second), tr("Used on %n profile(s)", "", entry.second), false});
+        }
+        mpState->pTagsChipRow->setSuggestions(suggestions);
+    });
+
+    connect(mpState->pTagsChipRow, &uiDesign::ChipRow::itemsChanged, this, [this]() {
+        auto* pCurrent = listWidget_profiles->currentItem();
+        if (!pCurrent) {
+            return;
+        }
+        const QString profileName = pCurrent->data(csmNameRole).toString();
+        if (profileName.isEmpty() || profileName == scmSelfTestProfile) {
+            return;
+        }
+        const QStringList newTags = mpState->pTagsChipRow->items();
+        if (!writeProfileData(profileName, qsl("tags"), serializeProfileTags(newTags)).first) {
+            return;
+        }
+        pCurrent->setData(csmTagsRole, newTags);
+        updateItemAccessibleText(pCurrent);
+        updateQuickFiltersVisibility();
+        applyFilterVisibility();
+        listWidget_profiles->viewport()->update();
+    });
+
+    // 3. Collapsible Startup & Restore History disclosure (collapsed by default per progressive disclosure)
+    mpState->pStartupCard = new QFrame(mpState->pInspectorContent);
+    mpState->pStartupCard->setObjectName(qsl("connectionCardStartup"));
+    mpState->pStartupCard->setProperty(scmProp_inspectorCard, true);
+    auto* pStartupCardLayout = new QVBoxLayout(mpState->pStartupCard);
+    pStartupCardLayout->setContentsMargins(8, 6, 8, 6);
+    pStartupCardLayout->setSpacing(6);
+
+    mpState->pStartupDisclosureBtn = new QToolButton(mpState->pStartupCard);
+    mpState->pStartupDisclosureBtn->setObjectName(qsl("connectionStartupDisclosure"));
+    mpState->pStartupDisclosureBtn->setCheckable(true);
+    mpState->pStartupDisclosureBtn->setChecked(false);
+    mpState->pStartupDisclosureBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    mpState->pStartupDisclosureBtn->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    //: Collapsible disclosure button in the profile inspector for XML restore snapshots
+    mpState->pStartupDisclosureBtn->setText(tr("Restore saved history"));
+    pStartupCardLayout->addWidget(mpState->pStartupDisclosureBtn);
+
+    mpState->pStartupBody = new QWidget(mpState->pStartupCard);
+    mpState->pStartupBody->setObjectName(qsl("connectionStartupBody"));
+    uiDesign::markAsShellSurface(mpState->pStartupBody);
+    auto* pStartupBodyLayout = new QVBoxLayout(mpState->pStartupBody);
+    pStartupBodyLayout->setContentsMargins(2, 4, 2, 2);
+    pStartupBodyLayout->setSpacing(6);
+
+    for (QWidget* pW : {static_cast<QWidget*>(label_profileHistory), static_cast<QWidget*>(profile_history)}) {
+        moveToCard(pW, mpState->pStartupBody);
+    }
+    auto* pHistoryRow = new QHBoxLayout();
+    pHistoryRow->setContentsMargins(0, 0, 0, 0);
+    pHistoryRow->setSpacing(8);
+    pHistoryRow->addWidget(label_profileHistory);
+    pHistoryRow->addWidget(profile_history, 1);
+    pStartupBodyLayout->addLayout(pHistoryRow);
+
+    mpState->pStartupBody->hide();
+    pStartupCardLayout->addWidget(mpState->pStartupBody);
+    pInspectorLayout->addWidget(mpState->pStartupCard);
+
+    connect(mpState->pStartupDisclosureBtn, &QToolButton::toggled, this, [this](const bool expanded) {
+        mpState->pStartupBody->setVisible(expanded);
+        const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+        const QColor glyphInk = expanded ? tokens.accentText : tokens.mutedText;
+        const QString iconPath = expanded ? qsl(":/icons/about-chevron-down.svg") : qsl(":/icons/about-chevron-right.svg");
+        mpState->pStartupDisclosureBtn->setIcon(QIcon(uiDesign::themedGlyphPixmap(iconPath, glyphInk, 14, 12, devicePixelRatioF())));
+    });
+
+    // 4. Read-only "About this game" card (catalog lore & clickable Website/Discord links, separate from personal notes)
+    mpState->pAboutGameCard = new QFrame(mpState->pInspectorContent);
+    mpState->pAboutGameCard->setObjectName(qsl("connectionAboutGameCard"));
+    mpState->pAboutGameCard->setProperty(scmProp_inspectorCard, true);
+    auto* pAboutLayout = new QVBoxLayout(mpState->pAboutGameCard);
+    pAboutLayout->setContentsMargins(10, 8, 10, 10);
+    pAboutLayout->setSpacing(6);
+    //: Read-only card title in the inspector showing the game's official catalog description and links
+    mpState->pAboutGameTitle = new QLabel(tr("About this game"), mpState->pAboutGameCard);
+    mpState->pAboutGameTitle->setObjectName(qsl("connectionAboutGameTitle"));
+    mpState->pAboutGameTitle->setProperty(scmProp_cardTitle, true);
+    pAboutLayout->addWidget(mpState->pAboutGameTitle);
+
+    moveToCard(website_entry, mpState->pAboutGameCard);
+    website_entry->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    website_entry->setWordWrap(true);
+    pAboutLayout->addWidget(website_entry);
+
+    mpState->pAboutGameText = new QLabel(mpState->pAboutGameCard);
+    mpState->pAboutGameText->setObjectName(qsl("connectionAboutGameText"));
+    mpState->pAboutGameText->setWordWrap(true);
+    mpState->pAboutGameText->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::LinksAccessibleByMouse);
+    pAboutLayout->addWidget(mpState->pAboutGameText);
+    mpState->pAboutGameCard->hide();
+    pInspectorLayout->addWidget(mpState->pAboutGameCard);
+
+    // 5. Personal notes card (private user scratchpad, completely separated from official catalog copy)
+    mpState->pPersonalNotesCard = new QFrame(mpState->pInspectorContent);
+    mpState->pPersonalNotesCard->setObjectName(qsl("connectionPersonalNotesCard"));
+    mpState->pPersonalNotesCard->setProperty(scmProp_inspectorCard, true);
+    auto* pNotesLayout = new QVBoxLayout(mpState->pPersonalNotesCard);
+    pNotesLayout->setContentsMargins(10, 8, 10, 10);
+    pNotesLayout->setSpacing(6);
+
+    moveToCard(label_information, mpState->pPersonalNotesCard);
+    moveToCard(mud_description_textedit, mpState->pPersonalNotesCard);
+    //: Section title above the editable personal notes box in the profile inspector
+    label_information->setText(tr("Personal notes"));
+    //: Placeholder text inside the editable personal notes box in the profile inspector
+    mud_description_textedit->setPlaceholderText(tr("Add personal notes, character reminders, or links..."));
+    mud_description_textedit->setMinimumHeight(84);
+    pNotesLayout->addWidget(label_information);
+    pNotesLayout->addWidget(mud_description_textedit);
+
+    mpState->pNoteLinksBar = new QWidget(mpState->pPersonalNotesCard);
+    mpState->pNoteLinksBar->setObjectName(qsl("connectionNoteLinksBar"));
+    uiDesign::markAsShellSurface(mpState->pNoteLinksBar);
+    mpState->pNoteLinksLayout = new uiDesign::FlowLayout(mpState->pNoteLinksBar, 6, 4);
+    mpState->pNoteLinksLayout->setContentsMargins(0, 2, 0, 0);
+    mpState->pNoteLinksBar->hide();
+    pNotesLayout->addWidget(mpState->pNoteLinksBar);
+
+    pInspectorLayout->addWidget(mpState->pPersonalNotesCard);
+
+    pInspectorLayout->addStretch(1);
+    mpState->pInspectorScroll->setWidget(mpState->pInspectorContent);
+
+    // Place the single-scroll inspector directly below the saved cross-reference banner and above sticky notificationArea
+    const int savedBannerIdx = verticalLayout->indexOf(mpState->pSavedBannerFrame);
+    verticalLayout->insertWidget(savedBannerIdx + 1, mpState->pInspectorScroll, 1);
+
+    // Keep clean keyboard tab order across the single-scroll inspector without taking opening focus from the games list
+    setTabOrder(listWidget_profiles, profile_name_entry);
+    setTabOrder(profile_name_entry, host_name_entry);
+    setTabOrder(host_name_entry, port_entry);
+    setTabOrder(port_entry, port_ssl_tsl);
+    setTabOrder(port_ssl_tsl, login_entry);
+    setTabOrder(login_entry, character_password_entry);
+    setTabOrder(character_password_entry, mpState->pStartupDisclosureBtn);
+    setTabOrder(mpState->pStartupDisclosureBtn, autologin_checkBox);
+    setTabOrder(autologin_checkBox, auto_reconnect);
+    setTabOrder(auto_reconnect, profile_history);
+    setTabOrder(profile_history, mud_description_textedit);
+    setTabOrder(mud_description_textedit, remove_profile_button);
+    listWidget_profiles->setFocus();
+
     auto objectList = mpCopyProfile->associatedObjects();
     QList<QWidget*> widgetList;
     for (const auto pObjectItem : std::as_const(objectList)) {
@@ -479,7 +3773,7 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
 
     connect(mpAction_revealPassword, &QAction::triggered, this, &dlgConnectionProfiles::slot_togglePasswordVisibility);
     connect(offline_button, &QAbstractButton::clicked, this, &dlgConnectionProfiles::slot_load);
-    connect(connect_button, &QAbstractButton::clicked, this, &dlgConnectionProfiles::accept);
+    connect(connect_button, &QAbstractButton::clicked, this, &dlgConnectionProfiles::slot_connectOrSwitch);
     connect(abort, &QAbstractButton::clicked, this, &dlgConnectionProfiles::slot_cancel);
     // The action rather than the button's clicked(), which fires as well and would add two
     connect(newProfile, &QAction::triggered, this, &dlgConnectionProfiles::slot_addProfile);
@@ -491,6 +3785,13 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     connect(profile_name_entry, &QLineEdit::textChanged, this, &dlgConnectionProfiles::slot_updateName);
     connect(profile_name_entry, &QLineEdit::editingFinished, this, &dlgConnectionProfiles::slot_saveName);
     connect(host_name_entry, &QLineEdit::textChanged, this, &dlgConnectionProfiles::slot_updateUrl);
+    connect(host_name_entry, &QLineEdit::editingFinished, this, [this]() {
+        const QString text = host_name_entry->text();
+        if (parseQuickConnectEndpoint(text, false).has_value()) {
+            mpState->lastUrlText.clear();
+            slot_updateUrl(text);
+        }
+    });
     connect(port_entry, &QLineEdit::textChanged, this, &dlgConnectionProfiles::slot_updatePort);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
     connect(port_ssl_tsl, &QCheckBox::checkStateChanged, this, &dlgConnectionProfiles::slot_updateSslTslPort);
@@ -521,8 +3822,35 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     // clicking the item that is already current (a profile gets pre-selected
     // before the dialog is shown) does not change the current item, so it
     // still needs to reveal the connection details on a fresh install
-    connect(listWidget_profiles, &QListWidget::itemClicked, this, &dlgConnectionProfiles::revealConnectionDetails);
-    connect(listWidget_profiles, &QListWidget::itemDoubleClicked, this, &dlgConnectionProfiles::accept);
+    connect(listWidget_profiles, &QListWidget::itemClicked, this, [this](QListWidgetItem* pItem) {
+        if (pItem && static_cast<RowKind>(pItem->data(csmRowKindRole).toInt()) == RowKind::ArchivedHeader) {
+            mpState->archivedSectionCollapsed = !mpState->archivedSectionCollapsed;
+            pItem->setData(csmGroupCollapsedRole, mpState->archivedSectionCollapsed);
+            applyFilterVisibility();
+            listWidget_profiles->viewport()->update();
+            return;
+        }
+        if (pItem && static_cast<RowKind>(pItem->data(csmRowKindRole).toInt()) == RowKind::ServerGroupHeader) {
+            const QString key = pItem->data(csmGroupKeyRole).toString();
+            if (!key.isEmpty()) {
+                const bool nowCollapsed = !mpState->collapsedServerGroups.contains(key);
+                if (nowCollapsed) {
+                    mpState->collapsedServerGroups.insert(key);
+                } else {
+                    mpState->collapsedServerGroups.remove(key);
+                }
+                if (auto* pSettings = MudletApp::getQSettings()) {
+                    pSettings->setValue(QLatin1String(scmSettingsKey_collapsedServers), QStringList(mpState->collapsedServerGroups.cbegin(), mpState->collapsedServerGroups.cend()));
+                }
+                pItem->setData(csmGroupCollapsedRole, nowCollapsed);
+                applyFilterVisibility();
+                listWidget_profiles->viewport()->update();
+            }
+            return;
+        }
+        revealConnectionDetails();
+    });
+    connect(listWidget_profiles, &QListWidget::itemDoubleClicked, this, &dlgConnectionProfiles::slot_itemDoubleClicked);
 
     // website_entry atm is only a label
     //connect(website_entry, SIGNAL(textEdited(const QString)), this, SLOT(slot_updateWebsite(const QString)));
@@ -539,7 +3867,12 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     }
 #endif
 
-    listWidget_profiles->setViewMode(QListView::IconMode);
+    listWidget_profiles->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    listWidget_profiles->setUniformItemSizes(false);
+    listWidget_profiles->viewport()->installEventFilter(this);
+    if (mpState->pInspectorScroll && mpState->pInspectorScroll->viewport()) {
+        mpState->pInspectorScroll->viewport()->installEventFilter(this);
+    }
 
     btn_load_enabled_accessDesc = tr("Click to load but not connect the selected profile.");
     btn_connect_enabled_accessDesc = tr("Click to load and connect the selected profile.");
@@ -548,29 +3881,64 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     //: Some text to speech engines will spell out initials like MUD so stick to lower case if that is a better option
     item_profile_accessDesc = tr("Button to select a mud game to play, double-click it to connect and start playing it.");
 
-    // Set up some initial black/white/greys:
-    // theme-fixed: the fills a generated profile icon can take - values the user picks between, not chrome
-    mCustomIconColors = {{QColor(0, 0, 0)}, {QColor(63, 63, 63)}, {QColor(128, 128, 128)}, {QColor(192, 192, 192)}, {QColor(255, 255, 255)}};
+    // Ctrl+F focuses the live filter bar from anywhere inside the connection dialog
+    mpState->pFocusSearchShortcut = new QShortcut(QKeySequence::Find, this);
+    mpState->pFocusSearchShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(mpState->pFocusSearchShortcut, &QShortcut::activated, this, [this]() {
+        if (mpState->pSearchInput && mpState->pSearchInput->isVisible() && mpState->pSearchInput->isEnabled()) {
+            mpState->pSearchInput->setFocus();
+            mpState->pSearchInput->selectAll();
+        }
+    });
 
-    // Add some color ones with evenly spaced hue
-    for (quint16 i = 0; i < 360; i += 24) {
-        mCustomIconColors.append(QColor::fromHsv(i, 255, 255));
-        mCustomIconColors.append(QColor::fromHsv(i, 192, 255));
-        mCustomIconColors.append(QColor::fromHsv(i, 128, 255));
+    // Ctrl+1 switches to "My profiles" and Ctrl+2 switches to "Featured Games"
+    mpState->pMyTabShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_1), this);
+    mpState->pMyTabShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(mpState->pMyTabShortcut, &QShortcut::activated, this, [this]() {
+        if (mpTabBar && !mpTabBar->isHidden() && mpTabBar->isEnabled() && mpTabBar->count() > scmMyGamesTab) {
+            mpTabBar->setCurrentIndex(scmMyGamesTab);
+        }
+    });
+
+    mpState->pFeaturedTabShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_2), this);
+    mpState->pFeaturedTabShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(mpState->pFeaturedTabShortcut, &QShortcut::activated, this, [this]() {
+        if (mpTabBar && !mpTabBar->isHidden() && mpTabBar->isEnabled() && mpTabBar->count() > scmAllGamesTab) {
+            mpTabBar->setCurrentIndex(scmAllGamesTab);
+        }
+    });
+
+    // Direct quick-launch hotkeys Alt+1..Alt+9 for the first nine pinned profiles
+    for (int i = 0; i < 9; ++i) {
+        auto* pShortcut = new QShortcut(QKeySequence(Qt::ALT | (Qt::Key_1 + i)), this);
+        pShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(pShortcut, &QShortcut::activated, this, [this, i]() {
+            activatePinnedShortcut(i);
+        });
+        mpState->pinnedShortcuts.append(pShortcut);
     }
 
-    mSearchTextTimer.setInterval(1s);
-    mSearchTextTimer.setSingleShot(true);
     QCoreApplication::instance()->installEventFilter(this);
-    connect(&mSearchTextTimer, &QTimer::timeout, this, &dlgConnectionProfiles::clearProfileSearch);
 
     profile_history->view()->setTextElideMode(Qt::ElideNone);
 
     applyConnectionShellStyle();
     connect(mudlet::self(), &mudlet::signal_appearanceChanged, this, &dlgConnectionProfiles::slot_applyAppearance);
-    uiDesign::restyleOnInputHeightChange({tab_connection_info, tab_options, informationArea, profileAdminArea, widget_bottom}, this, [this]() {
+    uiDesign::restyleOnInputHeightChange({mpListControls, mpState->pQuickConnectBar, mpState->pInspectorScroll, profileAdminArea, widget_bottom}, this, [this]() {
         applyConnectionShellStyle();
     });
+
+    if (auto* pSettings = MudletApp::getQSettings()) {
+        const QByteArray savedGeom = pSettings->value(QLatin1String(scmSettingsKey_dialogGeometry)).toByteArray();
+        if (!savedGeom.isEmpty()) {
+            restoreGeometry(savedGeom);
+        }
+        const QByteArray savedSplit = pSettings->value(QLatin1String(scmSettingsKey_splitterState)).toByteArray();
+        if (!savedSplit.isEmpty() && mpState->pMainSplitter) {
+            mpState->pMainSplitter->restoreState(savedSplit);
+            mpState->pMainSplitter->setHandleWidth(uiDesign::GripSplitter::scmHandleThickness);
+        }
+    }
 }
 
 void dlgConnectionProfiles::slot_applyAppearance()
@@ -584,81 +3952,300 @@ void dlgConnectionProfiles::applyConnectionShellStyle()
 {
     const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
     const QColor errorColour = uiDesign::errorInk(tokens);
+    const QColor cardErrorInk = uiDesign::readableOn(tokens.card, errorColour, tokens.text, uiDesign::scmTextMinimumRatio);
 
-    const bool designedTabs = uiDesign::prepareTabStrip(mpTabBar);
-    uiDesign::prepareTabStrip(tabWidget_connectionInfo->tabBar());
-    // On the bar itself: a sheet on widget_topLeft would reach the games list, which draws its own selection
-    mpTabBar->setStyleSheet(designedTabs ? uiDesign::tabBarStyleSheet(qsl("QWidget#widget_topLeft"), tokens, uiDesign::scmTabPaneInset, mpTabBar->layoutDirection()) : QString());
-    // No inset: the strip's first word and the form under it start on the tab widget's own edge, the line the
-    // information box below them stands on
-    tabWidget_connectionInfo->setStyleSheet(designedTabs ? uiDesign::tabBarStyleSheet(qsl("QTabWidget#tabWidget_connectionInfo"), tokens, 0, tabWidget_connectionInfo->layoutDirection()) : QString());
-    for (QWidget* pPage : {tab_connection_info, tab_options}) {
-        QLayout* pForm = pPage->layout();
-        if (!pForm) {
-            continue;
-        }
-        if (designedTabs) {
-            QStyle* pStyle = pPage->style();
-            pForm->setContentsMargins(0, pStyle->pixelMetric(QStyle::PM_LayoutTopMargin, nullptr, pPage), 0, pStyle->pixelMetric(QStyle::PM_LayoutBottomMargin, nullptr, pPage));
-        } else {
-            // The pane a script's sheet leaves is Qt's framed one, which the labels stand clear of
-            pForm->unsetContentsMargins();
+    // Three tones of depth across both themes: left profile column sits on `pane`,
+    // right inspector column sits on `page`, inspector cards on `card`, inputs & list on `field`.
+    {
+        QPalette leftPanePalette = widget_topLeft->palette();
+        leftPanePalette.setColor(QPalette::Window, tokens.pane);
+        widget_topLeft->setPalette(leftPanePalette);
+        widget_topLeft->setAutoFillBackground(true);
+        widget_topLeft->setProperty(uiDesign::scmProp_paneTone, tokens.pane);
+        widget_topRight->setProperty(uiDesign::scmProp_paneTone, tokens.page);
+        if (mpState->pMainSplitter && mpState->pMainSplitter->handle(1)) {
+            mpState->pMainSplitter->handle(1)->update();
         }
     }
 
-    // Unscoped: the page the sheet is set on is the scope
-    const auto sheetOn = [&tokens, &errorColour](const QWidget* pPage) {
-        return uiDesign::inputStyleSheet(tokens, uiDesign::inputContentHeight(pPage))
-               + uiDesign::choiceStyleSheet(tokens)
-               // Labels are chrome; typed values keep the full ink inputStyleSheet() writes
-               + qsl("QLabel, QCheckBox { color: %1; }"
-                     "QLabel:disabled, QCheckBox:disabled { color: %2; }")
-                         .arg(tokens.mutedText.name(), tokens.disabledText.name())
-               // After the shared rules to win the specificity tie with QLineEdit:focus, as a full border
-               // shorthand and with the field's own padding: border-color alone keeps the focus frame's width
-               // and style, and the focus frame's narrower padding would move the words
-               + qsl("QLineEdit[%1=\"error\"] { border: %2px solid %3; background-color: %4; padding: %5px %6px; }")
-                         .arg(QString::fromLatin1(scmProp_fieldState),
-                              QString::number(uiDesign::scmInputBorderWidth),
-                              errorColour.name(),
-                              uiDesign::blend(tokens.field, errorColour, uiDesign::scmSoftWashStrength).name(),
-                              QString::number(uiDesign::scmInputPaddingVertical),
-                              QString::number(uiDesign::scmInputPaddingHorizontal))
-               + qsl("QLineEdit:read-only { background-color: %1; border: %2px solid %3; padding: %4px %5px; }")
-                         .arg(uiDesign::disabledFieldColour(tokens).name(),
-                              QString::number(uiDesign::scmInputBorderWidth),
-                              uiDesign::disabledBorderColour(tokens).name(),
-                              QString::number(uiDesign::scmInputPaddingVertical),
-                              QString::number(uiDesign::scmInputPaddingHorizontal));
-    };
+    const bool designedTabs = uiDesign::prepareTabStrip(mpTabBar);
+    // On the bar itself: a sheet on widget_topLeft would reach the games list, which draws its own selection
+    mpTabBar->setStyleSheet(designedTabs ? uiDesign::tabBarStyleSheet(qsl("QWidget#widget_topLeft"), tokens, uiDesign::scmTabPaneInset, mpTabBar->layoutDirection()) : QString());
 
-    tab_connection_info->setStyleSheet(sheetOn(tab_connection_info));
-    tab_options->setStyleSheet(sheetOn(tab_options));
+    const QColor pinInk = uiDesign::readableOn(tokens.card, uiDesign::stateColor(uiDesign::scmStateHue_warning, tokens.darkPage), tokens.text, uiDesign::scmTextMinimumRatio);
+    const QColor cardMutedInk = uiDesign::readableOn(tokens.card, tokens.mutedText, tokens.text, uiDesign::scmTextMinimumRatio);
+    const QColor cardBodyInk = uiDesign::readableOn(tokens.card, tokens.text, tokens.text, uiDesign::scmTextMinimumRatio);
+    const QColor pageMutedInk = uiDesign::readableOn(tokens.page, tokens.mutedText, tokens.text, uiDesign::scmTextMinimumRatio);
+    const bool secureStorage = MudletApp::storingPasswordsSecurely();
+    const QColor okHue = uiDesign::stateColor(uiDesign::scmStateHue_ok, tokens.darkPage);
+    const QColor onlineInk = uiDesign::readableOn(tokens.card, uiDesign::stateColor(uiDesign::scmStateHue_update, tokens.darkPage), tokens.text, uiDesign::scmTextMinimumRatio);
+    const QColor checkingInk = uiDesign::readableOn(tokens.card, okHue, tokens.text, uiDesign::scmTextMinimumRatio);
+    const QColor noteLinkInk = uiDesign::readableOn(tokens.card, tokens.accentText, tokens.text, uiDesign::scmTextMinimumRatio);
+    const QColor badgeBg = secureStorage ? uiDesign::blend(tokens.card, okHue, tokens.darkPage ? 0.24 : 0.14) : uiDesign::blend(tokens.card, tokens.border, tokens.darkPage ? 0.35 : 0.45);
+    const QColor badgeInk = secureStorage ? uiDesign::readableOn(badgeBg, okHue, tokens.text, uiDesign::scmTextMinimumRatio)
+                                          : uiDesign::readableOn(badgeBg, tokens.mutedText, tokens.text, uiDesign::scmTextMinimumRatio);
 
-    // The title is chrome like the form's labels. The website links below it keep their link colour
-    informationArea->setStyleSheet(uiDesign::inputStyleSheet(tokens, uiDesign::inputContentHeight(informationArea), qsl("#informationArea"))
-                                   + uiDesign::scrollBarStyleSheet(qsl("#informationArea QPlainTextEdit"), tokens, tokens.field)
-                                   + qsl("QLabel#label_information { color: %1; }").arg(tokens.mutedText.name()));
+    if (mpState->pInspectorScroll) {
+        mpState->pInspectorScroll->setStyleSheet(
+                uiDesign::inputStyleSheet(tokens, uiDesign::inputContentHeight(mpState->pInspectorScroll)) + uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(mpState->pInspectorScroll))
+                + uiDesign::choiceStyleSheet(tokens) + uiDesign::menuStyleSheet(tokens) + uiDesign::ChipRow::styleSheetFor(tokens)
+                + uiDesign::disclosureButtonStyleSheet(qsl("QToolButton#connectionStartupDisclosure"), tokens) + qsl("QToolButton#connectionStartupDisclosure { color: %1; }").arg(cardBodyInk.name())
+                + uiDesign::scrollBarStyleSheet(qsl("QScrollArea#connectionInspectorScroll"), tokens, tokens.page)
+                + uiDesign::scrollBarGapStyleSheet(qsl("QScrollArea#connectionInspectorScroll"), layoutDirection())
+                + uiDesign::scrollBarStyleSheet(qsl("QPlainTextEdit#mud_description_textedit"), tokens, tokens.field)
+                + qsl("QScrollArea#connectionInspectorScroll { background: transparent; border: none; }"
+                      "QWidget#connectionInspectorContent, QWidget#connectionInspectorHeader, QWidget#connectionStartupBody, QWidget#connectionNoteLinksBar { background: transparent; }"
+                      "QFrame[%1=\"true\"] { background-color: %2; border: 1px solid %3; border-radius: %4px; }"
+                      "QFrame[%1=\"true\"] QLabel, QFrame[%1=\"true\"] QCheckBox { color: %5; }"
+                      "QFrame[%1=\"true\"] QLabel:disabled, QFrame[%1=\"true\"] QCheckBox:disabled { color: %6; }"
+                      "QLabel#connectionInspectorTitleLabel { color: %7; font-weight: 600; }"
+                      "QLabel#connectionInspectorSubtitleLabel { color: %8; font-size: %9pt; }"
+                      "QLabel[%10=\"true\"] { color: %11; font-weight: 600; }"
+                      "QLabel#connectionAboutGameText { color: %11; }"
+                      "QFrame[%1=\"true\"] QLabel[%17=\"true\"] { color: %18; font-size: %9pt; }"
+                      "QLabel#connectionKeychainBadge { background-color: %12; color: %13; border: 1px solid %3; border-radius: %14px; padding: 1px 7px; font-size: %9pt; font-weight: 600; }"
+                      "QToolButton#connectionPinButton, QToolButton#connectionArchiveButton, QToolButton#connectionProfileActionsButton { background-color: %2; color: %11; border: 1px solid %3; "
+                      "border-radius: %19px; padding: 3px 10px; }"
+                      "QToolButton#connectionPinButton:hover, QToolButton#connectionArchiveButton:hover, QToolButton#connectionProfileActionsButton:hover { background-color: %20; }"
+                      "QToolButton#connectionPinButton:disabled, QToolButton#connectionArchiveButton:disabled, QToolButton#connectionProfileActionsButton:disabled { color: %6; }"
+                      "QToolButton#connectionPinButton:checked { color: %15; border-color: %15; background-color: %16; font-weight: 600; }")
+                          .arg(QString::fromLatin1(scmProp_inspectorCard),
+                               tokens.card.name(),
+                               tokens.border.name(),
+                               QString::number(uiDesign::scmRadiusPanel),
+                               cardMutedInk.name(),
+                               tokens.disabledText.name(),
+                               tokens.text.name(),
+                               pageMutedInk.name(),
+                               QString::number(uiDesign::typeSize(uiDesign::TypeStep::Caption)),
+                               QString::fromLatin1(scmProp_cardTitle),
+                               cardBodyInk.name(),
+                               badgeBg.name(),
+                               badgeInk.name(),
+                               QString::number(uiDesign::scmRadiusChip),
+                               pinInk.name(),
+                               uiDesign::blend(tokens.card, pinInk, uiDesign::scmSoftWashStrength).name(),
+                               QString::fromLatin1(scmProp_inlineError),
+                               cardErrorInk.name(),
+                               QString::number(uiDesign::scmRadiusInput),
+                               tokens.hoverSoft)
+                + qsl("QToolButton#connectionCheckServerButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: %4px; padding: 2px 8px; font-size: %5pt; }"
+                      "QToolButton#connectionCheckServerButton:hover { background-color: %6; color: %7; }"
+                      "QToolButton#connectionCheckServerButton:disabled { color: %8; }"
+                      "QLabel#connectionServerStatusLabel { font-size: %5pt; font-weight: 600; }"
+                      "QLabel#connectionServerStatusLabel[serverCheckState=\"online\"] { color: %9; }"
+                      "QLabel#connectionServerStatusLabel[serverCheckState=\"checking\"] { color: %10; }"
+                      "QLabel#connectionServerStatusLabel[serverCheckState=\"warning\"] { color: %11; }"
+                      "QLabel#connectionServerStatusLabel[serverCheckState=\"error\"] { color: %12; }"
+                      "QToolButton[%13=\"true\"] { background-color: %1; color: %14; border: 1px solid %3; border-radius: %4px; padding: 2px 8px; font-size: %5pt; }"
+                      "QToolButton[%13=\"true\"]:hover { background-color: %6; border-color: %15; }")
+                          .arg(tokens.card.name(),
+                               cardMutedInk.name(),
+                               tokens.border.name(),
+                               QString::number(uiDesign::scmRadiusChip),
+                               QString::number(uiDesign::typeSize(uiDesign::TypeStep::Caption)),
+                               tokens.hoverSoft,
+                               cardBodyInk.name(),
+                               tokens.disabledText.name(),
+                               onlineInk.name(),
+                               checkingInk.name(),
+                               pinInk.name(),
+                               cardErrorInk.name(),
+                               QString::fromLatin1(scmProp_noteLinkChip),
+                               noteLinkInk.name(),
+                               tokens.accent.name())
+                + qsl("QLineEdit[%1=\"error\"] { border: %2px solid %3; background-color: %4; padding: %5px %6px; }")
+                          .arg(QString::fromLatin1(scmProp_fieldState),
+                               QString::number(uiDesign::scmInputBorderWidth),
+                               errorColour.name(),
+                               uiDesign::blend(tokens.field, errorColour, uiDesign::scmSoftWashStrength).name(),
+                               QString::number(uiDesign::scmInputPaddingVertical),
+                               QString::number(uiDesign::scmInputPaddingHorizontal))
+                + qsl("QLineEdit:read-only { background-color: %1; border: %2px solid %3; padding: %4px %5px; }")
+                          .arg(uiDesign::disabledFieldColour(tokens).name(),
+                               QString::number(uiDesign::scmInputBorderWidth),
+                               uiDesign::disabledBorderColour(tokens).name(),
+                               QString::number(uiDesign::scmInputPaddingVertical),
+                               QString::number(uiDesign::scmInputPaddingHorizontal)));
+
+        if (mpState->pStartupDisclosureBtn) {
+            const bool expanded = mpState->pStartupDisclosureBtn->isChecked();
+            const QColor glyphInk = expanded ? tokens.accentText : tokens.mutedText;
+            const QString iconPath = expanded ? qsl(":/icons/about-chevron-down.svg") : qsl(":/icons/about-chevron-right.svg");
+            mpState->pStartupDisclosureBtn->setIcon(QIcon(uiDesign::themedGlyphPixmap(iconPath, glyphInk, 14, 12, devicePixelRatioF())));
+        }
+        if (mpState->pTagsChipRow) {
+            mpState->pTagsChipRow->restyleGlyphs(tokens);
+            mpState->pTagsChipRow->restyleSuggestions(tokens);
+        }
+        uiDesign::keepClickFocusOffControls(mpState->pInspectorScroll);
+        uiDesign::letPopupsTakeTheFieldsCorner(mpState->pInspectorScroll);
+        uiDesign::lineUpNumberBoxesWithFields(mpState->pInspectorScroll);
+
+        QFont captionFont = font();
+        captionFont.setPointSize(uiDesign::typeSize(uiDesign::TypeStep::Caption));
+        const int errSlotH = qMax(14, QFontMetrics(captionFont).height() + 2);
+        for (QLabel* pErr : {mpState->pNameErrorLabel, mpState->pHostErrorLabel, mpState->pPortErrorLabel}) {
+            if (pErr) {
+                pErr->setFixedHeight(errSlotH);
+            }
+        }
+    }
 
     // The Copy and New menus are parented under this row, so the row's sheet reaches them
     profileAdminArea->setStyleSheet(uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(profileAdminArea)) + uiDesign::menuStyleSheet(tokens));
+    if (mpListControls) {
+        const QColor chipSurface = tokens.card;
+        const QColor chipCheckedBg = uiDesign::blend(chipSurface, tokens.accent, uiDesign::scmSoftWashStrength);
+        const QColor chipCheckedInk = uiDesign::readableOn(chipCheckedBg, tokens.accentText, tokens.text, uiDesign::scmTextMinimumRatio);
+        // Walk resting chip ink against both card and checked wash so both resting and checked tool buttons clear 4.5:1
+        const QColor chipRestInk = uiDesign::readableOn(chipCheckedBg, cardMutedInk, tokens.text, uiDesign::scmTextMinimumRatio);
+        const QColor paneMutedInk = uiDesign::readableOn(tokens.pane, tokens.mutedText, tokens.text, uiDesign::scmTextMinimumRatio);
+        const QColor resetLinkInk = uiDesign::readableOn(tokens.pane, tokens.accentText, tokens.text, uiDesign::scmTextMinimumRatio);
+        mpListControls->setStyleSheet(uiDesign::inputStyleSheet(tokens, uiDesign::inputContentHeight(mpListControls)) + uiDesign::menuStyleSheet(tokens)
+                                      + qsl("QToolButton[%1=\"true\"] { background-color: %2; color: %3; border: 1px solid %4; border-radius: %5px; padding: 2px 8px; font-size: %6pt; }"
+                                            "QToolButton[%1=\"true\"]:hover { background-color: %7; color: %8; }"
+                                            "QToolButton[%1=\"true\"]:checked { background-color: %9; color: %10; border-color: %11; font-weight: 600; }"
+                                            "QToolButton#connectionResetFacetsButton { background-color: transparent; color: %12; border: none; padding: 2px 6px; font-size: %6pt; }"
+                                            "QToolButton#connectionResetFacetsButton:hover { text-decoration: underline; }"
+                                            "QLabel#connectionSearchCountLabel { color: %13; font-size: %6pt; }")
+                                                .arg(QString::fromLatin1(scmProp_filterChip),
+                                                     chipSurface.name(),
+                                                     chipRestInk.name(),
+                                                     tokens.border.name(),
+                                                     QString::number(uiDesign::scmRadiusChip),
+                                                     QString::number(uiDesign::typeSize(uiDesign::TypeStep::Caption)),
+                                                     tokens.hoverSoft,
+                                                     tokens.text.name(),
+                                                     chipCheckedBg.name(),
+                                                     chipCheckedInk.name(),
+                                                     tokens.accent.name(),
+                                                     resetLinkInk.name(),
+                                                     paneMutedInk.name())
+                                      + qsl("QToolButton[%1] { background-color: %2; color: %3; border: 1px solid %4; padding: 2px 7px; font-size: %5pt; }"
+                                            "QToolButton[%1=\"first\"] { border-top-left-radius: %6px; border-bottom-left-radius: %6px; border-right: none; }"
+                                            "QToolButton[%1=\"middle\"] { border-radius: 0px; border-right: none; }"
+                                            "QToolButton[%1=\"last\"] { border-top-right-radius: %6px; border-bottom-right-radius: %6px; }"
+                                            "QToolButton[%1]:hover { background-color: %7; color: %8; }"
+                                            "QToolButton[%1]:checked { background-color: %9; color: %10; border: 1px solid %11; font-weight: 600; }")
+                                                .arg(QString::fromLatin1(scmProp_densitySegment),
+                                                     chipSurface.name(),
+                                                     chipRestInk.name(),
+                                                     tokens.border.name(),
+                                                     QString::number(uiDesign::typeSize(uiDesign::TypeStep::Caption)),
+                                                     QString::number(uiDesign::scmRadiusChip),
+                                                     tokens.hoverSoft,
+                                                     tokens.text.name(),
+                                                     chipCheckedBg.name(),
+                                                     chipCheckedInk.name(),
+                                                     tokens.accent.name()));
+        if (mpState->pSearchIconAction) {
+            mpState->pSearchIconAction->setIcon(QIcon(uiDesign::themedGlyphPixmap(qsl(":/icons/settings-search.svg"), tokens.mutedText, 16, 14, devicePixelRatioF())));
+        }
+        if (mpState->pSearchClearAction) {
+            mpState->pSearchClearAction->setIcon(QIcon(uiDesign::themedGlyphPixmap(qsl(":/icons/editor-clear.svg"), tokens.mutedText, 16, 14, devicePixelRatioF())));
+        }
+        uiDesign::letPopupsTakeTheFieldsCorner(mpListControls);
+        uiDesign::keepClickFocusOffControls(mpListControls);
+    }
+    if (mpState->pEmptyFilterFrame) {
+        mpState->pEmptyFilterFrame->setStyleSheet(uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(mpState->pEmptyFilterFrame))
+                                                  + qsl("QFrame#connectionEmptyFilterState { background-color: %1; border: 1px solid %2; border-radius: %3px; }"
+                                                        "QLabel#connectionEmptyFilterLabel { color: %4; }")
+                                                            .arg(tokens.field.name(), tokens.border.name(), QString::number(uiDesign::scmRadiusPanel), tokens.mutedText.name()));
+        uiDesign::keepClickFocusOffControls(mpState->pEmptyFilterFrame);
+    }
+    if (mpState->pHiddenCatalogBar) {
+        const QColor hiddenInk = uiDesign::readableOn(tokens.card, tokens.mutedText, tokens.text, uiDesign::scmTextMinimumRatio);
+        const QColor restoreInk = uiDesign::readableOn(tokens.card, tokens.accentText, tokens.text, uiDesign::scmTextMinimumRatio);
+        mpState->pHiddenCatalogBar->setStyleSheet(
+                qsl("QFrame#connectionHiddenGamesFooter { background-color: %1; border: 1px solid %2; border-radius: %3px; }"
+                    "QLabel#connectionHiddenGamesLabel { color: %4; font-size: %5pt; }"
+                    "QToolButton#connectionRestoreHiddenGamesButton { background-color: transparent; color: %6; border: none; font-size: %5pt; font-weight: 600; padding: 1px 4px; }"
+                    "QToolButton#connectionRestoreHiddenGamesButton:hover { text-decoration: underline; }")
+                        .arg(tokens.card.name(),
+                             tokens.border.name(),
+                             QString::number(uiDesign::scmRadiusInput),
+                             hiddenInk.name(),
+                             QString::number(uiDesign::typeSize(uiDesign::TypeStep::Caption)),
+                             restoreInk.name()));
+        uiDesign::keepClickFocusOffControls(mpState->pHiddenCatalogBar);
+    }
+    if (mpState->pQuickConnectBar) {
+        const QColor chipSurface = tokens.field;
+        const QColor chipAccentBg = uiDesign::blend(chipSurface, tokens.accent, uiDesign::scmSoftWashStrength);
+        const QColor chipAccentInk = uiDesign::readableOn(chipAccentBg, tokens.accentText, tokens.text, uiDesign::scmTextMinimumRatio);
+        const QColor checkInk = uiDesign::readableOn(tokens.card, tokens.mutedText, tokens.text, uiDesign::scmTextMinimumRatio);
+        mpState->pQuickConnectBar->setStyleSheet(
+                uiDesign::inputStyleSheet(tokens, uiDesign::inputContentHeight(mpState->pQuickConnectBar)) + uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(mpState->pQuickConnectBar))
+                + uiDesign::choiceStyleSheet(tokens)
+                + qsl("QFrame#connectionQuickConnectBar { background-color: %1; border: 1px solid %2; border-radius: %3px; }"
+                      "QCheckBox { color: %4; font-size: %5pt; }"
+                      "QCheckBox:disabled { color: %6; }"
+                      "QToolButton[%7=\"true\"] { background-color: %8; color: %9; border: 1px solid %10; border-radius: %11px; padding: 1px 8px; font-size: %5pt; font-weight: 600; }"
+                      "QToolButton[%7=\"true\"]:hover { background-color: %12; color: %13; }")
+                          .arg(tokens.card.name(),
+                               tokens.border.name(),
+                               QString::number(uiDesign::scmRadiusPanel),
+                               checkInk.name(),
+                               QString::number(uiDesign::typeSize(uiDesign::TypeStep::Caption)),
+                               tokens.disabledText.name(),
+                               QString::fromLatin1(scmProp_filterChip),
+                               chipAccentBg.name(),
+                               chipAccentInk.name(),
+                               tokens.accent.name(),
+                               QString::number(uiDesign::scmRadiusChip),
+                               tokens.hoverSoft,
+                               tokens.text.name()));
+        if (mpState->pQuickConnectIconAction) {
+            mpState->pQuickConnectIconAction->setIcon(QIcon(uiDesign::themedGlyphPixmap(qsl(":/icons/toolbar-connect.svg"), tokens.mutedText, 16, 14, devicePixelRatioF())));
+        }
+        uiDesign::keepClickFocusOffControls(mpState->pQuickConnectBar);
+    }
+    if (mpState->pSavedBannerFrame) {
+        const QColor savedBg = uiDesign::blend(tokens.card, tokens.accent, uiDesign::scmSoftWashStrength);
+        const QColor savedInk = uiDesign::readableOn(savedBg, tokens.text, tokens.text, uiDesign::scmTextMinimumRatio);
+        mpState->pSavedBannerFrame->setStyleSheet(
+                uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(mpState->pSavedBannerFrame))
+                + qsl("QFrame#connectionSavedBanner { background-color: %1; border: 1px solid %2; border-radius: %3px; }"
+                      "QFrame#connectionSavedBanner QLabel { color: %4; font-size: %5pt; }")
+                          .arg(savedBg.name(), tokens.border.name(), QString::number(uiDesign::scmRadiusInput), savedInk.name(), QString::number(uiDesign::typeSize(uiDesign::TypeStep::Caption))));
+        uiDesign::keepClickFocusOffControls(mpState->pSavedBannerFrame);
+    }
     // Marked by weight alone: an accent fill beside two plain buttons reads as a button held down
     widget_bottom->setStyleSheet(uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(widget_bottom)) + qsl("QPushButton#connectButton { font-weight: 600; }"));
     uiDesign::letPopupsTakeTheFieldsCorner(profileAdminArea);
-
-    uiDesign::keepClickFocusOffControls(tabWidget_connectionInfo);
-    uiDesign::letPopupsTakeTheFieldsCorner(tabWidget_connectionInfo);
-    uiDesign::lineUpNumberBoxesWithFields(tabWidget_connectionInfo);
     uiDesign::keepClickFocusOffControls(profileAdminArea);
     uiDesign::keepClickFocusOffControls(widget_bottom);
 
-    // Painted rather than a sheet, so a new appearance reaches the halo only through here
+    // Painted rather than a sheet, so a new appearance reaches the row wash, accent bar and badges only through here
+    const QColor dropWash = uiDesign::blend(tokens.field, tokens.accent, uiDesign::scmSoftWashStrength);
+    listWidget_profiles->setStyleSheet(uiDesign::itemRowStyleSheet(qsl("QListWidget#listWidget_profiles"), tokens, tokens.field, scmListRowGutter)
+                                       + uiDesign::scrollBarStyleSheet(qsl("QListWidget#listWidget_profiles"), tokens, tokens.field)
+                                       + qsl("QListWidget#listWidget_profiles { border: 1px solid %1; border-radius: %2px; }"
+                                             "QListWidget#listWidget_profiles[%3=\"true\"] { border: 2px dashed %4; background-color: %5; }")
+                                                 .arg(tokens.border.name(), QString::number(uiDesign::scmRadiusPanel), QString::fromLatin1(scmProp_dropActive), tokens.accent.name(), dropWash.name()));
+    if (mpState->pDropHintBanner) {
+        const QColor dropInk = uiDesign::readableOn(dropWash, tokens.accentText, tokens.text, uiDesign::scmTextMinimumRatio);
+        mpState->pDropHintBanner->setStyleSheet(
+                qsl("QLabel#connectionDropHintBanner { background-color: %1; color: %2; border: 1px dashed %3; border-radius: %4px; padding: 6px 10px; font-size: %5pt; font-weight: 600; }")
+                        .arg(dropWash.name(), dropInk.name(), tokens.accent.name(), QString::number(uiDesign::scmRadiusInput), QString::number(uiDesign::typeSize(uiDesign::TypeStep::Caption))));
+    }
+    QPalette listPalette = listWidget_profiles->palette();
+    listPalette.setColor(QPalette::Text, tokens.text);
+    listPalette.setColor(QPalette::HighlightedText, tokens.accentText);
+    listWidget_profiles->setPalette(listPalette);
+
     if (mpProfileChipDelegate) {
         mpProfileChipDelegate->restyle(tokens);
+        refreshProfileIcons();
         listWidget_profiles->viewport()->update();
     }
+    if (auto* pCurrent = listWidget_profiles->currentItem()) {
+        updateInspectorBanner(pCurrent->data(csmNameRole).toString(), pCurrent->data(csmIconPathRole).toString());
+    }
 
-    notificationArea->setStyleSheet(uiDesign::noticeStyleSheet(qsl("QFrame#notificationArea"), tokens));
+    notificationArea->setStyleSheet(uiDesign::noticeStyleSheet(qsl("QFrame#notificationArea"), tokens) + uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(notificationArea)));
     // On the label, not left to the rule above: the hidden area is polished only when a notice
     // shows, which writes the application's ink into the label's palette; the label's own sheet survives
     notificationAreaMessageBox->setStyleSheet(qsl("color: %1;").arg(tokens.mutedText.name()));
@@ -677,9 +4264,10 @@ void dlgConnectionProfiles::applyConnectionShellStyle()
 // at polish, not its parent's; one page is polished before its sheet is set and the other after.
 void dlgConnectionProfiles::resolveTabFonts()
 {
-    tabWidget_connectionInfo->ensurePolished();
-    // From the tab widget rather than the pages: it carries the strip's sheet, which no font crosses otherwise
-    uiDesign::resolveFontsUnderStyleSheets(tabWidget_connectionInfo);
+    if (mpState && mpState->pInspectorScroll) {
+        mpState->pInspectorScroll->ensurePolished();
+        uiDesign::resolveFontsUnderStyleSheets(mpState->pInspectorScroll);
+    }
 }
 
 // A widget under a sheet takes the application's face from its own font change event, so the tabs
@@ -687,10 +4275,24 @@ void dlgConnectionProfiles::resolveTabFonts()
 bool dlgConnectionProfiles::event(QEvent* event)
 {
     if (event->type() == QEvent::ApplicationFontChange || event->type() == QEvent::FontChange) {
-        QMetaObject::invokeMethod(this, &dlgConnectionProfiles::resolveTabFonts, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(
+                this,
+                [this]() {
+                    applyConnectionShellStyle();
+                    if (listWidget_profiles) {
+                        listWidget_profiles->doItemsLayout();
+                        listWidget_profiles->viewport()->update();
+                    }
+                },
+                Qt::QueuedConnection);
         // The invitation's text is held to the height it measured at the old font
         if (widget_topLeft->isHidden() && !welcome_message->isHidden()) {
             QMetaObject::invokeMethod(this, &dlgConnectionProfiles::fitWelcomeMessageToContents, Qt::QueuedConnection);
+        }
+    }
+    if (event->type() == QEvent::DragLeave) {
+        if (mpState && mpState->setDropHighlightFn) {
+            mpState->setDropHighlightFn(false);
         }
     }
     if (event->type() == QEvent::StyleChange) {
@@ -717,10 +4319,28 @@ void dlgConnectionProfiles::setFieldState(QLineEdit* pField, const QString& stat
 
 dlgConnectionProfiles::~dlgConnectionProfiles()
 {
+    if (widget_topLeft && !widget_topLeft->isHidden() && welcome_message && welcome_message->isHidden()) {
+        if (auto* pSettings = MudletApp::getQSettings()) {
+            if (width() >= minimumWidth() && height() >= 200) {
+                pSettings->setValue(QLatin1String(scmSettingsKey_dialogGeometry), saveGeometry());
+            }
+            if (mpState && mpState->pMainSplitter) {
+                const QList<int> sizes = mpState->pMainSplitter->sizes();
+                if (sizes.size() >= 2 && sizes.at(0) > 0 && sizes.at(1) > 0) {
+                    pSettings->setValue(QLatin1String(scmSettingsKey_splitterState), mpState->pMainSplitter->saveState());
+                }
+            }
+        }
+    }
+
     // ~QDialog hides the dialog once this destructor is done, and the profile
     // name field reacts to losing the focus by emitting editingFinished() into
     // slot_saveName() when this object is no longer a valid receiver (#9574)
     widgetutils::disconnectChildSignals(this);
+
+    if (mpState && mpState->cancelServerCheckFn) {
+        mpState->cancelServerCheckFn(false);
+    }
 
     if (mPasswordSaveTimer) {
         mPasswordSaveTimer->stop();
@@ -751,8 +4371,9 @@ void dlgConnectionProfiles::dismissTutorialInvitation()
     }
     widget_topLeft->show();
     welcome_message->hide();
-    tabWidget_connectionInfo->show();
-    informationArea->show();
+    if (mpState->pInspectorScroll) {
+        mpState->pInspectorScroll->show();
+    }
     mpSkipToGamesButton->hide();
     mpStartTutorialButton->hide();
     connect_button->show();
@@ -847,9 +4468,21 @@ void dlgConnectionProfiles::showKeychainWait()
     listWidget_profiles->setEnabled(false);
     // so is switching the games tab, which picks a profile of its own when the new tab lacks this one
     mpTabBar->setEnabled(false);
+    if (mpListControls) {
+        mpListControls->setEnabled(false);
+    }
+    if (mpState->pHiddenCatalogBar) {
+        mpState->pHiddenCatalogBar->setEnabled(false);
+    }
+    if (mpState->pQuickConnectBar) {
+        mpState->pQuickConnectBar->setEnabled(false);
+    }
     // An edit would run validateProfile(), which hands Connect and Offline back and clears the
     // notice below, and what the queued load reads from these fields is what they held at Connect
     tabWidget_connectionInfo->setEnabled(false);
+    if (mpState->pInspectorScroll) {
+        mpState->pInspectorScroll->setEnabled(false);
+    }
     profileAdminArea->setEnabled(false);
     //: Shown in the connection dialog while the profile's password is being fetched from the system keychain
     showNotification(tr("Waiting for the keychain..."), notificationAreaIconLabelInformation);
@@ -869,7 +4502,19 @@ void dlgConnectionProfiles::clearKeychainWait()
     offline_button->setEnabled(profileIsUsable);
     listWidget_profiles->setEnabled(true);
     mpTabBar->setEnabled(true);
+    if (mpListControls) {
+        mpListControls->setEnabled(true);
+    }
+    if (mpState->pHiddenCatalogBar) {
+        mpState->pHiddenCatalogBar->setEnabled(true);
+    }
+    if (mpState->pQuickConnectBar) {
+        mpState->pQuickConnectBar->setEnabled(true);
+    }
     tabWidget_connectionInfo->setEnabled(true);
+    if (mpState->pInspectorScroll) {
+        mpState->pInspectorScroll->setEnabled(true);
+    }
     profileAdminArea->setEnabled(true);
 }
 
@@ -956,10 +4601,11 @@ bool dlgConnectionProfiles::hasPendingKeychainOperation(const QString& profile_n
 
 void dlgConnectionProfiles::slot_updateDescription()
 {
-    QListWidgetItem* pItem = listWidget_profiles->currentItem();
+    const QString description = mud_description_textedit->toPlainText();
+    refreshPersonalNoteLinks(description);
 
+    QListWidgetItem* pItem = listWidget_profiles->currentItem();
     if (pItem) {
-        const QString description = mud_description_textedit->toPlainText();
         writeProfileData(pItem->data(csmNameRole).toString(), qsl("description"), description);
 
         // don't display custom profile descriptions as a tooltip, as passwords could be stored in there
@@ -1103,12 +4749,75 @@ void dlgConnectionProfiles::slot_updateLogin(const QString& login)
 
 void dlgConnectionProfiles::slot_updateUrl(const QString& url)
 {
+    if (mpState) {
+        mpState->suppressInitialNewProfileErrors = false;
+        if (mpState->cancelServerCheckFn) {
+            mpState->cancelServerCheckFn(true);
+        }
+    }
+    const QString prevUrl = mpState ? mpState->lastUrlText : QString();
+    if (mpState) {
+        mpState->lastUrlText = url;
+    }
+
     if (url.isEmpty()) {
         // Nothing to write out, but the buttons and the notification area still
         // have to be brought up to date - and Offline stays available, as
         // opening a profile does not need a server address
         validateProfile();
         return;
+    }
+
+    // Smart paste parsing: when the user pastes host:port, host port, [ipv6]:port,
+    // telnet://, telnets://, tls://, or ssl:// into Server Address, split it cleanly
+    // without disrupting normal character-by-character typing.
+    const bool singleCharTyping = !prevUrl.isEmpty() && (qAbs(url.size() - prevUrl.size()) == 1) && (url.startsWith(prevUrl) || prevUrl.startsWith(url));
+    if (!singleCharTyping) {
+        if (const auto parsed = parseQuickConnectEndpoint(url, false)) {
+            if (mpState) {
+                mpState->lastUrlText = parsed->host;
+            }
+            {
+                const QSignalBlocker hostBlocker(host_name_entry);
+                host_name_entry->setText(parsed->host);
+            }
+            if (parsed->port > 0) {
+                const QSignalBlocker portBlocker(port_entry);
+                port_entry->setText(QString::number(parsed->port));
+            }
+#if !defined(QT_NO_SSL)
+            if (parsed->useTls.has_value()) {
+                const QSignalBlocker tlsBlocker(port_ssl_tsl);
+                port_ssl_tsl->setChecked(*parsed->useTls);
+            }
+#endif
+            if (!parsed->username.isEmpty() && login_entry->text().trimmed().isEmpty()) {
+                const QSignalBlocker loginBlocker(login_entry);
+                login_entry->setText(parsed->username);
+            }
+
+            if (validateProfile()) {
+                if (QListWidgetItem* pItem = listWidget_profiles->currentItem()) {
+                    const QString profile = pItem->data(csmNameRole).toString();
+                    writeProfileData(profile, qsl("url"), parsed->host);
+                    if (parsed->port > 0) {
+                        writeProfileData(profile, qsl("port"), QString::number(parsed->port));
+                    }
+#if !defined(QT_NO_SSL)
+                    if (parsed->useTls.has_value()) {
+                        const int sslState = *parsed->useTls ? Qt::Checked : Qt::Unchecked;
+                        if (writeProfileData(profile, qsl("ssl_tsl"), QString::number(sslState)).first) {
+                            mSslTslSeen = QString::number(sslState);
+                        }
+                    }
+#endif
+                    if (!parsed->username.isEmpty() && readProfileData(profile, qsl("login")).trimmed().isEmpty()) {
+                        saveProfileDetail(profile, qsl("login"), parsed->username);
+                    }
+                }
+            }
+            return;
+        }
     }
 
     if (validateProfile()) {
@@ -1145,6 +4854,12 @@ void dlgConnectionProfiles::slot_updateAutoReconnect(int state)
 
 void dlgConnectionProfiles::slot_updatePort(const QString& ignoreBlank)
 {
+    if (mpState) {
+        mpState->suppressInitialNewProfileErrors = false;
+        if (mpState->cancelServerCheckFn) {
+            mpState->cancelServerCheckFn(true);
+        }
+    }
     const QString port = port_entry->text().trimmed();
 
     if (ignoreBlank.isEmpty()) {
@@ -1163,6 +4878,9 @@ void dlgConnectionProfiles::slot_updatePort(const QString& ignoreBlank)
 
 void dlgConnectionProfiles::slot_updateSslTslPort(int state)
 {
+    if (mpState && mpState->cancelServerCheckFn) {
+        mpState->cancelServerCheckFn(true);
+    }
     if (validateProfile()) {
         QListWidgetItem* pItem = listWidget_profiles->currentItem();
         if (!pItem) {
@@ -1177,11 +4895,17 @@ void dlgConnectionProfiles::slot_updateSslTslPort(int state)
 void dlgConnectionProfiles::slot_updateName(const QString& newName)
 {
     Q_UNUSED(newName)
+    if (mpState) {
+        mpState->suppressInitialNewProfileErrors = false;
+    }
     validateProfile();
 }
 
 void dlgConnectionProfiles::slot_saveName()
 {
+    if (mpState) {
+        mpState->suppressInitialNewProfileErrors = false;
+    }
     QListWidgetItem* pItem = listWidget_profiles->currentItem();
     const QString newProfileName = profile_name_entry->text().trimmed();
     const QString newProfileHost = host_name_entry->text().trimmed();
@@ -1332,7 +5056,10 @@ void dlgConnectionProfiles::slot_saveName()
 void dlgConnectionProfiles::continueProfileSave(QListWidgetItem* pItem, const QString& newProfileName, const QString& newProfileHost, const QString& newProfilePort, const int newProfileSslTsl)
 {
     const QString currentProfileEditName = pItem->data(csmNameRole).toString();
+    const bool wasCreatingNew = mpState && mpState->creatingNewProfile && pItem->data(scmDraftProfileRole).toBool();
+    const QString templateSource = wasCreatingNew ? mpState->newProfileTemplateSource : QString();
     setItemName(pItem, newProfileName);
+    pItem->setData(scmDraftProfileRole, false);
     if (mDeferredPasswordLoadProfile == currentProfileEditName) {
         mDeferredPasswordLoadProfile = newProfileName;
     }
@@ -1377,6 +5104,49 @@ void dlgConnectionProfiles::continueProfileSave(QListWidgetItem* pItem, const QS
     slot_updateSslTslPort(newProfileSslTsl);
     writeCatalogDetailsTheFolderLacks(newProfileName, currentProfileEditName);
 
+    if (wasCreatingNew) {
+        if (!templateSource.isEmpty()) {
+            copyProfileSettingsOnly(templateSource, newProfileName);
+            const QStringList templateTags = readProfileTags(templateSource);
+            if (!templateTags.isEmpty()) {
+                writeProfileData(newProfileName, qsl("tags"), serializeProfileTags(templateTags));
+            }
+        }
+        if (autologin_checkBox->isChecked()) {
+            writeProfileData(newProfileName, qsl("autologin"), QString::number(Qt::Checked));
+        }
+        if (auto_reconnect->isChecked()) {
+            writeProfileData(newProfileName, qsl("autoreconnect"), QString::number(Qt::Checked));
+        }
+        if (!mProfileList.contains(newProfileName, Qt::CaseInsensitive)) {
+            mProfileList << newProfileName;
+        }
+        mpState->creatingNewProfile = false;
+        mpState->suppressInitialNewProfileErrors = false;
+        mpState->newProfileTemplateSource.clear();
+        mpState->previousSelectionBeforeNew.clear();
+        if (mpState->pNewProfileBanner) {
+            mpState->pNewProfileBanner->hide();
+        }
+    }
+
+    // Migrate pinned and archived status if this profile was renamed
+    if (currentProfileEditName != newProfileName) {
+        auto& pinSettings = *MudletApp::getQSettings();
+        QStringList pinned = pinSettings.value(QLatin1String(scmSettingsKey_pinnedProfiles)).toStringList();
+        const int idx = pinned.indexOf(currentProfileEditName);
+        if (idx >= 0) {
+            pinned.replace(idx, newProfileName);
+            pinSettings.setValue(QLatin1String(scmSettingsKey_pinnedProfiles), pinned);
+        }
+        QStringList archived = pinSettings.value(QLatin1String(scmSettingsKey_archivedProfiles)).toStringList();
+        const int archIdx = archived.indexOf(currentProfileEditName);
+        if (archIdx >= 0) {
+            archived.replace(archIdx, newProfileName);
+            pinSettings.setValue(QLatin1String(scmSettingsKey_archivedProfiles), archived);
+        }
+    }
+
     // if this was a previously deleted profile, restore it
     auto& settings = *MudletApp::getQSettings();
     auto deletedDefaultMuds = settings.value(qsl("deletedDefaultMuds"), QStringList()).toStringList();
@@ -1394,8 +5164,39 @@ void dlgConnectionProfiles::continueProfileSave(QListWidgetItem* pItem, const QS
         listWidget_profiles->setCurrentItem(pRestoredItems.first());
         slot_itemClicked(pRestoredItems.first());
     } else {
-        setItemName(pItem, newProfileName);
-        pItem->setIcon(customIcon(newProfileName, std::nullopt));
+        const auto catalogIt = TGameDetails::findGame(newProfileName);
+        const bool isFeaturedCatalogGame = (catalogIt != TGameDetails::scmDefaultGames.end() && catalogGameHasCardArt(*catalogIt));
+        if (!wasCreatingNew && !showingOnlyMyProfiles() && mpTabBar && !mpTabBar->isHidden() && !isFeaturedCatalogGame
+            && QDir(MudletApp::getMudletPath(enums::profileHomePath, newProfileName)).exists()) {
+            // Renamed user profiles belong on "My profiles", not "Featured Games"
+            mpTabBar->setCurrentIndex(scmMyGamesTab);
+            const auto pRenamedItems = findData(*listWidget_profiles, newProfileName, csmNameRole);
+            if (!pRenamedItems.isEmpty() && listWidget_profiles->currentItem() != pRenamedItems.first()) {
+                listWidget_profiles->setCurrentItem(pRenamedItems.first());
+            }
+        } else {
+            setItemName(pItem, newProfileName);
+            pItem->setIcon(customIcon(newProfileName, std::nullopt));
+            if (wasCreatingNew) {
+                populateItemMetadata(pItem, newProfileName);
+                updateItemAccessibleText(pItem);
+                if (mpState && mpState->pTagsCard && mpState->pTagsChipRow) {
+                    mpState->pTagsCard->setVisible(true);
+                    mpState->pTagsChipRow->setItems(readProfileTags(newProfileName));
+                }
+                if (mpState && mpState->pInspectorSubtitleLabel) {
+                    //: Inspector header caption when a profile has not been connected yet
+                    mpState->pInspectorSubtitleLabel->setText(tr("Not connected yet"));
+                }
+                updateInspectorPinButton(newProfileName);
+                updateTabLabels();
+                updateQuickFiltersVisibility();
+                validateProfile();
+            }
+        }
+    }
+    if (mpState && mpState->pInspectorTitleLabel) {
+        mpState->pInspectorTitleLabel->setText(newProfileName);
     }
 }
 
@@ -1409,6 +5210,39 @@ bool dlgConnectionProfiles::showingOnlyMyProfiles() const
 void dlgConnectionProfiles::slot_activeTabChanged(const int index)
 {
     MudletApp::getQSettings()->setValue(qsl("connectionDialogActiveTab"), index);
+    populateSortCombo();
+    if (mpState && mpState->pDensityGroup) {
+        const int savedDensity =
+                MudletApp::getQSettings()
+                        ? qBound(0, MudletApp::getQSettings()->value(showingOnlyMyProfiles() ? QLatin1String(scmSettingsKey_viewModeMy) : QLatin1String(scmSettingsKey_viewModeAll), 0).toInt(), 2)
+                        : 0;
+        if (auto* pBtn = mpState->pDensityGroup->button(savedDensity)) {
+            const QSignalBlocker blocker(mpState->pDensityGroup);
+            pBtn->setChecked(true);
+        }
+        mpState->applyDensityToView(listWidget_profiles, mpProfileChipDelegate, savedDensity);
+    }
+    if (!showingOnlyMyProfiles()) {
+        if (mFilterPinnedOnly && mpPinnedFilterChip) {
+            const QSignalBlocker blocker(mpPinnedFilterChip);
+            mpPinnedFilterChip->setChecked(false);
+            mFilterPinnedOnly = false;
+        }
+        if (mpState->filterOpenOnly && mpState->pOpenFilterChip) {
+            const QSignalBlocker blocker(mpState->pOpenFilterChip);
+            mpState->pOpenFilterChip->setChecked(false);
+            mpState->filterOpenOnly = false;
+        }
+        mpState->activeMyTags.clear();
+        for (const auto& entry : mpState->myTagFilterChips) {
+            if (entry.second) {
+                const QSignalBlocker blocker(entry.second);
+                entry.second->setChecked(false);
+            }
+        }
+    } else if (mpState) {
+        mpState->clearDiscoverFacets();
+    }
 
     const auto* pCurrentItem = listWidget_profiles->currentItem();
     const QString previousSelection = pCurrentItem ? pCurrentItem->data(csmNameRole).toString() : QString();
@@ -1421,7 +5255,7 @@ void dlgConnectionProfiles::slot_activeTabChanged(const int index)
     // keep the same game selected if the newly shown tab also lists it,
     // otherwise the automatic selection made by fillout_form() stands
     const auto pPreviousItems = findData(*listWidget_profiles, previousSelection, csmNameRole);
-    if (!pPreviousItems.isEmpty()) {
+    if (!pPreviousItems.isEmpty() && !pPreviousItems.first()->isHidden()) {
         listWidget_profiles->setCurrentItem(pPreviousItems.first());
     }
 }
@@ -1435,8 +5269,12 @@ void dlgConnectionProfiles::revealConnectionDetails()
         return;
     }
     welcome_message->hide();
-    tabWidget_connectionInfo->show();
-    informationArea->show();
+    if (mpState->pInspectorScroll) {
+        mpState->pInspectorScroll->show();
+    }
+    if (auto* pCurrent = listWidget_profiles->currentItem()) {
+        updateInspectorBanner(pCurrent->data(csmNameRole).toString(), pCurrent->data(csmIconPathRole).toString());
+    }
     if (mDialogHeightBeforeShrink > height()) {
         resize(width(), mDialogHeightBeforeShrink);
     }
@@ -1444,6 +5282,7 @@ void dlgConnectionProfiles::revealConnectionDetails()
 
 void dlgConnectionProfiles::slot_addProfile()
 {
+    const QString prevSelection = selectedProfileName();
     profile_name_entry->setReadOnly(false);
     // while normally handled by fillout_form, due to it's asynchronous nature it is better UX to reset it here
     // Block signals to prevent triggering password save for the previously selected profile
@@ -1452,7 +5291,12 @@ void dlgConnectionProfiles::slot_addProfile()
         character_password_entry->setText(QString());
     }
     dismissTutorialInvitation();
-    fillout_form();
+    // New user profiles belong on "My profiles", not "Featured Games".
+    if (mpTabBar && !mpTabBar->isHidden() && mpTabBar->currentIndex() != scmMyGamesTab) {
+        mpTabBar->setCurrentIndex(scmMyGamesTab);
+    } else {
+        fillout_form();
+    }
     revealConnectionDetails();
 
     const QString newname = tr("new profile name");
@@ -1462,8 +5306,48 @@ void dlgConnectionProfiles::slot_addProfile()
         return;
     }
     setItemName(pItem, newname);
+    pItem->setData(scmDraftProfileRole, true);
     // without an icon the item is an invisible blank in the list
     pItem->setIcon(customIcon(newname, std::nullopt));
+
+    if (mpState) {
+        if (mpState->cancelServerCheckFn) {
+            mpState->cancelServerCheckFn(true);
+        }
+        refreshPersonalNoteLinks(QString());
+        mpState->previousSelectionBeforeNew = prevSelection;
+        mpState->creatingNewProfile = true;
+        mpState->suppressInitialNewProfileErrors = true;
+        mpState->newProfileTemplateSource.clear();
+        if (mpState->pNewProfileTemplateCombo) {
+            const QSignalBlocker templateBlocker(mpState->pNewProfileTemplateCombo);
+            mpState->pNewProfileTemplateCombo->clear();
+            //: Default option in the New Profile template dropdown to start with blank settings
+            mpState->pNewProfileTemplateCombo->addItem(tr("Blank profile"), QString());
+            QStringList existingProfiles = QDir(MudletApp::getMudletPath(enums::profilesPath)).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+            QCollator collator;
+            collator.setNumericMode(true);
+            collator.setCaseSensitivity(Qt::CaseInsensitive);
+            std::sort(existingProfiles.begin(), existingProfiles.end(), [&collator](const QString& a, const QString& b) {
+                return collator.compare(a, b) < 0;
+            });
+            for (const QString& existing : existingProfiles) {
+                if (existing != scmSelfTestProfile) {
+                    mpState->pNewProfileTemplateCombo->addItem(existing, existing);
+                }
+            }
+            mpState->pNewProfileTemplateCombo->setCurrentIndex(0);
+        }
+        if (mpState->pNewProfileBanner) {
+            mpState->pNewProfileBanner->show();
+        }
+        if (mpState->pAboutGameCard) {
+            mpState->pAboutGameCard->hide();
+        }
+        if (mpState->pTagsCard) {
+            mpState->pTagsCard->hide();
+        }
+    }
 
     // insert the new entry at the top of the list - appending would bury it
     // at the bottom, below all the predefined games
@@ -1474,7 +5358,18 @@ void dlgConnectionProfiles::slot_addProfile()
     // new item into view:
     listWidget_profiles->setCurrentItem(pItem);
 
-    profile_name_entry->setText(newname);
+    {
+        const QSignalBlocker nameBlocker(profile_name_entry);
+        profile_name_entry->setText(newname);
+    }
+    if (mpState && mpState->pInspectorTitleLabel) {
+        //: Inspector heading shown while creating a new profile draft
+        mpState->pInspectorTitleLabel->setText(tr("New profile"));
+    }
+    if (mpState && mpState->pInspectorSubtitleLabel) {
+        //: Inspector subtitle shown while creating a new profile draft
+        mpState->pInspectorSubtitleLabel->setText(tr("Unsaved draft \u2014 name your profile and enter a server address"));
+    }
     profile_name_entry->setFocus();
     profile_name_entry->selectAll();
     profile_name_entry->setReadOnly(false);
@@ -1503,6 +5398,12 @@ void dlgConnectionProfiles::showRemovalNotice(const QString& message)
 void dlgConnectionProfiles::showNotification(const QString& message, QLabel* pIcon)
 {
     mUnsavedChange = {};
+    if (mpState) {
+        mpState->pendingUndoAction = nullptr;
+        if (mpState->pNoticeUndoButton) {
+            mpState->pNoticeUndoButton->hide();
+        }
+    }
     notificationArea->show();
     for (auto* pCandidate : {notificationAreaIconLabelWarning, notificationAreaIconLabelError, notificationAreaIconLabelInformation}) {
         pCandidate->setVisible(pCandidate == pIcon);
@@ -1620,6 +5521,19 @@ void dlgConnectionProfiles::reallyDeleteProfile(const QString& profile)
         forgetSignInOfRemovedProfile(profile, safeThis, true);
     }
 
+    // Remove deleted profile from pinned favorites and archived list if present
+    {
+        auto& pinSettings = *MudletApp::getQSettings();
+        QStringList pinned = pinSettings.value(QLatin1String(scmSettingsKey_pinnedProfiles)).toStringList();
+        if (pinned.removeAll(profile) > 0) {
+            pinSettings.setValue(QLatin1String(scmSettingsKey_pinnedProfiles), pinned);
+        }
+        QStringList archived = pinSettings.value(QLatin1String(scmSettingsKey_archivedProfiles)).toStringList();
+        if (archived.removeAll(profile) > 0) {
+            pinSettings.setValue(QLatin1String(scmSettingsKey_archivedProfiles), archived);
+        }
+    }
+
     // only the self-test entry needs its removal recorded: fillout_form() lists
     // it without profile data of its own, so nothing else would keep it away.
     // continueProfileSave() clears the entry on profile re-creation
@@ -1722,6 +5636,11 @@ void dlgConnectionProfiles::reallyDeleteProfile(const QString& profile)
 void dlgConnectionProfiles::slot_deleteProfile()
 {
     if (!listWidget_profiles->currentItem()) {
+        return;
+    }
+
+    if (listWidget_profiles->currentItem()->data(scmDraftProfileRole).toBool() && mpState && mpState->cancelNewProfileDraftFn) {
+        mpState->cancelNewProfileDraftFn();
         return;
     }
 
@@ -1860,8 +5779,28 @@ void dlgConnectionProfiles::slot_itemClicked(QListWidgetItem* pItem)
     // on a fresh install picking a game has to swap the welcome message for
     // the connection details, just as creating a new profile does
     revealConnectionDetails();
+    if (mpState && mpState->cancelServerCheckFn) {
+        mpState->cancelServerCheckFn(true);
+    }
 
     const QString profile_name = pItem->data(csmNameRole).toString();
+    const bool isDraftItem = pItem->data(scmDraftProfileRole).toBool();
+
+    // Selecting any real profile cleanly discards an abandoned unsaved draft so no ghost tile lingers
+    if (!isDraftItem && mpState && mpState->creatingNewProfile) {
+        mpState->creatingNewProfile = false;
+        mpState->suppressInitialNewProfileErrors = false;
+        mpState->newProfileTemplateSource.clear();
+        mpState->previousSelectionBeforeNew.clear();
+        if (mpState->pNewProfileBanner) {
+            mpState->pNewProfileBanner->hide();
+        }
+        for (int i = listWidget_profiles->count() - 1; i >= 0; --i) {
+            if (auto* pCandidate = listWidget_profiles->item(i); pCandidate && pCandidate != pItem && pCandidate->data(scmDraftProfileRole).toBool()) {
+                delete listWidget_profiles->takeItem(i);
+            }
+        }
+    }
 
     // Prevent rapid duplicate clicks on the same profile
     static QString lastProfileClicked;
@@ -1882,11 +5821,18 @@ void dlgConnectionProfiles::slot_itemClicked(QListWidgetItem* pItem)
     // first-launch tutorial invitation up: it hides the games list, so the player could not get back to it
     if (!mProgrammaticProfileSelection || !widget_topLeft->isHidden()) {
         welcome_message->hide();
-        tabWidget_connectionInfo->show();
-        informationArea->show();
+        if (mpState->pInspectorScroll) {
+            mpState->pInspectorScroll->show();
+        }
+        updateInspectorBanner(profile_name, pItem->data(csmIconPathRole).toString());
+    } else if (mpInspectorBanner) {
+        mpInspectorBanner->hide();
     }
 
-    profile_name_entry->setText(profile_name);
+    {
+        const QSignalBlocker nameBlocker(profile_name_entry);
+        profile_name_entry->setText(profile_name);
+    }
 
     QString host_url = readProfileData(profile_name, qsl("url"));
     if (host_url.isEmpty()) {
@@ -1963,19 +5909,77 @@ void dlgConnectionProfiles::slot_itemClicked(QListWidgetItem* pItem)
     mDiscordApplicationId = readProfileData(profile_name, qsl("discordApplicationId"));
     mDiscordInviteURL = readProfileData(profile_name, qsl("discordInviteURL"));
 
-    mud_description_textedit->setPlainText(getDescription(profile_name));
+    const auto catalogIt = TGameDetails::findGame(profile_name);
+    const bool isCatalogGame = (catalogIt != TGameDetails::scmDefaultGames.end());
+
+    // Keep official catalog lore in the read-only "About this game" card and private user notes
+    // in mud_description_textedit so catalog marketing prose never mixes into personal scratchpads.
+    const QString personalNotes = readProfileData(profile_name, qsl("description"));
+    mud_description_textedit->setPlainText(personalNotes);
+    refreshPersonalNoteLinks(personalNotes);
 
     val = readProfileData(profile_name, qsl("website"));
-    if (val.isEmpty()) {
-        auto it = TGameDetails::findGame(profile_name);
-        if (it != TGameDetails::scmDefaultGames.end()) {
-            val = (*it).websiteInfo;
-        }
-        website_entry->setVisible(!val.isEmpty());
-    } else {
-        website_entry->show();
+    if (val.isEmpty() && isCatalogGame) {
+        val = catalogIt->websiteInfo;
     }
+    website_entry->setVisible(!val.isEmpty());
     website_entry->setText(val);
+
+    const QString catalogDesc = isCatalogGame ? catalogIt->description : QString();
+    if (mpState->pAboutGameText) {
+        mpState->pAboutGameText->setText(catalogDesc);
+        mpState->pAboutGameText->setVisible(!catalogDesc.isEmpty());
+    }
+    if (mpState->pAboutGameCard) {
+        mpState->pAboutGameCard->setVisible(!catalogDesc.isEmpty() || !val.isEmpty());
+    }
+
+    if (mpState->pTagsCard && mpState->pTagsChipRow) {
+        const QString folder = profileFolderPath(MudletApp::getMudletPath(enums::profilesPath), profile_name);
+        const bool canTag = !profile_name.isEmpty() && profile_name != scmSelfTestProfile && !folder.isEmpty() && QDir(folder).exists();
+        mpState->pTagsCard->setVisible(canTag);
+        mpState->pTagsChipRow->setItems(canTag ? readProfileTags(profile_name) : QStringList());
+    }
+
+    if (mpState->pInspectorTitleLabel) {
+        mpState->pInspectorTitleLabel->setText(profile_name);
+    }
+    if (mpState->pInspectorSubtitleLabel) {
+        QStringList subBits;
+        if (HostManager::self()->getHost(profile_name)) {
+            //: Inspector header caption indicating the selected profile is already open in a Mudlet tab
+            subBits << tr("Currently open");
+        }
+        const QDateTime lastPlayed = pItem->data(csmLastPlayedRole).toDateTime();
+        const int playCount = pItem->data(csmPlayCountRole).toInt();
+        if (lastPlayed.isValid()) {
+            //: Inspector header caption showing when the profile was last played; %1 is a relative time
+            subBits << tr("Last played %1").arg(formatRelativeTimestamp(lastPlayed));
+        }
+        if (playCount > 0) {
+            //: Inspector header caption showing how many times the profile was opened
+            subBits << tr("%n session(s)", "", playCount);
+        }
+        if (subBits.isEmpty()) {
+            const QString catMeta = pItem->data(scmCatalogSubtitleMetaRole).toString();
+            if (!catMeta.isEmpty()) {
+                subBits << catMeta;
+            } else {
+                //: Inspector header caption when a profile has not been connected yet
+                subBits << tr("Not connected yet");
+            }
+        }
+        mpState->pInspectorSubtitleLabel->setText(subBits.join(qsl(" \u00b7 ")));
+    }
+    if (mpState->pKeychainBadge) {
+        const bool secure = MudletApp::storingPasswordsSecurely();
+        //: Security badge on the Connection & sign-in card when passwords are stored in the OS keychain
+        mpState->pKeychainBadge->setText(secure ? tr("Keychain") : tr("Local file"));
+        //: Tooltip on the Connection & sign-in security badge explaining password storage
+        mpState->pKeychainBadge->setToolTip(
+                utils::richText(secure ? tr("Character passwords are stored securely in your system keychain.")
+                                       : tr("Character passwords are saved in your local profile folder. Enable secure storage in Preferences to use your system keychain.")));
+    }
 
     // Unblocked first, as validateProfile() trims a bad saved port through port_entry's own slot, which saves the trimmed one
     for (auto& blocker : blockers) {
@@ -2034,13 +6038,26 @@ void dlgConnectionProfiles::slot_itemClicked(QListWidgetItem* pItem)
     }
 
     profile_history->setEnabled(static_cast<bool>(profile_history->count()));
+    if (mpState->pStartupDisclosureBtn) {
+        const int saveCount = profile_history->count();
+        if (saveCount > 0) {
+            //: Collapsible disclosure label in the profile inspector showing how many XML restore snapshots exist
+            mpState->pStartupDisclosureBtn->setText(tr("Restore saved history (%n save(s))", "", saveCount));
+        } else {
+            //: Collapsible disclosure label in the profile inspector when no XML restore snapshots exist yet
+            mpState->pStartupDisclosureBtn->setText(tr("Restore saved history"));
+        }
+    }
+    if (mpState->pInspectorScroll && mpState->pInspectorScroll->verticalScrollBar()) {
+        mpState->pInspectorScroll->verticalScrollBar()->setValue(0);
+    }
 
     const QString profileLoadedMessage = tr("This profile is currently loaded - close it before changing the connection parameters.");
 
     updateRemoveButtonState(profile_name);
+    updateInspectorPinButton(profile_name);
 
     if (HostManager::self()->getHost(profile_name)) {
-        connect_button->setEnabled(false);
         offline_button->setEnabled(false);
 
         profile_name_entry->setReadOnly(true);
@@ -2070,6 +6087,8 @@ void dlgConnectionProfiles::slot_itemClicked(QListWidgetItem* pItem)
             clearNotificationArea();
         }
     }
+    updateConnectButtonAppearance(profile_name);
+    updateJumpToSavedControl(profile_name);
 }
 
 // (re-)creates the dialogs profile list
@@ -2080,6 +6099,44 @@ void dlgConnectionProfiles::fillout_form()
     host_name_entry->clear();
     port_entry->clear();
 
+    // Clean up closed one-off Quick Connect profiles that never saved user data so they don't clutter My profiles
+    if (auto* pSettings = MudletApp::getQSettings()) {
+        const QStringList tempProfiles = pSettings->value(QLatin1String(scmSettingsKey_temporaryProfiles)).toStringList();
+        if (!tempProfiles.isEmpty()) {
+            QStringList remainingTemp;
+            for (const QString& tempName : tempProfiles) {
+                if (HostManager::self() && HostManager::self()->getHost(tempName)) {
+                    remainingTemp.append(tempName);
+                    continue;
+                }
+                const QString folder = profileFolderPath(MudletApp::getMudletPath(enums::profilesPath), tempName);
+                if (folder.isEmpty() || !QDir(folder).exists()) {
+                    continue;
+                }
+                // Graduate to permanent if the user explicitly created XML saves inside current/
+                const QDir savesDir(qsl("%1/current").arg(folder));
+                const QStringList xmlSaves = savesDir.exists() ? savesDir.entryList({qsl("*.xml")}, QDir::Files) : QStringList();
+                if (!xmlSaves.isEmpty()) {
+                    continue;
+                }
+                QDir(folder).removeRecursively();
+            }
+            if (remainingTemp.isEmpty()) {
+                pSettings->remove(QLatin1String(scmSettingsKey_temporaryProfiles));
+            } else {
+                pSettings->setValue(QLatin1String(scmSettingsKey_temporaryProfiles), remainingTemp);
+            }
+        }
+    }
+
+    if (mpState) {
+        mpState->creatingNewProfile = false;
+        mpState->suppressInitialNewProfileErrors = false;
+        mpState->newProfileTemplateSource.clear();
+        if (mpState->pNewProfileBanner) {
+            mpState->pNewProfileBanner->hide();
+        }
+    }
     mProfileList = QDir(MudletApp::getMudletPath(enums::profilesPath)).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
     // mProfileList gains non-disk entries (e.g. the QT_DEBUG-only self-test
     // profile) further down, so capture whether the user has any saved
@@ -2095,14 +6152,22 @@ void dlgConnectionProfiles::fillout_form()
         }
         // hide before show: with both visible for a moment the layout grows
         // the dialog to fit them together and it never shrinks back
-        tabWidget_connectionInfo->hide();
-        informationArea->hide();
+        if (mpState->pInspectorScroll) {
+            mpState->pInspectorScroll->hide();
+        }
+        if (mpInspectorBanner) {
+            mpInspectorBanner->hide();
+        }
+        if (mpState->pSavedBannerFrame) {
+            mpState->pSavedBannerFrame->hide();
+        }
         welcome_message->show();
     } else {
         welcome_message->hide();
 
-        tabWidget_connectionInfo->show();
-        informationArea->show();
+        if (mpState->pInspectorScroll) {
+            mpState->pInspectorScroll->show();
+        }
     }
 
     listWidget_profiles->setIconSize(QSize(120, 30));
@@ -2111,31 +6176,37 @@ void dlgConnectionProfiles::fillout_form()
     const QStringList& onlyShownPredefinedProfiles{mudlet::self()->mOnlyShownPredefinedProfiles};
     const bool showOnlyMyProfiles = showingOnlyMyProfiles();
     const auto deletedDefaultMuds = MudletApp::getQSettings()->value(qsl("deletedDefaultMuds"), QStringList()).toStringList();
+    const bool showSelfTestPref = MudletApp::getQSettings()->value(QLatin1String(scmSettingsKey_showSelfTest), false).toBool();
     if (onlyShownPredefinedProfiles.isEmpty()) {
-        const auto defaultGames = TGameDetails::keys();
-        // "My games" only lists games with profile data on disk; "All games"
-        // must keep offering every pre-installed game, even ones whose profile
-        // was just deleted. The self-test entry is the exception: it is a
-        // testing aid rather than a game, and is offered even without profile
-        // data on disk, so dismissing it has to keep it out of both tabs -
-        // which is all deletedDefaultMuds records
-        for (auto& game : defaultGames) {
-            if (game == scmSelfTestProfile && deletedDefaultMuds.contains(game)) {
-                continue;
-            }
-            if (showOnlyMyProfiles && !mProfileList.contains(game, Qt::CaseInsensitive)) {
+        // "My profiles" lists games with profile data on disk; "Featured Games"
+        // offers only shipped showcase games that have card artwork (excluding
+        // Mudlet self-test unless explicitly opted in via connectionDialogShowSelfTest).
+        for (const auto& details : TGameDetails::scmDefaultGames) {
+            const QString& game = details.name;
+            if (game == scmSelfTestProfile) {
+                if (deletedDefaultMuds.contains(game)) {
+                    continue;
+                }
+                if (!showOnlyMyProfiles && !showSelfTestPref) {
+                    continue;
+                }
+                if (showOnlyMyProfiles && !showSelfTestPref && !mProfileList.contains(game, scmProfileFsCase)) {
+                    continue;
+                }
+            } else if (showOnlyMyProfiles) {
+                if (!mProfileList.contains(game, scmProfileFsCase)) {
+                    continue;
+                }
+            } else if (!catalogGameHasCardArt(details)) {
                 continue;
             }
             pItem = new QListWidgetItem();
-            auto details = TGameDetails::findGame(game);
-            setupMudProfile(pItem, game, (*details).description, (*details).icon);
+            setupMudProfile(pItem, game, details.description, details.icon);
         }
 
 #if defined(QT_DEBUG)
-        if (!deletedDefaultMuds.contains(scmSelfTestProfile) && !mProfileList.contains(scmSelfTestProfile)) {
+        if (showOnlyMyProfiles && !deletedDefaultMuds.contains(scmSelfTestProfile) && !mProfileList.contains(scmSelfTestProfile)) {
             mProfileList.append(scmSelfTestProfile);
-            // "All games" already listed it from TGameDetails above, only
-            // "My games" is still missing an entry:
             if (findData(*listWidget_profiles, scmSelfTestProfile, csmNameRole).isEmpty()) {
                 pItem = new QListWidgetItem();
                 setupMudProfile(pItem, scmSelfTestProfile, getDescription(qsl("mudlet.org")), QString());
@@ -2150,7 +6221,15 @@ void dlgConnectionProfiles::fillout_form()
         }
     }
 
-    setProfileIcon();
+    if (showOnlyMyProfiles || !onlyShownPredefinedProfiles.isEmpty()) {
+        setProfileIcon();
+    }
+
+    // Attach cached timestamps, play counts, pin order, and connection metadata, then sort
+    updateTabLabels();
+    sortProfileListItems();
+    updateQuickFiltersVisibility();
+    applyFilterVisibility();
 
     QDateTime test_date;
     QString toselectProfileName;
@@ -2162,20 +6241,20 @@ void dlgConnectionProfiles::fillout_form()
 
     for (int i = 0; i < listWidget_profiles->count(); i++) {
         const auto profile = listWidget_profiles->item(i);
+        if (profile->isHidden()) {
+            continue;
+        }
         const auto profileName = profile->data(csmNameRole).toString();
         if (profileName == scmSelfTestProfile) {
             test_profile_row = i;
         }
         // The self-test entry can be in mProfileList without a folder on disk
-        if (firstOnDiskProfileRow == -1 && profileName != scmSelfTestProfile && mProfileList.contains(profileName, Qt::CaseInsensitive)) {
+        if (firstOnDiskProfileRow == -1 && profileName != scmSelfTestProfile && mProfileList.contains(profileName, scmProfileFsCase)) {
             firstOnDiskProfileRow = i;
         }
-        const auto fileinfo = QFileInfo(MudletApp::getMudletPath(enums::profileXmlFilesPath, profileName));
-        if (fileinfo.exists()) {
+        const QDateTime profile_lastRead = profile->data(csmLastPlayedRole).toDateTime();
+        if (profile_lastRead.isValid()) {
             firstMudletLaunch = false;
-            const QDateTime profile_lastRead = fileinfo.lastModified();
-            // Since Qt 5.x null QTimes and QDateTimes are invalid - and might not
-            // work as expected - so test for validity of the test_date value as well
             if ((!test_date.isValid()) || profile_lastRead > test_date) {
                 test_date = profile_lastRead;
                 toselectProfileName = profileName;
@@ -2234,8 +6313,12 @@ void dlgConnectionProfiles::fillout_form()
         widget_topLeft->hide();
         welcome_message->show();
         welcome_message->setDocument(mpInvitationDocument);
-        tabWidget_connectionInfo->hide();
-        informationArea->hide();
+        if (mpState->pInspectorScroll) {
+            mpState->pInspectorScroll->hide();
+        }
+        if (mpInspectorBanner) {
+            mpInspectorBanner->hide();
+        }
         connect_button->hide();
         offline_button->hide();
         mpSkipToGamesButton->show();
@@ -2263,6 +6346,9 @@ void dlgConnectionProfiles::showEvent(QShowEvent* pEvent)
         mFitWelcomeMessagePending = false;
         fitWelcomeMessageToContents();
     }
+    if (mpState && mpState->liveServerStatusEnabled && QGuiApplication::platformName() != qsl("offscreen")) {
+        startLiveServerStatusProbes(false);
+    }
     QDialog::showEvent(pEvent);
 }
 
@@ -2270,20 +6356,11 @@ void dlgConnectionProfiles::showEvent(QShowEvent* pEvent)
 // scroll bar extent off those bounds whether or not the bar is up; a styled bar can be wider than that extent
 void dlgConnectionProfiles::fitGamesListToItsColumns()
 {
-    constexpr int columns = 3;
     QListWidget* pList = listWidget_profiles;
-    QStyle* pStyle = pList->style();
-    int frameAroundContents = 0;
-    if (pStyle->styleHint(QStyle::SH_ScrollView_FrameOnlyAroundContents, nullptr, pList)) {
-        QStyleOption option;
-        option.initFrom(pList);
-        frameAroundContents = 2 * pStyle->pixelMetric(QStyle::PM_DefaultFrameWidth, &option, pList);
+    pList->setMinimumWidth(340);
+    if (mpState && mpState->currentDensity == 2) {
+        mpState->updateCardsWidth(pList, mpProfileChipDelegate);
     }
-    QScrollBar* pScrollBar = pList->verticalScrollBar();
-    const int wrapRoom = pStyle->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, pScrollBar) + 1;
-    const int scrollBarRoom = qMax(wrapRoom, pScrollBar->sizeHint().width());
-    const int cellWidth = mpProfileChipDelegate->sizeHint(QStyleOptionViewItem(), QModelIndex()).width();
-    pList->setMinimumWidth(columns * cellWidth + 2 * pList->frameWidth() + scrollBarRoom + frameAroundContents);
 }
 
 // A QTextBrowser reports the same size hint whatever it holds, so shrinking the
@@ -2292,10 +6369,20 @@ void dlgConnectionProfiles::fitGamesListToItsColumns()
 // height to the text's.
 void dlgConnectionProfiles::fitWelcomeMessageToContents()
 {
+    if (layout()) {
+        layout()->activate();
+    }
     auto* pDocument = welcome_message->document();
-    pDocument->setTextWidth(welcome_message->viewport()->width());
+    const int widthBefore = welcome_message->viewport()->width();
+    pDocument->setTextWidth(widthBefore);
     welcome_message->setFixedHeight(qCeil(pDocument->size().height()) + 2 * welcome_message->frameWidth());
     adjustSize();
+    const int widthAfter = welcome_message->viewport()->width();
+    if (widthAfter != widthBefore && widthAfter > 0) {
+        pDocument->setTextWidth(widthAfter);
+        welcome_message->setFixedHeight(qCeil(pDocument->size().height()) + 2 * welcome_message->frameWidth());
+        adjustSize();
+    }
 }
 
 void dlgConnectionProfiles::setProfileIcon() const
@@ -2310,11 +6397,10 @@ void dlgConnectionProfiles::setProfileIcon() const
         if (hasCustomIcon(profileName)) {
             loadCustomProfile(profileName);
         } else {
-            // mProfileList is derived from a filesystem directory, but MacOS is not
-            // necessarily case preserving for file names so any tests on them
-            // should be case insensitive
-            // skip creating icons for default MUDs as they are already created above
-            if (defaultGames.contains(profileName, Qt::CaseInsensitive)) {
+            // Skip creating icons for default MUDs already added above. On case-sensitive
+            // filesystems (Linux), match case-sensitively so a user's differently-cased
+            // local folder (e.g. "clambermud" alongside catalog game "ClamberMUD") is never hidden.
+            if (defaultGames.contains(profileName, scmProfileFsCase)) {
                 continue;
             }
 
@@ -2333,6 +6419,8 @@ void dlgConnectionProfiles::loadCustomProfile(const QString& profileName) const
 {
     auto pItem = new QListWidgetItem();
     setItemName(pItem, profileName);
+    pItem->setData(csmIsCatalogRole, TGameDetails::findGame(profileName) != TGameDetails::scmDefaultGames.end());
+    pItem->setData(csmHasSavedFolderRole, true);
 
     const bool iconLoaded = setCustomIcon(profileName, pItem);
     setItemTooltip(pItem, getDescription(profileName), iconLoaded);
@@ -2346,10 +6434,16 @@ bool dlgConnectionProfiles::setCustomIcon(const QString& profileName, QListWidge
     const QPixmap pixmap(profileIconPath);
     if (pixmap.isNull()) {
         qWarning() << profileName << "has an icon file that could not be read:" << profileIconPath;
-        profile->setIcon(customIcon(profileName, getCustomColor(profileName)));
+        profile->setData(csmIconPathRole, QString());
+        profile->setData(csmIconBrokenRole, true);
+        const auto customColor = getCustomColor(profileName);
+        profile->setData(csmCustomColorRole, customColor.has_value() ? QVariant(*customColor) : QVariant());
+        profile->setIcon(customIcon(profileName, customColor));
         return false;
     }
 
+    profile->setData(csmIconPathRole, profileIconPath);
+    profile->setData(csmIconBrokenRole, false);
     profile->setIcon(chipIcon(pixmap, devicePixelRatioF()));
     return true;
 }
@@ -2359,6 +6453,13 @@ bool dlgConnectionProfiles::setCustomIcon(const QString& profileName, QListWidge
 void dlgConnectionProfiles::setItemTooltip(QListWidgetItem* pItem, const QString& description, const bool iconLoaded) const
 {
     QStringList lines;
+    const QString name = pItem ? pItem->data(csmNameRole).toString() : QString();
+    const QDateTime lastPlayed = pItem ? pItem->data(csmLastPlayedRole).toDateTime() : QDateTime();
+    if (!name.isEmpty() && lastPlayed.isValid()) {
+        const QLocale& locale = mudlet::self()->getUserLocale();
+        //: Tooltip line showing the exact localized date and time when a profile was last played
+        lines << tr("Last played: %1").arg(locale.toString(lastPlayed, mDateTimeFormat)).toHtmlEscaped();
+    }
     if (!description.isEmpty()) {
         // Plain text going into a rich-text tooltip: unescaped markup would be acted on and could
         // swallow the warning line below
@@ -2410,7 +6511,13 @@ void dlgConnectionProfiles::generateCustomProfile(const QString& profileName) co
 {
     auto pItem = new QListWidgetItem();
     setItemName(pItem, profileName);
-    pItem->setIcon(customIcon(profileName, getCustomColor(profileName)));
+    const auto customColor = getCustomColor(profileName);
+    pItem->setData(csmIconPathRole, QString());
+    pItem->setData(csmIconBrokenRole, false);
+    pItem->setData(csmCustomColorRole, customColor.has_value() ? QVariant(*customColor) : QVariant());
+    pItem->setData(csmIsCatalogRole, TGameDetails::findGame(profileName) != TGameDetails::scmDefaultGames.end());
+    pItem->setData(csmHasSavedFolderRole, true);
+    pItem->setIcon(customIcon(profileName, customColor));
     listWidget_profiles->addItem(pItem);
 }
 
@@ -2438,6 +6545,17 @@ QString dlgConnectionProfiles::selectedProfileName() const
 
 void dlgConnectionProfiles::slot_profileContextMenu(QPoint pos)
 {
+    // If the player right-clicked a specific list row, select a real profile row first and ignore section headers.
+    // Right-clicking blank viewport space keeps acting on the currently selected profile (if any).
+    if (QListWidgetItem* pClicked = listWidget_profiles->itemAt(pos)) {
+        if (static_cast<RowKind>(pClicked->data(csmRowKindRole).toInt()) != RowKind::Profile) {
+            return;
+        }
+        if (listWidget_profiles->currentItem() != pClicked) {
+            listWidget_profiles->setCurrentItem(pClicked);
+        }
+    }
+
     // "My games" on a fresh install lists nothing, so nothing is current
     const auto profileName = selectedProfileName();
     if (profileName.isEmpty()) {
@@ -2447,23 +6565,158 @@ void dlgConnectionProfiles::slot_profileContextMenu(QPoint pos)
     const QPoint globalPos = listWidget_profiles->mapToGlobal(pos);
 
     QMenu menu;
-    const bool customIconSet = hasCustomIcon(profileName);
-    if (!customIconSet) {
-        menu.addAction(QIcon(":/icons/mudlet_main_16px.png"),
-                       //: Set a custom picture to show for the profile in the connection dialog
-                       tr("Set custom icon"),
-                       this,
-                       &dlgConnectionProfiles::slot_setCustomIcon);
-        menu.addAction(QIcon(":/icons/mudlet_main_16px.png"),
-                       //: Set a custom color to show for the profile in the connection dialog
-                       tr("Set custom color"),
-                       this,
-                       &dlgConnectionProfiles::slot_setCustomColor);
+    menu.setObjectName(qsl("connectionProfileContextMenu"));
+    const QString profileFolder = profileFolderPath(MudletApp::getMudletPath(enums::profilesPath), profileName);
+    const bool savedOnDisk = !profileFolder.isEmpty() && QDir(profileFolder).exists();
+    const bool isOpen = (HostManager::self()->getHost(profileName) != nullptr);
+    const bool isSelfTest = (profileName == scmSelfTestProfile);
+
+    // 1. Primary launch actions
+    if (isOpen) {
+        //: Context menu action to bring an already-open profile tab to the front
+        auto* pSwitchAct = menu.addAction(tr("Switch to tab"), this, &dlgConnectionProfiles::slot_connectOrSwitch);
+        pSwitchAct->setObjectName(qsl("connectionMenuConnect"));
+        pSwitchAct->setShortcut(QKeySequence(Qt::Key_Return));
+    } else {
+        //: Context menu action to connect to the selected profile
+        auto* pConnectAct = menu.addAction(tr("Connect"), this, &dlgConnectionProfiles::slot_connectOrSwitch);
+        pConnectAct->setObjectName(qsl("connectionMenuConnect"));
+        pConnectAct->setShortcut(QKeySequence(Qt::Key_Return));
+        pConnectAct->setEnabled(connect_button && connect_button->isEnabled());
     }
+    //: Context menu action to open the selected profile offline without connecting to the server
+    auto* pOfflineAct = menu.addAction(tr("Open offline"), this, &dlgConnectionProfiles::slot_load);
+    pOfflineAct->setObjectName(qsl("connectionMenuOffline"));
+    pOfflineAct->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_Return));
+    pOfflineAct->setEnabled(!isOpen && offline_button && offline_button->isEnabled());
+    menu.addSeparator();
+
+    // 2. Organization, duplication, export & disk access
+    if (!isSelfTest) {
+        if (savedOnDisk) {
+            const bool pinned = isProfilePinned(profileName);
+            //: Context menu action to pin or unpin a profile to the top of My profiles
+            auto* pPinAct = menu.addAction(pinned ? tr("Unpin") : tr("Pin to top"), this, &dlgConnectionProfiles::slot_togglePinCurrentProfile);
+            pPinAct->setObjectName(qsl("connectionMenuPin"));
+            if (pinned) {
+                const QStringList pinnedList = pinnedProfiles();
+                const int pinIdx = pinnedList.indexOf(profileName);
+                if (pinIdx > 0) {
+                    //: Context menu action to move a pinned profile earlier in the pinned section
+                    menu.addAction(tr("Move pinned up"), this, &dlgConnectionProfiles::slot_movePinnedUp);
+                }
+                if (pinIdx >= 0 && pinIdx + 1 < pinnedList.size()) {
+                    //: Context menu action to move a pinned profile later in the pinned section
+                    menu.addAction(tr("Move pinned down"), this, &dlgConnectionProfiles::slot_movePinnedDown);
+                }
+            }
+            //: Context menu action to focus the profile name field for renaming
+            auto* pRenameAct = menu.addAction(tr("Rename..."), this, [this]() {
+                if (profile_name_entry && !profile_name_entry->isReadOnly()) {
+                    profile_name_entry->setFocus();
+                    profile_name_entry->selectAll();
+                }
+            });
+            pRenameAct->setObjectName(qsl("connectionMenuRename"));
+            pRenameAct->setEnabled(!isOpen && !profile_name_entry->isReadOnly());
+        }
+
+        //: Context menu action to create a new character or alt profile sharing this game's server settings and scripts
+        auto* pAddAltAct = menu.addAction(tr("Add character / alt\u2026"), this, [this, profileName]() {
+            showAddCharacterAltDialog(profileName);
+        });
+        pAddAltAct->setObjectName(qsl("connectionMenuAddAlt"));
+
+        //: Context menu action to duplicate the selected profile including its saved data
+        auto* pDuplicateAct = menu.addAction(tr("Duplicate"), this, &dlgConnectionProfiles::slot_copyProfile);
+        pDuplicateAct->setObjectName(qsl("connectionMenuDuplicate"));
+        pDuplicateAct->setEnabled(copy_profile_toolbutton->isEnabled());
+
+        //: Context menu action to create a copy carrying only the profile's settings and scripts
+        auto* pCopySettingsAct = menu.addAction(tr("Copy settings only"), this, &dlgConnectionProfiles::slot_copyOnlySettingsOfProfile);
+        pCopySettingsAct->setObjectName(qsl("connectionMenuCopySettings"));
+        pCopySettingsAct->setEnabled(copy_profile_toolbutton->isEnabled());
+
+        if (savedOnDisk) {
+            //: Context menu action to save a timestamped .zip backup snapshot into Mudlet's profile-backups folder
+            auto* pSnapAct = menu.addAction(tr("Save backup snapshot"), this, [this, profileName]() {
+                QString backupPath;
+                QString err;
+                if (createProfileBackupSnapshot(profileName, &backupPath, &err)) {
+                    showNotification(tr("Saved backup snapshot for \"%1\" (%2).").arg(profileName, QFileInfo(backupPath).fileName()), notificationAreaIconLabelInformation);
+                } else {
+                    showNotification(tr("Could not save snapshot for \"%1\": %2").arg(profileName, err), notificationAreaIconLabelWarning);
+                }
+            });
+            pSnapAct->setObjectName(qsl("connectionMenuBackupSnapshot"));
+
+            const QStringList snaps = listProfileBackupSnapshots(profileName);
+            //: Context menu action to restore a timestamped backup snapshot for this profile
+            auto* pRestoreSnapAct = menu.addAction(snaps.isEmpty() ? tr("Restore snapshot\u2026") : tr("Restore snapshot (%1)\u2026").arg(snaps.size()), this, [this, profileName]() {
+                showRestoreBackupSnapshotDialog(profileName);
+            });
+            pRestoreSnapAct->setObjectName(qsl("connectionMenuRestoreSnapshot"));
+            pRestoreSnapAct->setEnabled(!snaps.isEmpty());
+
+            //: Context menu action to export a saved profile as a portable .zip archive (passwords excluded)
+            auto* pExportAct = menu.addAction(tr("Export profile (.zip)..."), this, [this, profileName]() {
+                if (mpState && mpState->exportProfileZipFn) {
+                    mpState->exportProfileZipFn(profileName);
+                }
+            });
+            pExportAct->setObjectName(qsl("connectionMenuExportZip"));
+
+            //: Context menu action to open the profile's folder on disk in the OS file manager
+            auto* pOpenFolderAct = menu.addAction(tr("Open profile folder"), this, [profileFolder]() {
+                QDesktopServices::openUrl(QUrl::fromLocalFile(profileFolder));
+            });
+            pOpenFolderAct->setObjectName(qsl("connectionMenuOpenFolder"));
+        }
+        menu.addSeparator();
+    }
+
+    // 3. Appearance customization (allow changing image or color directly without needing to reset first)
+    const bool customIconSet = hasCustomIcon(profileName);
+    menu.addAction(QIcon(":/icons/mudlet_main_16px.png"),
+                   //: Set a custom picture to show for the profile in the connection dialog
+                   tr("Set custom icon"),
+                   this,
+                   &dlgConnectionProfiles::slot_setCustomIcon);
+    menu.addAction(QIcon(":/icons/mudlet_main_16px.png"),
+                   //: Set a custom color to show for the profile in the connection dialog
+                   tr("Set custom color"),
+                   this,
+                   &dlgConnectionProfiles::slot_setCustomColor);
     if (customIconSet || getCustomColor(profileName)) {
         //: Reset the custom picture or color for this profile in the connection dialog and show the default one instead
         menu.addAction(tr("Reset icon"), this, &dlgConnectionProfiles::slot_resetCustomIcon);
     }
+
+    // 4. Non-destructive archive / hide & permanent deletion
+    menu.addSeparator();
+    if (savedOnDisk && !isSelfTest) {
+        const bool archived = isProfileArchivedOnDisk(profileName);
+        //: Context menu action to archive or unarchive a saved profile without deleting its files
+        auto* pArchiveAct = menu.addAction(archived ? tr("Unarchive profile") : tr("Archive profile"), this, [this, profileName, archived]() {
+            if (mpState && mpState->setProfileArchivedFn) {
+                mpState->setProfileArchivedFn(profileName, !archived);
+            }
+        });
+        pArchiveAct->setObjectName(qsl("connectionMenuArchive"));
+    } else if (!showingOnlyMyProfiles() && !isSelfTest && TGameDetails::findGame(profileName) != TGameDetails::scmDefaultGames.end()) {
+        //: Context menu action on Discover games to hide an unwanted catalog game from the directory
+        auto* pHideAct = menu.addAction(tr("Hide from directory"), this, [this, profileName]() {
+            if (mpState && mpState->setCatalogGameHiddenFn) {
+                mpState->setCatalogGameHiddenFn(profileName, true);
+            }
+        });
+        pHideAct->setObjectName(qsl("connectionMenuHide"));
+    }
+
+    //: Context menu action to permanently delete a saved profile from disk
+    auto* pDeleteAct = menu.addAction(tr("Delete permanently..."), this, &dlgConnectionProfiles::slot_deleteProfile);
+    pDeleteAct->setObjectName(qsl("connectionMenuDelete"));
+    pDeleteAct->setEnabled(remove_profile_button->isEnabled());
 
     // Built per call, out of the style pass's reach
     menu.setStyleSheet(uiDesign::menuStyleSheet(uiDesign::themeTokens()));
@@ -2496,7 +6749,16 @@ void dlgConnectionProfiles::slot_setCustomIcon()
     }
 
     // the file dialog ran a nested event loop, so the current item may have moved
+    const auto pItems = findData(*listWidget_profiles, profileName, csmNameRole);
+    if (!pItems.isEmpty()) {
+        const QString savedPath = MudletApp::getMudletPath(enums::profileDataItemPath, profileName, qsl("profileicon"));
+        pItems.first()->setData(csmIconPathRole, savedPath);
+        pItems.first()->setData(csmIconBrokenRole, false);
+    }
     setIconOfListedProfile(profileName, chipIcon(QPixmap(imageLocation), devicePixelRatioF()));
+    if (selectedProfileName() == profileName) {
+        updateInspectorBanner(profileName, imageLocation);
+    }
 }
 void dlgConnectionProfiles::slot_setCustomColor()
 {
@@ -2504,8 +6766,8 @@ void dlgConnectionProfiles::slot_setCustomColor()
     if (profileName.isEmpty()) {
         return;
     }
-    // theme-fixed: the colour the picker opens on when the profile has none - a value the user is choosing, not chrome
-    QColor color = QColorDialog::getColor(getCustomColor(profileName).value_or(QColor(255, 255, 255)));
+    const QColor initial = getCustomColor(profileName).value_or(badgeBackgroundFor(profileName, std::nullopt, uiDesign::themeTokens()));
+    QColor color = QColorDialog::getColor(initial);
     if (color.isValid()) {
         auto profileColorPath = MudletApp::getMudletPath(enums::profileDataItemPath, profileName, qsl("profilecolor"));
         QSaveFile file(profileColorPath);
@@ -2518,7 +6780,15 @@ void dlgConnectionProfiles::slot_setCustomColor()
         if (!file.commit()) {
             qDebug() << "dlgConnectionProfiles::slot_setCustomColor: error saving custom icon color: " << file.errorString();
         }
+        const auto pItems = findData(*listWidget_profiles, profileName, csmNameRole);
+        if (!pItems.isEmpty()) {
+            pItems.first()->setData(csmCustomColorRole, color);
+        }
         setIconOfListedProfile(profileName, customIcon(profileName, {color}));
+        if (selectedProfileName() == profileName) {
+            const QString iconPath = hasCustomIcon(profileName) ? MudletApp::getMudletPath(enums::profileDataItemPath, profileName, qsl("profileicon")) : QString();
+            updateInspectorBanner(profileName, iconPath);
+        }
     }
 }
 void dlgConnectionProfiles::slot_resetCustomIcon()
@@ -2613,7 +6883,11 @@ void dlgConnectionProfiles::slot_copyProfile()
 
         // The dialog stays usable while the copy runs, and switching the games
         // tab calls fillout_form(), which destroys every item - including the
-        // one made for this copy. Hence look it up by name rather than hold it.
+        // one made for this copy. Also, user-created copies live on "My profiles"
+        // rather than "Featured Games", so switch to My profiles when needed.
+        if (mpTabBar && !mpTabBar->isHidden() && mpTabBar->currentIndex() != scmMyGamesTab) {
+            mpTabBar->setCurrentIndex(scmMyGamesTab);
+        }
         auto pCopiedItems = findData(*listWidget_profiles, profile_name, csmNameRole);
         if (pCopiedItems.isEmpty()) {
             // that rebuild scanned the profiles directory before the copy
@@ -2712,11 +6986,15 @@ void dlgConnectionProfiles::saveDefaultProfileCopy(const QString& profileName, c
     // flagging the half-filled intermediate states
     mCopyingProfile = true;
 
-    // the copy now exists on disk, so rebuilding the list shows it like any
-    // other saved profile - on a fresh install this also swaps the welcome
-    // message for the connection details, which would otherwise leave the
-    // copy invisible - then select it and fill in its details
-    fillout_form();
+    // the copy now exists on disk, so rebuilding the list on "My profiles"
+    // shows it like any other saved profile - on a fresh install this also
+    // swaps the welcome message for the connection details, which would
+    // otherwise leave the copy invisible - then select it and fill in its details
+    if (mpTabBar && !mpTabBar->isHidden() && mpTabBar->currentIndex() != scmMyGamesTab) {
+        mpTabBar->setCurrentIndex(scmMyGamesTab);
+    } else {
+        fillout_form();
+    }
     const auto pCopiedItems = findData(*listWidget_profiles, profileName, csmNameRole);
     if (!pCopiedItems.isEmpty()) {
         listWidget_profiles->setCurrentItem(pCopiedItems.first());
@@ -2810,6 +7088,11 @@ void dlgConnectionProfiles::importProfilesFrom(const QString& archivePathFileNam
     mpImportProfiles->setEnabled(false);
     //: Shown in place of "Import from file..." in the New button's menu while profiles are being imported
     mpImportProfiles->setText(tr("Importing..."));
+    if (mpState && mpState->pImportButton) {
+        mpState->pImportButton->setEnabled(false);
+        //: Shown on the Import .zip button while profiles are being imported
+        mpState->pImportButton->setText(tr("Importing..."));
+    }
 
     // No busy cursor, unlike copying: closing the dialog takes this watcher with
     // it, and nothing would be left to restore the cursor
@@ -2842,6 +7125,11 @@ void dlgConnectionProfiles::finishImport(const MudletWebImport::Result& result)
     mpImportProfiles->setEnabled(true);
     //: Second action of the split button that adds a profile: adds profiles from a .zip file
     mpImportProfiles->setText(tr("Import from file..."));
+    if (mpState && mpState->pImportButton) {
+        mpState->pImportButton->setEnabled(true);
+        //: Visible button beside New in the connection dialog to import profiles from a .zip file
+        mpState->pImportButton->setText(tr("Import .zip"));
+    }
 
     if (!result.error.isEmpty()) {
         //: Title of the message shown when importing profiles fails
@@ -2895,6 +7183,9 @@ void dlgConnectionProfiles::dragEnterEvent(QDragEnterEvent* event)
             return url.isLocalFile();
         })) {
         event->acceptProposedAction();
+        if (mpState && mpState->setDropHighlightFn) {
+            mpState->setDropHighlightFn(true);
+        }
         return;
     }
     QDialog::dragEnterEvent(event);
@@ -2902,6 +7193,9 @@ void dlgConnectionProfiles::dragEnterEvent(QDragEnterEvent* event)
 
 void dlgConnectionProfiles::dropEvent(QDropEvent* event)
 {
+    if (mpState && mpState->setDropHighlightFn) {
+        mpState->setDropHighlightFn(false);
+    }
     const QList<QUrl> urls = event->mimeData()->urls();
     if (urls.isEmpty() || !urls.constFirst().isLocalFile()) {
         QDialog::dropEvent(event);
@@ -2981,7 +7275,16 @@ void dlgConnectionProfiles::slot_copyOnlySettingsOfProfile()
     {
         // copyProfileWidget() picked this item a moment ago, so the double-click guard would drop this refill
         const QScopedValueRollback programmaticSelection(mProgrammaticProfileSelection, true);
-        slot_itemClicked(pItem);
+        if (mpTabBar && !mpTabBar->isHidden() && mpTabBar->currentIndex() != scmMyGamesTab) {
+            mpTabBar->setCurrentIndex(scmMyGamesTab);
+            const auto pCopiedItems = findData(*listWidget_profiles, profile_name, csmNameRole);
+            if (!pCopiedItems.isEmpty()) {
+                listWidget_profiles->setCurrentItem(pCopiedItems.first());
+                slot_itemClicked(pCopiedItems.first());
+            }
+        } else {
+            slot_itemClicked(pItem);
+        }
         profile_name_entry->selectAll();
     }
 
@@ -3040,7 +7343,10 @@ bool dlgConnectionProfiles::copyProfileWidget(QString& profile_name, QString& ol
     pItem->setIcon(customIcon(profile_name, std::nullopt));
     listWidget_profiles->setCurrentItem(pItem);
 
-    profile_name_entry->setText(profile_name);
+    {
+        const QSignalBlocker nameBlocker(profile_name_entry);
+        profile_name_entry->setText(profile_name);
+    }
     profile_name_entry->setFocus();
     profile_name_entry->selectAll();
     profile_name_entry->setReadOnly(false);
@@ -3120,6 +7426,8 @@ void dlgConnectionProfiles::loadProfile(bool alsoConnect)
     if (profile_name.isEmpty()) {
         return;
     }
+
+    recordProfileLaunch(profile_name);
 
     // Check if the host already exists before calling mudlet::loadProfile()
     Host* pHostBeforeLoad = HostManager::self()->getHost(profile_name);
@@ -3230,11 +7538,36 @@ bool dlgConnectionProfiles::validateProfile()
         return validName && validUrl && validPort;
     }
 
+    // While a newly opened New Profile draft has not yet been edited by the user, keep the form calm
+    // instead of immediately flashing red borders and bottom alerts before they type anything.
+    if (mpState && mpState->suppressInitialNewProfileErrors) {
+        clearNotificationArea();
+        setFieldState(profile_name_entry, QString());
+        setFieldState(port_entry, QString());
+        setFieldState(host_name_entry, QString());
+        validName = false;
+        validUrl = false;
+        validPort = false;
+        if (offline_button) {
+            offline_button->setEnabled(false);
+            offline_button->setAccessibleDescription(btn_connOrLoad_disabled_accessDesc);
+        }
+        if (connect_button) {
+            connect_button->setEnabled(false);
+            connect_button->setAccessibleDescription(btn_connOrLoad_disabled_accessDesc);
+        }
+        return false;
+    }
+
     validName = true, validPort = true, validUrl = true;
     // Written once at the end: setText() on a corrected field re-enters this function, and the
     // outer pass's reading has to be the one left showing
+    QString nameState;
     QString portState;
     QString hostState;
+    QString nameError;
+    QString hostError;
+    QString portError;
 
     clearNotificationArea();
 
@@ -3265,6 +7598,9 @@ bool dlgConnectionProfiles::validateProfile()
                             .arg(notificationAreaMessageBox->text(), tr("The %1 character is not permitted. Use one of the following:").arg(invalidChar), MudletApp::scmAllowedProfileNameChars));
             name.remove(invalidChar);
             profile_name_entry->setText(name);
+            nameState = qsl("error");
+            //: Inline caption shown directly under Profile name when a disallowed character was typed; %1 is the character
+            nameError = tr("Character \"%1\" is not permitted in a profile name.").arg(invalidChar);
             validName = false;
             valid = false;
         } else if (!nameIsFolderOnDisk && !name.isEmpty() && !MudletApp::profileNameUsableAsIs(name)) {
@@ -3276,6 +7612,9 @@ bool dlgConnectionProfiles::validateProfile()
                             .arg(notificationAreaMessageBox->text(),
                                  //: Shown when a profile name would not name a folder of its own. Keep the quoted dots as they are, they are literal characters the user typed
                                  tr("A profile name cannot be \".\" or contain \"..\", as those refer to other folders on your computer. Please pick a different name.")));
+            nameState = qsl("error");
+            //: Inline caption shown under Profile name when the user enters "." or ".."
+            nameError = tr("Profile name cannot be \".\" or contain \"..\".");
             validName = false;
             valid = false;
         }
@@ -3284,6 +7623,9 @@ bool dlgConnectionProfiles::validateProfile()
         if ((QString::compare(pItem->data(csmNameRole).toString(), name, Qt::CaseInsensitive) != 0) && mProfileList.contains(name, Qt::CaseInsensitive)) {
             notificationAreaIconLabelError->show();
             notificationAreaMessageBox->setText(qsl("%1\n%2").arg(notificationAreaMessageBox->text(), tr("This profile name is already in use.")));
+            nameState = qsl("error");
+            //: Inline caption shown under Profile name when another profile already uses that name
+            nameError = tr("This profile name is already in use.");
             validName = false;
             valid = false;
         }
@@ -3294,6 +7636,9 @@ bool dlgConnectionProfiles::validateProfile()
                     qsl("%1\n%2").arg(notificationAreaMessageBox->text(),
                                       //: Shown after a profile is removed, while its saved sign-in is still being deleted from the password store; it clears by itself when that finishes
                                       tr("A profile with this name was just removed, and its saved sign-in is still being deleted. This will clear on its own in a moment.")));
+            nameState = qsl("error");
+            //: Inline caption shown under Profile name while a removed profile's keychain entry is still being deleted
+            nameError = tr("Saved sign-in for this name is still being removed.");
             validName = false;
             valid = false;
         }
@@ -3307,6 +7652,8 @@ bool dlgConnectionProfiles::validateProfile()
             notificationAreaIconLabelError->show();
             notificationAreaMessageBox->setText(qsl("%1\n%2").arg(notificationAreaMessageBox->text(), tr("You have to enter a number. Other characters are not permitted.")));
             portState = qsl("error");
+            //: Inline caption shown under Port when a non-numeric character was entered
+            portError = tr("You have to enter a number. Other characters are not permitted.");
             validPort = false;
             valid = false;
         }
@@ -3321,6 +7668,8 @@ bool dlgConnectionProfiles::validateProfile()
                                                              //: Shown in the connection dialog when the port typed is too high for one a game server can use
                                                              tr("Port number must be 65535 or less.")));
             portState = qsl("error");
+            //: Inline caption shown directly under Port when the number exceeds 65535
+            portError = tr("Port number must be 65535 or less.");
             validPort = false;
             valid = false;
         }
@@ -3332,6 +7681,8 @@ bool dlgConnectionProfiles::validateProfile()
             notificationAreaIconLabelError->show();
             notificationAreaMessageBox->setText(qsl("%1\n%2\n\n").arg(notificationAreaMessageBox->text(), tr("Mudlet is not configured for secure connections.")));
             port_ssl_tsl->setEnabled(true);
+            //: Inline caption shown under Port when TLS is selected without SSL support
+            portError = tr("Mudlet is not configured for secure connections.");
             validPort = false;
             valid = false;
         }
@@ -3340,6 +7691,8 @@ bool dlgConnectionProfiles::validateProfile()
             if (port_ssl_tsl->isChecked()) {
                 notificationAreaIconLabelError->show();
                 notificationAreaMessageBox->setText(qsl("%1\n%2\n\n").arg(notificationAreaMessageBox->text(), tr("Mudlet can not load support for secure connections.")));
+                //: Inline caption shown under Port when TLS is selected but OpenSSL/TLS backend failed to load
+                portError = tr("Mudlet can not load support for secure connections.");
                 validPort = false;
                 valid = false;
             }
@@ -3361,6 +7714,8 @@ bool dlgConnectionProfiles::validateProfile()
                                  //: Shown in the connection dialog when a profile has no game server address. "Offline" is the dialog's own button and should be translated the same way it is
                                  tr("Please enter the address of the game server to connect to it. Without one this profile can still be opened with the Offline button.")));
             hostState = qsl("error");
+            //: Inline caption shown under Server address when the host is blank
+            hostError = tr("Enter a server address to connect (Offline still works).");
             validUrl = false;
             valid = false;
         }
@@ -3369,6 +7724,8 @@ bool dlgConnectionProfiles::validateProfile()
             notificationAreaIconLabelError->show();
             notificationAreaMessageBox->setText(qsl("%1\n%2\n\n%3").arg(notificationAreaMessageBox->text(), tr("Please enter the URL or IP address of the Game server."), check.errorString()));
             hostState = qsl("error");
+            //: Inline caption shown under Server address when the URL/host syntax is invalid
+            hostError = tr("Please enter a valid server URL or IP address.");
             validUrl = false;
             valid = false;
         }
@@ -3391,12 +7748,20 @@ bool dlgConnectionProfiles::validateProfile()
                                                                 "identifier for the certification of the Game Server.</i>"),
                                                              check.errorString()));
             hostState = qsl("error");
+            //: Inline caption shown under Server address when TLS is enabled with a raw IP address
+            hostError = tr("TLS requires a domain name rather than a raw IP address.");
             validUrl = false;
             valid = false;
         }
 
+        setFieldState(profile_name_entry, nameState);
         setFieldState(port_entry, portState);
         setFieldState(host_name_entry, hostState);
+        if (mpState) {
+            RedesignState::setInlineError(mpState->pNameErrorLabel, nameError);
+            RedesignState::setInlineError(mpState->pHostErrorLabel, hostError);
+            RedesignState::setInlineError(mpState->pPortErrorLabel, portError);
+        }
 
         if (valid) {
             clearNotificationArea();
@@ -3413,6 +7778,7 @@ bool dlgConnectionProfiles::validateProfile()
                 connect_button->setEnabled(true);
                 connect_button->setToolTip(QString());
                 connect_button->setAccessibleDescription(btn_connect_enabled_accessDesc);
+                updateConnectButtonAppearance(selectedName);
             }
             return true;
         }
@@ -3440,6 +7806,7 @@ bool dlgConnectionProfiles::validateProfile()
             connect_button->setEnabled(false);
             connect_button->setToolTip(utils::richText(tr("Please set a valid profile name, game server address and the game port before connecting.")));
             connect_button->setAccessibleDescription(btn_connOrLoad_disabled_accessDesc);
+            updateConnectButtonAppearance(selectedName);
         }
         return false;
     }
@@ -3546,6 +7913,7 @@ void dlgConnectionProfiles::setItemName(QListWidgetItem* pI, const QString& name
     }
 
     pI->setData(csmNameRole, name);
+    pI->setText(name);
     pI->setData(Qt::AccessibleTextRole, item_profile_accessName.arg(name));
     pI->setData(Qt::AccessibleDescriptionRole, item_profile_accessDesc);
 }
@@ -3553,6 +7921,8 @@ void dlgConnectionProfiles::setItemName(QListWidgetItem* pI, const QString& name
 void dlgConnectionProfiles::setupMudProfile(QListWidgetItem* pItem, const QString& mudServer, const QString& serverDescription, const QString& iconFileName)
 {
     setItemName(pItem, mudServer);
+    pItem->setData(csmIsCatalogRole, TGameDetails::findGame(mudServer) != TGameDetails::scmDefaultGames.end());
+    pItem->setData(csmHasSavedFolderRole, mProfileList.contains(mudServer, scmProfileFsCase) && mudServer != scmSelfTestProfile);
 
     listWidget_profiles->addItem(pItem);
     // Only the "Mudlet self-test" entry has no catalog artwork, and it is deliberately kept out of
@@ -3562,61 +7932,2494 @@ void dlgConnectionProfiles::setupMudProfile(QListWidgetItem* pItem, const QStrin
     if (hasCustomIcon(mudServer)) {
         iconLoaded = setCustomIcon(mudServer, pItem);
     } else if (const auto customColor = getCustomColor(mudServer)) {
+        pItem->setData(csmIconPathRole, QString());
+        pItem->setData(csmIconBrokenRole, false);
+        pItem->setData(csmCustomColorRole, *customColor);
         pItem->setIcon(customIcon(mudServer, customColor));
     } else if (!iconFileName.isEmpty()) {
         if (const QPixmap pixmap(iconFileName); pixmap.isNull()) {
             qWarning() << mudServer << "doesn't have a valid icon";
             iconLoaded = false;
+            pItem->setData(csmIconPathRole, QString());
+            pItem->setData(csmIconBrokenRole, true);
             pItem->setIcon(customIcon(mudServer, getCustomColor(mudServer)));
         } else {
+            pItem->setData(csmIconPathRole, iconFileName);
+            pItem->setData(csmIconBrokenRole, false);
             pItem->setIcon(chipIcon(pixmap, devicePixelRatioF()));
         }
+    } else {
+        pItem->setData(csmIconPathRole, QString());
+        pItem->setData(csmIconBrokenRole, false);
     }
     setItemTooltip(pItem, serverDescription, iconLoaded);
 }
 
 QIcon dlgConnectionProfiles::customIcon(const QString& text, const std::optional<QColor>& backgroundColor) const
 {
+    const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+    const qreal ratio = qMax(1.0, devicePixelRatioF());
+    const QSize logicalSize(scmProfileChipWidth, scmProfileChipHeight);
+    const QSize physicalSize(qRound(logicalSize.width() * ratio), qRound(logicalSize.height() * ratio));
+
+    QPixmap plate(physicalSize);
+    plate.setDevicePixelRatio(ratio);
+    plate.fill(Qt::transparent);
+
+    QPainter painter(&plate);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setRenderHint(QPainter::TextAntialiasing, true);
+
+    const QRectF bounds(0.0, 0.0, logicalSize.width(), logicalSize.height());
+    QPainterPath corner;
+    corner.addRoundedRect(bounds, uiDesign::scmRadiusChip, uiDesign::scmRadiusChip);
+    painter.setClipPath(corner);
+    painter.fillRect(bounds, tokens.card);
+
+    // Compact muted monogram badge on the left, keeping all name text on the neutral card surface
+    constexpr int badgeSize = 22;
+    constexpr int pad = 4;
+    const QPixmap badge = monogramBadgePixmap(text, backgroundColor, QSize(badgeSize, badgeSize), ratio, tokens);
+    painter.drawPixmap(QRect(pad, (logicalSize.height() - badgeSize) / 2, badgeSize, badgeSize), badge);
+
+    QFont labelFont = QApplication::font();
+    labelFont.setPointSize(uiDesign::typeSize(uiDesign::TypeStep::Caption));
+    labelFont.setWeight(QFont::Medium);
+    const QFontMetrics fm(labelFont);
+    const QRect textRect(pad + badgeSize + 6, 0, logicalSize.width() - (pad + badgeSize + 10), logicalSize.height());
+    painter.setFont(labelFont);
+    painter.setPen(tokens.text);
+    painter.drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter, fm.elidedText(text, Qt::ElideRight, textRect.width()));
+
+    painter.setPen(QPen(tokens.border, 1.0));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRoundedRect(bounds.adjusted(0.5, 0.5, -0.5, -0.5), uiDesign::scmRadiusChip - 0.5, uiDesign::scmRadiusChip - 0.5);
+
+    return QIcon(plate);
+}
+
+void dlgConnectionProfiles::refreshProfileIcons()
+{
     const qreal ratio = devicePixelRatioF();
-    QPixmap background(QSize(scmProfileChipWidth, scmProfileChipHeight) * ratio);
-    background.setDevicePixelRatio(ratio);
-
-    const QColor color = backgroundColor.value_or(mCustomIconColors.at(static_cast<int>((qHash(text) * 8131) % mCustomIconColors.count())));
-    background.fill(color);
-
-    // Set to one larger than wanted so that do loop can contain the decrementor
-    int fontSize = 30;
-    QFont font(qsl("Bitstream Vera Sans Mono"), fontSize, QFont::Normal);
-    // For an icon of size 120x30 allow 89x29 for the text:
-    const QRect textRectangle(0, 0, 89, 29);
-    QRect testRect;
-    // Really long names will be drawn very small (font size 6) with the ends clipped off:
-    do {
-        font.setPointSize(--fontSize);
-        const QFontMetrics metrics(font);
-        testRect = metrics.boundingRect(textRectangle, Qt::AlignCenter | Qt::TextWordWrap, text);
-    } while (fontSize > 6 && !textRectangle.contains(testRect));
-
-    { // Enclosed in braces to limit lifespan of QPainter:
-        QPainter painter(&background);
-        painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
-        const QPixmap pixmap(qsl(":/icons/mudlet_main_32px.png"));
-        painter.drawPixmap(QRect(5, 5, 20, 20), pixmap);
-        // theme-fixed: ink over the icon's own fill, which is the profile's colour rather than the theme's
-        if (color.lightness() > 127) {
-            painter.setPen(Qt::black);
-        } else {
-            painter.setPen(Qt::white);
+    for (int i = 0, total = listWidget_profiles->count(); i < total; ++i) {
+        auto* pItem = listWidget_profiles->item(i);
+        if (!pItem || pItem->icon().isNull()) {
+            continue;
         }
-        painter.setFont(font);
-        painter.drawText(QRect(30, 0, 90, 30), Qt::AlignCenter | Qt::TextWordWrap, text);
+        const QString name = pItem->data(csmNameRole).toString();
+        const QString iconPath = pItem->data(csmIconPathRole).toString();
+        if (!iconPath.isEmpty()) {
+            if (const QPixmap source(iconPath); !source.isNull()) {
+                pItem->setIcon(chipIcon(source, ratio));
+                continue;
+            }
+        }
+        const QVariant colorData = pItem->data(csmCustomColorRole);
+        const std::optional<QColor> customColor = colorData.canConvert<QColor>() && colorData.value<QColor>().isValid() ? std::optional<QColor>(colorData.value<QColor>()) : std::nullopt;
+        pItem->setIcon(customIcon(name, customColor));
     }
-    return QIcon(roundedChip(background, ratio));
+}
+
+void dlgConnectionProfiles::updateInspectorBanner(const QString& profileName, const QString& iconPath)
+{
+    if (mpState) {
+        mpState->lastBannerProfileName = profileName;
+        mpState->lastBannerIconPath = iconPath;
+    }
+    if (!mpInspectorBanner) {
+        return;
+    }
+    if (!welcome_message->isHidden() || profileName.isEmpty()) {
+        mpInspectorBanner->hide();
+        mpInspectorBanner->setPixmap(QPixmap());
+        return;
+    }
+
+    const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+    const int availWidth = (mpState && mpState->pInspectorScroll && mpState->pInspectorScroll->viewport()->width() > 160) ? (mpState->pInspectorScroll->viewport()->width() - 4)
+                                                                                                                          : qMax(240, widget_topRight->width() - 16);
+    const int bannerWidth = qMax(220, availWidth);
+    const QString folder = profileFolderPath(MudletApp::getMudletPath(enums::profilesPath), profileName);
+    const bool editableSavedProfile = profileName != scmSelfTestProfile && !folder.isEmpty() && QDir(folder).exists();
+
+    if (iconPath.isEmpty()) {
+        const auto customColor = getCustomColor(profileName);
+        if (!customColor.has_value()) {
+            mpInspectorBanner->hide();
+            mpInspectorBanner->setPixmap(QPixmap());
+            return;
+        }
+        // Render a crisp themed monogram banner swatch when the user set a custom accent color without a banner image
+        const int swatchH = 56;
+        mpInspectorBanner->setFixedHeight(swatchH);
+        mpInspectorBanner->setPixmap(monogramBadgePixmap(profileName, customColor, QSize(bannerWidth, swatchH), devicePixelRatioF(), tokens));
+        mpInspectorBanner->setCursor(editableSavedProfile ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        //: Tooltip on the inspector banner when clicking lets the user customize banner image or accent color
+        mpInspectorBanner->setToolTip(editableSavedProfile ? utils::richText(tr("Click to customize banner image or accent color")) : QString());
+        mpInspectorBanner->show();
+        return;
+    }
+
+    const QPixmap source(iconPath);
+    if (source.isNull()) {
+        mpInspectorBanner->hide();
+        mpInspectorBanner->setPixmap(QPixmap());
+        return;
+    }
+
+    // Keep artwork crisp and completely uncropped across both narrow (340px) and ultra-wide (850px+)
+    // inspector panes by framing it at <= 2x native resolution over an edge-matched backdrop.
+    const int preferredHeight = qRound((source.height() / qMax(1.0, source.devicePixelRatio())) * 2.0) + 12;
+    const int bannerHeight = qBound(56, preferredHeight, 76);
+    mpInspectorBanner->setFixedHeight(bannerHeight);
+    mpInspectorBanner->setPixmap(containedBannerPixmap(source, QSize(bannerWidth, bannerHeight), devicePixelRatioF(), tokens.border, tokens.card, uiDesign::scmRadiusPanel, 2.0, 12, 6));
+    mpInspectorBanner->setCursor(editableSavedProfile ? Qt::PointingHandCursor : Qt::ArrowCursor);
+    mpInspectorBanner->setToolTip(editableSavedProfile ? utils::richText(tr("Click to customize banner image or accent color")) : QString());
+    mpInspectorBanner->show();
+}
+
+QString dlgConnectionProfiles::formatRelativeTimestamp(const QDateTime& when, const QDateTime& now)
+{
+    if (!when.isValid()) {
+        return {};
+    }
+
+    const qint64 secs = when.secsTo(now);
+    if (secs < 60) {
+        //: Relative timestamp for a profile played less than a minute ago
+        return tr("Just now");
+    }
+    if (secs < 3600) {
+        //: Relative timestamp for a profile played %1 minutes ago (short form)
+        return tr("%1m ago").arg(secs / 60);
+    }
+    const qint64 days = when.date().daysTo(now.date());
+    if (days <= 0) {
+        //: Relative timestamp for a profile played %1 hours ago (short form)
+        return tr("%1h ago").arg(qMax<qint64>(1, secs / 3600));
+    }
+    if (days == 1) {
+        //: Relative timestamp for a profile played yesterday
+        return tr("Yesterday");
+    }
+    if (days < 7) {
+        //: Relative timestamp for a profile played %1 days ago (short form)
+        return tr("%1d ago").arg(days);
+    }
+    if (days < 35) {
+        //: Relative timestamp for a profile played %1 weeks ago (short form)
+        return tr("%1w ago").arg(qMax<qint64>(1, days / 7));
+    }
+
+    const QLocale locale = mudlet::self() ? mudlet::self()->getUserLocale() : QLocale::system();
+    if (when.date().year() == now.date().year()) {
+        return locale.toString(when.date(), qsl("MMM d"));
+    }
+    return locale.toString(when.date(), qsl("MMM d, yyyy"));
+}
+
+QDateTime dlgConnectionProfiles::lastPlayedForProfile(const QString& profileName)
+{
+    if (profileName.isEmpty() || profileName == scmSelfTestProfile) {
+        return {};
+    }
+
+    QDateTime best;
+    const QString xmlDirPath = MudletApp::getMudletPath(enums::profileXmlFilesPath, profileName);
+    const QFileInfo dirInfo(xmlDirPath);
+    if (dirInfo.exists()) {
+        best = dirInfo.lastModified();
+        const QDir xmlDir(xmlDirPath);
+        const QFileInfoList xmlFiles = xmlDir.entryInfoList(QStringList{qsl("*.xml")}, QDir::Files | QDir::NoDotAndDotDot, QDir::Time);
+        if (!xmlFiles.isEmpty() && xmlFiles.first().lastModified().isValid() && (!best.isValid() || xmlFiles.first().lastModified() > best)) {
+            best = xmlFiles.first().lastModified();
+        }
+    }
+
+    if (auto* pSettings = MudletApp::getQSettings()) {
+        pSettings->beginGroup(QLatin1String(scmSettingsGroup_lastPlayed));
+        const QVariant recorded = pSettings->value(profileName);
+        pSettings->endGroup();
+        if (recorded.isValid()) {
+            const qint64 epoch = recorded.toLongLong();
+            if (epoch > 0) {
+                const QDateTime dt = QDateTime::fromSecsSinceEpoch(epoch);
+                if (dt.isValid() && (!best.isValid() || dt > best)) {
+                    best = dt;
+                }
+            }
+        }
+    }
+
+    return best;
+}
+
+int dlgConnectionProfiles::playCountForProfile(const QString& profileName)
+{
+    if (profileName.isEmpty() || profileName == scmSelfTestProfile) {
+        return 0;
+    }
+
+    int recorded = 0;
+    if (auto* pSettings = MudletApp::getQSettings()) {
+        pSettings->beginGroup(QLatin1String(scmSettingsGroup_playCount));
+        recorded = pSettings->value(profileName, 0).toInt();
+        pSettings->endGroup();
+    }
+
+    const QDir xmlDir(MudletApp::getMudletPath(enums::profileXmlFilesPath, profileName));
+    const int xmlCount = xmlDir.exists() ? static_cast<int>(xmlDir.entryList(QStringList{qsl("*.xml")}, QDir::Files | QDir::NoDotAndDotDot).size()) : 0;
+    return qMax(recorded, xmlCount);
+}
+
+void dlgConnectionProfiles::recordProfileLaunch(const QString& profileName)
+{
+    if (profileName.isEmpty() || profileName == scmSelfTestProfile) {
+        return;
+    }
+    auto* pSettings = MudletApp::getQSettings();
+    if (!pSettings) {
+        return;
+    }
+
+    pSettings->beginGroup(QLatin1String(scmSettingsGroup_lastPlayed));
+    pSettings->setValue(profileName, QDateTime::currentSecsSinceEpoch());
+    pSettings->endGroup();
+
+    const int currentCount = playCountForProfile(profileName);
+    pSettings->beginGroup(QLatin1String(scmSettingsGroup_playCount));
+    pSettings->setValue(profileName, currentCount + 1);
+    pSettings->endGroup();
+}
+
+QStringList dlgConnectionProfiles::pinnedProfiles() const
+{
+    auto* pSettings = MudletApp::getQSettings();
+    if (!pSettings) {
+        return {};
+    }
+    return pSettings->value(QLatin1String(scmSettingsKey_pinnedProfiles)).toStringList();
+}
+
+bool dlgConnectionProfiles::isProfilePinned(const QString& profileName) const
+{
+    return !profileName.isEmpty() && pinnedProfiles().contains(profileName);
+}
+
+void dlgConnectionProfiles::togglePinProfile(const QString& profileName)
+{
+    if (profileName.isEmpty() || profileName == scmSelfTestProfile) {
+        return;
+    }
+    auto* pSettings = MudletApp::getQSettings();
+    if (!pSettings) {
+        return;
+    }
+    QStringList pinned = pSettings->value(QLatin1String(scmSettingsKey_pinnedProfiles)).toStringList();
+    if (pinned.contains(profileName)) {
+        pinned.removeAll(profileName);
+    } else {
+        pinned.append(profileName);
+    }
+    pSettings->setValue(QLatin1String(scmSettingsKey_pinnedProfiles), pinned);
+
+    const QString keepSelected = selectedProfileName();
+    sortProfileListItems();
+    updateQuickFiltersVisibility();
+    applyFilterVisibility();
+    if (!keepSelected.isEmpty()) {
+        const auto items = findData(*listWidget_profiles, keepSelected, csmNameRole);
+        if (!items.isEmpty() && !items.first()->isHidden()) {
+            mProgrammaticProfileSelection = true;
+            listWidget_profiles->setCurrentItem(items.first());
+            mProgrammaticProfileSelection = false;
+        }
+    }
+    updateInspectorPinButton(selectedProfileName());
+}
+
+void dlgConnectionProfiles::movePinnedProfile(const QString& profileName, int delta)
+{
+    if (profileName.isEmpty() || delta == 0) {
+        return;
+    }
+    auto* pSettings = MudletApp::getQSettings();
+    if (!pSettings) {
+        return;
+    }
+    QStringList pinned = pSettings->value(QLatin1String(scmSettingsKey_pinnedProfiles)).toStringList();
+    const int idx = pinned.indexOf(profileName);
+    if (idx < 0) {
+        return;
+    }
+    const int targetIdx = qBound(0, idx + delta, static_cast<int>(pinned.size()) - 1);
+    if (targetIdx == idx) {
+        return;
+    }
+    pinned.move(idx, targetIdx);
+    pSettings->setValue(QLatin1String(scmSettingsKey_pinnedProfiles), pinned);
+
+    const QString keepSelected = selectedProfileName();
+    sortProfileListItems();
+    applyFilterVisibility();
+    if (!keepSelected.isEmpty()) {
+        const auto items = findData(*listWidget_profiles, keepSelected, csmNameRole);
+        if (!items.isEmpty() && !items.first()->isHidden()) {
+            mProgrammaticProfileSelection = true;
+            listWidget_profiles->setCurrentItem(items.first());
+            mProgrammaticProfileSelection = false;
+        }
+    }
+}
+
+void dlgConnectionProfiles::populateItemMetadata(QListWidgetItem* pItem, const QString& profileName, const int catalogOrder) const
+{
+    if (!pItem || profileName.isEmpty()) {
+        return;
+    }
+
+    pItem->setData(csmRowKindRole, static_cast<int>(RowKind::Profile));
+
+    const bool hasFolder = mProfileList.contains(profileName, scmProfileFsCase) && profileName != scmSelfTestProfile;
+    pItem->setData(csmHasSavedFolderRole, hasFolder);
+
+    const auto catalogIt = TGameDetails::findGame(profileName);
+    const bool isCatalog = catalogIt != TGameDetails::scmDefaultGames.end();
+    pItem->setData(csmIsCatalogRole, isCatalog);
+    pItem->setData(csmCatalogOrderRole, catalogOrder);
+
+    const QDateTime lastPlayed = hasFolder ? lastPlayedForProfile(profileName) : QDateTime();
+    pItem->setData(csmLastPlayedRole, lastPlayed);
+    pItem->setData(csmPlayCountRole, hasFolder ? playCountForProfile(profileName) : 0);
+
+    const QStringList pinned = pinnedProfiles();
+    const int pinIdx = hasFolder ? pinned.indexOf(profileName) : -1;
+    pItem->setData(csmPinnedRole, pinIdx >= 0);
+    pItem->setData(csmPinnedIndexRole, pinIdx);
+
+    const bool isOpen = HostManager::self() && HostManager::self()->getHost(profileName) != nullptr;
+    pItem->setData(csmIsOpenRole, isOpen);
+
+    QString host = hasFolder ? readProfileData(profileName, qsl("url")) : QString();
+    QString port = hasFolder ? readProfileData(profileName, qsl("port")) : QString();
+    QString sslVal = hasFolder ? readProfileData(profileName, qsl("ssl_tsl")) : QString();
+    bool tls = sslVal.toInt() == Qt::Checked;
+    bool ownUi = false;
+    if (isCatalog) {
+        if (host.isEmpty()) {
+            host = catalogIt->hostUrl;
+        }
+        if (port.isEmpty()) {
+            port = QString::number(catalogIt->port);
+        }
+        if (sslVal.isEmpty()) {
+            tls = catalogIt->tlsEnabled;
+        }
+        ownUi = (catalogIt->ownUi != GameDetail::OwnUi::None);
+    }
+    const QString autoLoginVal = hasFolder ? readProfileData(profileName, qsl("autologin")) : QString();
+    const QString login = hasFolder ? readProfileData(profileName, qsl("login")).trimmed() : QString();
+
+    pItem->setData(csmHostRole, host);
+    pItem->setData(csmPortRole, port);
+    pItem->setData(csmTlsRole, tls);
+    pItem->setData(csmAutoLoginRole, autoLoginVal.toInt() == Qt::Checked);
+    pItem->setData(csmOwnUiRole, ownUi);
+    pItem->setData(csmLoginRole, login);
+    pItem->setData(csmTagsRole, hasFolder ? readProfileTags(profileName) : QStringList());
+    pItem->setData(csmArchivedRole, hasFolder && isProfileArchivedOnDisk(profileName));
+    const bool hasNotes = hasFolder && !readProfileData(profileName, qsl("description")).trimmed().isEmpty();
+    const bool hasPassword =
+            hasFolder && (!readProfileData(profileName, qsl("password")).isEmpty() || QFileInfo::exists(qsl("%1/profiles/%2/passwords/character").arg(MudletApp::credentialFilesRoot(), profileName)));
+    pItem->setData(csmHasNotesRole, hasNotes);
+    pItem->setData(csmHasPasswordRole, hasPassword);
+    if (mpState && mpState->liveServerStatusEnabled && hasFolder && !host.isEmpty() && !port.isEmpty()) {
+        const QString cacheKey = qsl("%1:%2:%3").arg(host.toLower(), port, tls ? qsl("1") : qsl("0"));
+        if (const auto it = mpState->liveProbeCache.constFind(cacheKey); it != mpState->liveProbeCache.constEnd() && it->checkedUtc.secsTo(QDateTime::currentDateTimeUtc()) < 300) {
+            pItem->setData(csmLiveReachStateRole, it->state);
+            pItem->setData(csmLiveLatencyMsRole, it->latencyMs);
+        } else {
+            pItem->setData(csmLiveReachStateRole, 0);
+            pItem->setData(csmLiveLatencyMsRole, 0);
+        }
+    } else {
+        pItem->setData(csmLiveReachStateRole, 0);
+        pItem->setData(csmLiveLatencyMsRole, 0);
+    }
+
+    const QStringList matchingSaved = (!showingOnlyMyProfiles() && isCatalog) ? mpState->catalogSavedProfiles.value(profileName.toLower()) : QStringList();
+    pItem->setData(csmSavedCountRole, static_cast<int>(matchingSaved.size()));
+    pItem->setData(csmSavedProfileNamesRole, matchingSaved);
+
+    QString catalogMeta;
+    if (!showingOnlyMyProfiles() && isCatalog && profileName != scmSelfTestProfile) {
+        QStringList metaParts;
+        if (!catalogIt->languages.isEmpty()) {
+            metaParts << catalogIt->languages.join(qsl("/")).toUpper();
+        }
+        if (!catalogIt->genres.isEmpty()) {
+            metaParts << catalogIt->genres.first();
+        }
+        catalogMeta = metaParts.join(qsl(" \u00b7 "));
+    }
+    pItem->setData(scmCatalogSubtitleMetaRole, catalogMeta);
+
+    updateItemAccessibleText(pItem);
+
+    if (lastPlayed.isValid()) {
+        // Keep custom profile descriptions out of tooltips (users may store notes/passwords there),
+        // while still showing the exact localized last-played timestamp and any catalog blurb.
+        const QString tooltipDesc = isCatalog ? catalogIt->description : QString();
+        setItemTooltip(pItem, tooltipDesc, !pItem->data(csmIconBrokenRole).toBool());
+    }
+}
+
+int dlgConnectionProfiles::currentSortModeForTab(int tabIndex) const
+{
+    auto* pSettings = MudletApp::getQSettings();
+    if (!pSettings) {
+        return 0;
+    }
+    if (tabIndex == scmMyGamesTab) {
+        return qBound(0, pSettings->value(QLatin1String(scmSettingsKey_sortMy), static_cast<int>(MySortMode::LastPlayed)).toInt(), static_cast<int>(MySortMode::OpenFirst));
+    }
+    return qBound(0, pSettings->value(QLatin1String(scmSettingsKey_sortAll), static_cast<int>(DiscoverSortMode::NameAsc)).toInt(), static_cast<int>(DiscoverSortMode::RecentlyAdded));
+}
+
+void dlgConnectionProfiles::populateSortCombo()
+{
+    if (!mpSortCombo) {
+        return;
+    }
+    const QSignalBlocker blocker(mpSortCombo);
+    mpSortCombo->clear();
+    const bool myTab = showingOnlyMyProfiles();
+    if (myTab) {
+        //: Sort option for My profiles: most recently played first
+        mpSortCombo->addItem(tr("Sort: Last played"), static_cast<int>(MySortMode::LastPlayed));
+        //: Sort option for My profiles: alphabetical natural order
+        mpSortCombo->addItem(tr("Sort: Name (A\u2013Z)"), static_cast<int>(MySortMode::NameAsc));
+        //: Sort option for My profiles: most frequently played first
+        mpSortCombo->addItem(tr("Sort: Most played"), static_cast<int>(MySortMode::MostPlayed));
+        //: Sort option for My profiles: currently open sessions first
+        mpSortCombo->addItem(tr("Sort: Open sessions first"), static_cast<int>(MySortMode::OpenFirst));
+    } else {
+        //: Sort option for Discover games: alphabetical natural order
+        mpSortCombo->addItem(tr("Sort: Name (A\u2013Z)"), static_cast<int>(DiscoverSortMode::NameAsc));
+        //: Sort option for Discover games: games with a built-in Mudlet UI first
+        mpSortCombo->addItem(tr("Sort: Built-in Mudlet UI first"), static_cast<int>(DiscoverSortMode::OwnUiFirst));
+        //: Sort option for Discover games: TLS-encrypted games first
+        mpSortCombo->addItem(tr("Sort: TLS-enabled first"), static_cast<int>(DiscoverSortMode::TlsFirst));
+        //: Sort option for Discover games: newest catalog additions first
+        mpSortCombo->addItem(tr("Sort: Recently added to Mudlet"), static_cast<int>(DiscoverSortMode::RecentlyAdded));
+    }
+
+    const int savedMode = currentSortModeForTab(myTab ? scmMyGamesTab : scmAllGamesTab);
+    const int comboIndex = mpSortCombo->findData(savedMode);
+    mpSortCombo->setCurrentIndex(comboIndex >= 0 ? comboIndex : 0);
+}
+
+void dlgConnectionProfiles::sortProfileListItems()
+{
+    const bool myTab = showingOnlyMyProfiles();
+    const int sortMode = currentSortModeForTab(myTab ? scmMyGamesTab : scmAllGamesTab);
+
+    // Map built-in catalog names to their append index for "Recently added to Mudlet"
+    QHash<QString, int> catalogOrderByName;
+    catalogOrderByName.reserve(static_cast<int>(TGameDetails::scmDefaultGames.size()));
+    int orderIdx = 0;
+    for (const auto& game : TGameDetails::scmDefaultGames) {
+        catalogOrderByName.insert(game.name.toLower(), orderIdx++);
+    }
+
+    QList<QListWidgetItem*> items;
+    items.reserve(listWidget_profiles->count());
+    {
+        const QSignalBlocker blocker(listWidget_profiles);
+        while (listWidget_profiles->count() > 0) {
+            if (auto* pItem = listWidget_profiles->takeItem(0)) {
+                const auto kind = static_cast<RowKind>(pItem->data(csmRowKindRole).toInt());
+                if (kind != RowKind::Profile || pItem->data(csmNameRole).toString().isEmpty()) {
+                    delete pItem;
+                    continue;
+                }
+                const QString name = pItem->data(csmNameRole).toString();
+                populateItemMetadata(pItem, name, catalogOrderByName.value(name.toLower(), -1));
+                items.append(pItem);
+            }
+        }
+    }
+
+    QCollator collator = mudlet::self() ? QCollator(mudlet::self()->getUserLocale()) : QCollator();
+    collator.setNumericMode(true);
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+
+    auto nameLess = [&collator](const QListWidgetItem* a, const QListWidgetItem* b) {
+        const QString na = a->data(csmNameRole).toString();
+        const QString nb = b->data(csmNameRole).toString();
+        const int cmp = collator.compare(na, nb);
+        return cmp != 0 ? cmp < 0 : na < nb;
+    };
+
+    std::stable_sort(items.begin(), items.end(), [&](const QListWidgetItem* a, const QListWidgetItem* b) {
+        const QString na = a->data(csmNameRole).toString();
+        const QString nb = b->data(csmNameRole).toString();
+
+        // Keep the developer self-test entry at the very end when present
+        const bool aSelfTest = (na == scmSelfTestProfile);
+        const bool bSelfTest = (nb == scmSelfTestProfile);
+        if (aSelfTest != bSelfTest) {
+            return !aSelfTest;
+        }
+
+        if (myTab) {
+            const bool aPinned = a->data(csmPinnedRole).toBool();
+            const bool bPinned = b->data(csmPinnedRole).toBool();
+            if (aPinned != bPinned) {
+                return aPinned;
+            }
+            if (aPinned && bPinned) {
+                const int pa = a->data(csmPinnedIndexRole).toInt();
+                const int pb = b->data(csmPinnedIndexRole).toInt();
+                if (pa != pb) {
+                    return pa < pb;
+                }
+            }
+
+            switch (static_cast<MySortMode>(sortMode)) {
+            case MySortMode::LastPlayed: {
+                const QDateTime da = a->data(csmLastPlayedRole).toDateTime();
+                const QDateTime db = b->data(csmLastPlayedRole).toDateTime();
+                if (da.isValid() != db.isValid()) {
+                    return da.isValid();
+                }
+                if (da.isValid() && db.isValid() && da != db) {
+                    return da > db;
+                }
+                return nameLess(a, b);
+            }
+            case MySortMode::NameAsc:
+                return nameLess(a, b);
+            case MySortMode::MostPlayed: {
+                const int ca = a->data(csmPlayCountRole).toInt();
+                const int cb = b->data(csmPlayCountRole).toInt();
+                if (ca != cb) {
+                    return ca > cb;
+                }
+                const QDateTime da = a->data(csmLastPlayedRole).toDateTime();
+                const QDateTime db = b->data(csmLastPlayedRole).toDateTime();
+                if (da.isValid() != db.isValid()) {
+                    return da.isValid();
+                }
+                if (da.isValid() && db.isValid() && da != db) {
+                    return da > db;
+                }
+                return nameLess(a, b);
+            }
+            case MySortMode::OpenFirst: {
+                const bool oa = a->data(csmIsOpenRole).toBool();
+                const bool ob = b->data(csmIsOpenRole).toBool();
+                if (oa != ob) {
+                    return oa;
+                }
+                const QDateTime da = a->data(csmLastPlayedRole).toDateTime();
+                const QDateTime db = b->data(csmLastPlayedRole).toDateTime();
+                if (da.isValid() != db.isValid()) {
+                    return da.isValid();
+                }
+                if (da.isValid() && db.isValid() && da != db) {
+                    return da > db;
+                }
+                return nameLess(a, b);
+            }
+            }
+        } else {
+            switch (static_cast<DiscoverSortMode>(sortMode)) {
+            case DiscoverSortMode::NameAsc:
+                return nameLess(a, b);
+            case DiscoverSortMode::OwnUiFirst: {
+                const bool ua = a->data(csmOwnUiRole).toBool();
+                const bool ub = b->data(csmOwnUiRole).toBool();
+                if (ua != ub) {
+                    return ua;
+                }
+                return nameLess(a, b);
+            }
+            case DiscoverSortMode::TlsFirst: {
+                const bool ta = a->data(csmTlsRole).toBool();
+                const bool tb = b->data(csmTlsRole).toBool();
+                if (ta != tb) {
+                    return ta;
+                }
+                return nameLess(a, b);
+            }
+            case DiscoverSortMode::RecentlyAdded: {
+                const int oa = a->data(csmCatalogOrderRole).toInt();
+                const int ob = b->data(csmCatalogOrderRole).toInt();
+                if (oa != ob) {
+                    return oa > ob;
+                }
+                return nameLess(a, b);
+            }
+            }
+        }
+        return nameLess(a, b);
+    });
+
+    {
+        const QSignalBlocker blocker(listWidget_profiles);
+        auto makeSectionHeader = [](const QString& label, const QString& tag) {
+            auto* pHeader = new QListWidgetItem(label);
+            pHeader->setData(csmRowKindRole, static_cast<int>(RowKind::SectionHeader));
+            pHeader->setData(csmNameRole, QString());
+            pHeader->setData(csmGroupKeyRole, tag);
+            pHeader->setFlags(Qt::NoItemFlags);
+            return pHeader;
+        };
+
+        auto resolveServerGroup = [](const QString& host, const QString& port, QString& canonicalTitle, QString& displayEndpoint, QString& canonicalIcon) -> QString {
+            const QString h = host.trimmed().toLower();
+            const QString p = port.trimmed();
+            if (h.isEmpty()) {
+                //: Server stack title for saved profiles with no server address configured
+                canonicalTitle = tr("Offline profiles");
+                displayEndpoint.clear();
+                canonicalIcon.clear();
+                return qsl("__offline__");
+            }
+            for (const auto& game : TGameDetails::scmDefaultGames) {
+                const QString gameHost = game.hostUrl.trimmed().toLower();
+                const bool hostMatches = (h == gameHost) || game.alternateHostUrls.contains(h, Qt::CaseInsensitive);
+                if (hostMatches) {
+                    canonicalTitle = game.name;
+                    const QString usePort = p.isEmpty() ? QString::number(game.port) : p;
+                    displayEndpoint = (usePort.isEmpty() || usePort == qsl("0")) ? game.hostUrl : qsl("%1:%2").arg(game.hostUrl, usePort);
+                    canonicalIcon = game.icon;
+                    return qsl("%1:%2").arg(gameHost, usePort);
+                }
+            }
+            canonicalTitle = host.trimmed();
+            displayEndpoint = (p.isEmpty() || p == qsl("0")) ? host.trimmed() : qsl("%1:%2").arg(host.trimmed(), p);
+            canonicalIcon.clear();
+            return qsl("%1:%2").arg(h, p);
+        };
+
+        for (auto* pItem : items) {
+            pItem->setData(csmIndentedChildRole, false);
+            pItem->setData(csmGroupKeyRole, QString());
+        }
+
+        QList<QListWidgetItem*> activeItems;
+        QList<QListWidgetItem*> archivedItems;
+        for (auto* pItem : items) {
+            if (myTab && pItem->data(csmArchivedRole).toBool()) {
+                archivedItems.append(pItem);
+            } else {
+                activeItems.append(pItem);
+            }
+        }
+
+        int pinnedCount = 0;
+        int unpinnedCount = 0;
+        if (myTab && listWidget_profiles->viewMode() == QListView::ListMode) {
+            for (const auto* pItem : activeItems) {
+                if (pItem->data(csmPinnedRole).toBool()) {
+                    ++pinnedCount;
+                } else {
+                    ++unpinnedCount;
+                }
+            }
+        }
+
+        if (pinnedCount > 0) {
+            //: Section header above pinned favorite profiles in My profiles; %1 is the count
+            listWidget_profiles->addItem(makeSectionHeader(tr("PINNED (%1)").arg(pinnedCount), qsl("pinned")));
+        }
+
+        QList<QListWidgetItem*> unpinnedItems;
+        for (auto* pItem : activeItems) {
+            if (pinnedCount > 0 && pItem->data(csmPinnedRole).toBool()) {
+                listWidget_profiles->addItem(pItem);
+            } else {
+                unpinnedItems.append(pItem);
+            }
+        }
+
+        if (pinnedCount > 0 && !unpinnedItems.isEmpty()) {
+            const QString unpinnedTitle = (static_cast<MySortMode>(sortMode) == MySortMode::NameAsc)
+                                                  //: Section header below pinned profiles when sorted alphabetically; %1 is the count
+                                                  ? tr("ALL PROFILES (%1)").arg(unpinnedCount)
+                                                  //: Section header below pinned profiles when sorted by recency or activity; %1 is the count
+                                                  : tr("RECENT (%1)").arg(unpinnedCount);
+            listWidget_profiles->addItem(makeSectionHeader(unpinnedTitle, qsl("unpinned")));
+        }
+
+        const bool useServerGroups = myTab && mpState->groupByServer && listWidget_profiles->viewMode() == QListView::ListMode;
+        if (!useServerGroups) {
+            for (auto* pItem : unpinnedItems) {
+                listWidget_profiles->addItem(pItem);
+            }
+        } else {
+            struct ServerGroup
+            {
+                QString key;
+                QString title;
+                QString endpoint;
+                QString iconPath;
+                QList<QListWidgetItem*> members;
+            };
+            QList<ServerGroup> groups;
+            QHash<QString, int> groupIndexByKey;
+
+            for (auto* pItem : unpinnedItems) {
+                QString canonicalTitle;
+                QString displayEndpoint;
+                QString canonicalIcon;
+                const QString key = resolveServerGroup(pItem->data(csmHostRole).toString(), pItem->data(csmPortRole).toString(), canonicalTitle, displayEndpoint, canonicalIcon);
+                auto it = groupIndexByKey.constFind(key);
+                if (it == groupIndexByKey.constEnd()) {
+                    groupIndexByKey.insert(key, static_cast<int>(groups.size()));
+                    groups.append({key, canonicalTitle, displayEndpoint, canonicalIcon, {pItem}});
+                } else {
+                    groups[*it].members.append(pItem);
+                }
+            }
+
+            for (const auto& grp : groups) {
+                if (grp.members.size() >= 2) {
+                    bool anyOpen = false;
+                    for (const auto* pChild : grp.members) {
+                        if (pChild->data(csmIsOpenRole).toBool()) {
+                            anyOpen = true;
+                            break;
+                        }
+                    }
+                    auto* pGroupHeader = new QListWidgetItem(grp.title);
+                    pGroupHeader->setData(csmRowKindRole, static_cast<int>(RowKind::ServerGroupHeader));
+                    pGroupHeader->setData(csmNameRole, QString());
+                    pGroupHeader->setData(csmGroupKeyRole, grp.key);
+                    pGroupHeader->setData(csmGroupCountRole, static_cast<int>(grp.members.size()));
+                    pGroupHeader->setData(csmGroupHasOpenRole, anyOpen);
+                    pGroupHeader->setData(csmGroupCollapsedRole, mpState->collapsedServerGroups.contains(grp.key));
+                    pGroupHeader->setData(csmHostRole, grp.endpoint);
+                    pGroupHeader->setData(csmIconPathRole, grp.iconPath);
+                    pGroupHeader->setFlags(Qt::ItemIsEnabled);
+                    listWidget_profiles->addItem(pGroupHeader);
+
+                    for (auto* pChild : grp.members) {
+                        pChild->setData(csmGroupKeyRole, grp.key);
+                        pChild->setData(csmIndentedChildRole, true);
+                        listWidget_profiles->addItem(pChild);
+                    }
+                } else {
+                    listWidget_profiles->addItem(grp.members.first());
+                }
+            }
+        }
+
+        if (myTab && !archivedItems.isEmpty()) {
+            //: Collapsible header at the bottom of My profiles for non-destructively archived profiles; %1 is the count
+            auto* pArchHeader = new QListWidgetItem(tr("Archived profiles (%1)").arg(archivedItems.size()));
+            pArchHeader->setData(csmRowKindRole, static_cast<int>(RowKind::ArchivedHeader));
+            pArchHeader->setData(csmNameRole, QString());
+            pArchHeader->setData(csmGroupKeyRole, qsl("__archived__"));
+            pArchHeader->setData(csmGroupCountRole, static_cast<int>(archivedItems.size()));
+            pArchHeader->setData(csmGroupCollapsedRole, mpState->archivedSectionCollapsed);
+            pArchHeader->setFlags(Qt::ItemIsEnabled);
+            listWidget_profiles->addItem(pArchHeader);
+            for (auto* pArchItem : archivedItems) {
+                pArchItem->setData(csmGroupKeyRole, qsl("__archived__"));
+                listWidget_profiles->addItem(pArchItem);
+            }
+        }
+    }
+}
+
+void dlgConnectionProfiles::updateQuickFiltersVisibility()
+{
+    if (!mpQuickFiltersBar || !mpPinnedFilterChip) {
+        return;
+    }
+
+    int pinnedCount = 0;
+    int openCount = 0;
+    int savedProfilesCount = 0;
+    int notesCount = 0;
+    int passwordCount = 0;
+    int recentWeekCount = 0;
+    const QDateTime nowDt = QDateTime::currentDateTime();
+    if (showingOnlyMyProfiles()) {
+        for (int i = 0, total = listWidget_profiles->count(); i < total; ++i) {
+            const auto* pItem = listWidget_profiles->item(i);
+            if (static_cast<RowKind>(pItem->data(csmRowKindRole).toInt()) != RowKind::Profile) {
+                continue;
+            }
+            if (pItem->data(csmHasSavedFolderRole).toBool()) {
+                ++savedProfilesCount;
+            }
+            if (pItem->data(csmPinnedRole).toBool()) {
+                ++pinnedCount;
+            }
+            if (pItem->data(csmIsOpenRole).toBool()) {
+                ++openCount;
+            }
+            if (pItem->data(csmHasNotesRole).toBool()) {
+                ++notesCount;
+            }
+            if (pItem->data(csmHasPasswordRole).toBool()) {
+                ++passwordCount;
+            }
+            if (const QDateTime played = pItem->data(csmLastPlayedRole).toDateTime(); played.isValid() && played.daysTo(nowDt) <= 7) {
+                ++recentWeekCount;
+            }
+        }
+    }
+
+    const bool showPinnedChip = showingOnlyMyProfiles() && (pinnedCount > 0 || mFilterPinnedOnly);
+    mpPinnedFilterChip->setVisible(showPinnedChip);
+    if (pinnedCount > 0) {
+        //: Quick filter chip above My profiles with count of pinned favorite profiles
+        mpPinnedFilterChip->setText(tr("\u2605 Pinned (%1)").arg(pinnedCount));
+    } else {
+        //: Quick filter chip above My profiles showing pinned favorites
+        mpPinnedFilterChip->setText(tr("\u2605 Pinned"));
+    }
+    if (!showPinnedChip && mFilterPinnedOnly) {
+        const QSignalBlocker blocker(mpPinnedFilterChip);
+        mpPinnedFilterChip->setChecked(false);
+        mFilterPinnedOnly = false;
+    }
+
+    const bool showOpenChip = showingOnlyMyProfiles() && (openCount > 0 || mpState->filterOpenOnly);
+    if (mpState->pOpenFilterChip) {
+        mpState->pOpenFilterChip->setVisible(showOpenChip);
+        if (openCount > 0) {
+            //: Quick filter chip above My profiles with count of currently open sessions
+            mpState->pOpenFilterChip->setText(tr("\u25cf Open (%1)").arg(openCount));
+        } else {
+            //: Quick filter chip above My profiles showing open sessions
+            mpState->pOpenFilterChip->setText(tr("\u25cf Open"));
+        }
+        if (!showOpenChip && mpState->filterOpenOnly) {
+            const QSignalBlocker blocker(mpState->pOpenFilterChip);
+            mpState->pOpenFilterChip->setChecked(false);
+            mpState->filterOpenOnly = false;
+        }
+    }
+
+    const bool showNotesChip = showingOnlyMyProfiles() && (notesCount > 0 || mpState->filterHasNotes);
+    if (mpState->pNotesFilterChip) {
+        mpState->pNotesFilterChip->setVisible(showNotesChip);
+        if (!showNotesChip && mpState->filterHasNotes) {
+            const QSignalBlocker blocker(mpState->pNotesFilterChip);
+            mpState->pNotesFilterChip->setChecked(false);
+            mpState->filterHasNotes = false;
+        }
+    }
+
+    const bool showPasswordChip = showingOnlyMyProfiles() && (passwordCount > 0 || mpState->filterHasPassword);
+    if (mpState->pPasswordFilterChip) {
+        mpState->pPasswordFilterChip->setVisible(showPasswordChip);
+        if (!showPasswordChip && mpState->filterHasPassword) {
+            const QSignalBlocker blocker(mpState->pPasswordFilterChip);
+            mpState->pPasswordFilterChip->setChecked(false);
+            mpState->filterHasPassword = false;
+        }
+    }
+
+    const bool showRecentWeekChip = showingOnlyMyProfiles() && (recentWeekCount > 0 || mpState->filterPlayedThisWeek);
+    if (mpState->pRecentWeekFilterChip) {
+        mpState->pRecentWeekFilterChip->setVisible(showRecentWeekChip);
+        if (!showRecentWeekChip && mpState->filterPlayedThisWeek) {
+            const QSignalBlocker blocker(mpState->pRecentWeekFilterChip);
+            mpState->pRecentWeekFilterChip->setChecked(false);
+            mpState->filterPlayedThisWeek = false;
+        }
+    }
+
+    const bool showGroupChip = showingOnlyMyProfiles() && (savedProfilesCount >= 2 || mpState->groupByServer);
+    if (mpState->pGroupByServerChip) {
+        mpState->pGroupByServerChip->setVisible(showGroupChip);
+    }
+
+    const bool showLiveChip = showingOnlyMyProfiles() && (savedProfilesCount > 0 || mpState->liveServerStatusEnabled);
+    if (mpState->pLiveStatusChip) {
+        mpState->pLiveStatusChip->setVisible(showLiveChip);
+    }
+
+    const bool showCount = mpState->pSearchCountLabel && hasActiveFilters();
+    mpQuickFiltersBar->setVisible(showPinnedChip || showOpenChip || showNotesChip || showPasswordChip || showRecentWeekChip || showGroupChip || showLiveChip || showCount);
+
+    // Auto-surface clickable #Tag (N) filter chips above My profiles only when personal tags are in use
+    if (mpState->pMyTagsFilterBar && mpState->pMyTagsFilterLayout) {
+        QHash<QString, QPair<QString, int>> tagCounts;
+        if (showingOnlyMyProfiles()) {
+            for (int i = 0, total = listWidget_profiles->count(); i < total; ++i) {
+                const auto* pItem = listWidget_profiles->item(i);
+                if (static_cast<RowKind>(pItem->data(csmRowKindRole).toInt()) != RowKind::Profile) {
+                    continue;
+                }
+                const QStringList itemTags = pItem->data(csmTagsRole).toStringList();
+                for (const QString& tag : itemTags) {
+                    const QString key = tag.toLower();
+                    auto& entry = tagCounts[key];
+                    if (entry.first.isEmpty()) {
+                        entry.first = tag;
+                    }
+                    ++entry.second;
+                }
+            }
+        }
+        // Drop any active tag filter that no longer exists on any profile
+        for (auto it = mpState->activeMyTags.begin(); it != mpState->activeMyTags.end();) {
+            if (!tagCounts.contains(*it)) {
+                it = mpState->activeMyTags.erase(it);
+            } else {
+                ++it;
+            }
+        }
+
+        // Rebuild chip buttons cleanly only when the tag set or counts changed
+        QList<QPair<QString, int>> sortedTags = tagCounts.values();
+        std::sort(sortedTags.begin(), sortedTags.end(), [](const auto& a, const auto& b) {
+            if (a.second != b.second) {
+                return a.second > b.second;
+            }
+            return a.first.compare(b.first, Qt::CaseInsensitive) < 0;
+        });
+
+        bool needsRebuild = (sortedTags.size() != mpState->myTagFilterChips.size());
+        if (!needsRebuild) {
+            for (int idx = 0; idx < sortedTags.size(); ++idx) {
+                const QString expectedText = qsl("#%1 (%2)").arg(sortedTags.at(idx).first).arg(sortedTags.at(idx).second);
+                if (mpState->myTagFilterChips.at(idx).first != sortedTags.at(idx).first.toLower() || !mpState->myTagFilterChips.at(idx).second
+                    || mpState->myTagFilterChips.at(idx).second->text() != expectedText) {
+                    needsRebuild = true;
+                    break;
+                }
+            }
+        }
+
+        if (needsRebuild) {
+            while (QLayoutItem* pOld = mpState->pMyTagsFilterLayout->takeAt(0)) {
+                delete pOld->widget();
+                delete pOld;
+            }
+            mpState->myTagFilterChips.clear();
+            for (const auto& entry : sortedTags) {
+                const QString key = entry.first.toLower();
+                auto* pChip = new QToolButton(mpState->pMyTagsFilterBar);
+                pChip->setObjectName(qsl("connectionTagFilterChip_%1").arg(key));
+                pChip->setCheckable(true);
+                pChip->setProperty(scmProp_filterChip, true);
+                pChip->setText(qsl("#%1 (%2)").arg(entry.first).arg(entry.second));
+                //: Tooltip for a personal tag filter chip above My profiles; %1 is the tag name
+                pChip->setToolTip(utils::richText(tr("Show only profiles tagged \"%1\".").arg(entry.first)));
+                pChip->setChecked(mpState->activeMyTags.contains(key));
+                mpState->pMyTagsFilterLayout->addWidget(pChip);
+                mpState->myTagFilterChips.append({key, pChip});
+                connect(pChip, &QToolButton::toggled, this, [this, key](const bool checked) {
+                    if (checked) {
+                        mpState->activeMyTags.insert(key);
+                    } else {
+                        mpState->activeMyTags.remove(key);
+                    }
+                    applyFilterVisibility();
+                });
+            }
+            uiDesign::keepClickFocusOffControls(mpState->pMyTagsFilterBar);
+        }
+        mpState->pMyTagsFilterBar->setVisible(showingOnlyMyProfiles() && !sortedTags.isEmpty());
+    }
+
+    if (mpState->pDiscoverFacetsBar) {
+        const bool showDiscoverFacets = !showingOnlyMyProfiles();
+        mpState->pDiscoverFacetsBar->setVisible(showDiscoverFacets);
+        if (mpState->pResetFacetsButton) {
+            mpState->pResetFacetsButton->setVisible(showDiscoverFacets && mpState->hasDiscoverFacets());
+        }
+    }
+}
+
+void dlgConnectionProfiles::updateInspectorPinButton(const QString& profileName)
+{
+    if (!mpInspectorPinButton) {
+        return;
+    }
+    const QString folder = profileFolderPath(MudletApp::getMudletPath(enums::profilesPath), profileName);
+    const bool canPin = !profileName.isEmpty() && profileName != scmSelfTestProfile && !folder.isEmpty() && QDir(folder).exists();
+    mpInspectorPinButton->setEnabled(canPin);
+
+    const bool pinned = canPin && isProfilePinned(profileName);
+    const QSignalBlocker blocker(mpInspectorPinButton);
+    mpInspectorPinButton->setChecked(pinned);
+    //: Inspector header toggle button showing pinned vs unpinned state
+    mpInspectorPinButton->setText(pinned ? tr("\u2605 Pinned") : tr("\u2606 Pin"));
+    //: Accessible name for the pin button when a profile is already pinned vs not pinned
+    mpInspectorPinButton->setAccessibleName(pinned ? tr("Unpin profile") : tr("Pin profile"));
+    //: Tooltip for the pin button depending on whether the profile is currently pinned
+    mpInspectorPinButton->setToolTip(utils::richText(pinned ? tr("Remove this profile from your pinned favorites.") : tr("Pin this profile to the top of My profiles.")));
+
+    if (mpState && mpState->pInspectorArchiveButton) {
+        const bool isCatalog = !profileName.isEmpty() && profileName != scmSelfTestProfile && TGameDetails::findGame(profileName) != TGameDetails::scmDefaultGames.end();
+        if (canPin) {
+            const bool archived = isProfileArchivedOnDisk(profileName);
+            mpState->pInspectorArchiveButton->setEnabled(true);
+            mpState->pInspectorArchiveButton->setVisible(true);
+            //: Inspector header button to archive or unarchive the selected saved profile
+            mpState->pInspectorArchiveButton->setText(archived ? tr("Unarchive") : tr("Archive"));
+            mpState->pInspectorArchiveButton->setToolTip(
+                    utils::richText(archived ? tr("Move this profile back into your active profiles list.") : tr("Move this profile to the collapsible Archived section without deleting any files.")));
+        } else if (!showingOnlyMyProfiles() && isCatalog) {
+            mpState->pInspectorArchiveButton->setEnabled(true);
+            mpState->pInspectorArchiveButton->setVisible(true);
+            //: Inspector header button on Featured Games to hide an unwanted catalog game from the directory
+            mpState->pInspectorArchiveButton->setText(tr("Hide"));
+            mpState->pInspectorArchiveButton->setToolTip(utils::richText(tr("Hide this game from Featured Games. You can restore hidden games at any time.")));
+        } else {
+            mpState->pInspectorArchiveButton->setEnabled(false);
+            mpState->pInspectorArchiveButton->setVisible(false);
+        }
+    }
+    if (mpState && mpState->pInspectorMoreButton) {
+        const bool canShowMore = !profileName.isEmpty() && profileName != scmSelfTestProfile;
+        mpState->pInspectorMoreButton->setEnabled(canShowMore);
+        mpState->pInspectorMoreButton->setVisible(canShowMore);
+    }
+}
+
+QStringList dlgConnectionProfiles::extractNoteUrls(const QString& text)
+{
+    QStringList urls;
+    if (text.isEmpty()) {
+        return urls;
+    }
+    static const QRegularExpression urlRe(qsl("https?://[^\\s<>\"'`\\]\\}\\;]+"), QRegularExpression::CaseInsensitiveOption);
+    QRegularExpressionMatchIterator it = urlRe.globalMatch(text);
+    while (it.hasNext() && urls.size() < 12) {
+        QString raw = it.next().captured(0);
+        // Strip common trailing prose punctuation and unmatched closing parens.
+        while (!raw.isEmpty()) {
+            const QChar last = raw.back();
+            if (last == QLatin1Char('.') || last == QLatin1Char(',') || last == QLatin1Char(':') || last == QLatin1Char('!') || last == QLatin1Char('?')) {
+                raw.chop(1);
+            } else if (last == QLatin1Char(')') && raw.count(QLatin1Char(')')) > raw.count(QLatin1Char('('))) {
+                raw.chop(1);
+            } else {
+                break;
+            }
+        }
+        const QUrl parsed(raw);
+        if (!parsed.isValid() || parsed.host().isEmpty()) {
+            continue;
+        }
+        const QString scheme = parsed.scheme().toLower();
+        if (scheme != qsl("http") && scheme != qsl("https")) {
+            continue;
+        }
+        if (!urls.contains(raw)) {
+            urls.append(raw);
+        }
+    }
+    return urls;
+}
+
+void dlgConnectionProfiles::refreshPersonalNoteLinks(const QString& notesText)
+{
+    if (!mpState || !mpState->pNoteLinksBar || !mpState->pNoteLinksLayout) {
+        return;
+    }
+    const QStringList urls = extractNoteUrls(notesText);
+    if (urls == mpState->lastRenderedNoteLinks) {
+        mpState->pNoteLinksBar->setVisible(!urls.isEmpty());
+        return;
+    }
+    mpState->lastRenderedNoteLinks = urls;
+
+    while (mpState->pNoteLinksLayout->count() > 0) {
+        QLayoutItem* pItem = mpState->pNoteLinksLayout->takeAt(0);
+        if (pItem->widget()) {
+            pItem->widget()->deleteLater();
+        }
+        delete pItem;
+    }
+
+    if (urls.isEmpty()) {
+        mpState->pNoteLinksBar->hide();
+        return;
+    }
+
+    for (int i = 0; i < urls.size(); ++i) {
+        const QString& urlStr = urls.at(i);
+        const QUrl parsed(urlStr);
+        QString shortLabel = parsed.host();
+        const QString path = parsed.path();
+        if (!path.isEmpty() && path != qsl("/")) {
+            shortLabel += path;
+        }
+        if (shortLabel.size() > 38) {
+            shortLabel = shortLabel.left(37) + QStringLiteral("\u2026");
+        }
+        auto* pChip = new QToolButton(mpState->pNoteLinksBar);
+        pChip->setObjectName(qsl("connectionNoteLink_%1").arg(i));
+        pChip->setProperty(scmProp_noteLinkChip, true);
+        pChip->setProperty("noteLinkUrl", urlStr);
+        pChip->setCursor(Qt::PointingHandCursor);
+        pChip->setText(qsl("\u2197 %1").arg(shortLabel));
+        //: Accessible name for a clickable link chip extracted from Personal notes; %1 is the full URL
+        pChip->setAccessibleName(tr("Open link %1").arg(urlStr));
+        //: Tooltip for a clickable link chip extracted from Personal notes; %1 is the full URL
+        pChip->setToolTip(utils::richText(tr("Open %1 in your browser").arg(urlStr)));
+        connect(pChip, &QToolButton::clicked, this, [urlStr]() {
+            QDesktopServices::openUrl(QUrl(urlStr));
+        });
+        mpState->pNoteLinksLayout->addWidget(pChip);
+    }
+    mpState->pNoteLinksBar->show();
+}
+
+void dlgConnectionProfiles::focusQuickConnect()
+{
+    dismissTutorialInvitation();
+    revealConnectionDetails();
+    if (mpState && mpState->pQuickConnectBar && mpState->pQuickConnectInput) {
+        mpState->pQuickConnectBar->show();
+        mpState->pQuickConnectInput->setFocus();
+        mpState->pQuickConnectInput->selectAll();
+    }
+}
+
+/*static*/ QString dlgConnectionProfiles::suggestAltProfileName(const QString& sourceGame, const QString& characterName, const QStringList& takenNames)
+{
+    const QString gameClean = sourceGame.trimmed();
+    const QString charClean = characterName.trimmed();
+    //: Default suffix for an alt character profile when no character name has been entered yet; %1 is the game name
+    QString base = charClean.isEmpty() ? tr("%1 - Alt").arg(gameClean) : qsl("%1 - %2").arg(gameClean, charClean);
+    for (QChar bad = MudletApp::firstInvalidProfileNameChar(base); !bad.isNull(); bad = MudletApp::firstInvalidProfileNameChar(base)) {
+        base.remove(bad);
+    }
+    base = base.trimmed();
+    if (base.isEmpty()) {
+        base = qsl("Alt");
+    }
+
+    auto isTaken = [&takenNames](const QString& candidate) {
+        return takenNames.contains(candidate, Qt::CaseInsensitive) || signInRemovalPending(candidate);
+    };
+    if (!isTaken(base)) {
+        return base;
+    }
+    int suffix = 2;
+    QString candidate;
+    do {
+        candidate = qsl("%1 %2").arg(base).arg(suffix++);
+    } while (isTaken(candidate));
+    return candidate;
+}
+
+bool dlgConnectionProfiles::createCharacterAltProfile(const QString& sourceProfile, const QString& profileName, const QString& characterName, const bool copySettings, QString* pError)
+{
+    const QString trimmedName = profileName.trimmed();
+    const QString trimmedChar = characterName.trimmed();
+    if (trimmedName.isEmpty()) {
+        if (pError) {
+            //: Validation error in Add character / alt dialog when profile name is blank
+            *pError = tr("Please enter a profile name.");
+        }
+        return false;
+    }
+    if (const QChar bad = MudletApp::firstInvalidProfileNameChar(trimmedName); !bad.isNull()) {
+        if (pError) {
+            //: Validation error in Add character / alt dialog when profile name contains a disallowed character; %1 is the character
+            *pError = tr("Character \"%1\" is not permitted in a profile name.").arg(bad);
+        }
+        return false;
+    }
+    if (trimmedName == scmSelfTestProfile) {
+        if (pError) {
+            //: Validation error in Add character / alt dialog when user picks the reserved self-test profile name
+            *pError = tr("\"%1\" is reserved by Mudlet.").arg(scmSelfTestProfile);
+        }
+        return false;
+    }
+
+    const QString profilesRoot = MudletApp::getMudletPath(enums::profilesPath);
+    const QStringList existingOnDisk = QDir(profilesRoot).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    if (existingOnDisk.contains(trimmedName, Qt::CaseInsensitive) || mProfileList.contains(trimmedName, Qt::CaseInsensitive) || signInRemovalPending(trimmedName)) {
+        if (pError) {
+            //: Validation error in Add character / alt dialog when a profile with the chosen name already exists; %1 is profile name
+            *pError = tr("A profile named \"%1\" already exists.").arg(trimmedName);
+        }
+        return false;
+    }
+
+    QString host = readProfileData(sourceProfile, qsl("url")).trimmed();
+    QString port = readProfileData(sourceProfile, qsl("port")).trimmed();
+    QString ssl = readProfileData(sourceProfile, qsl("ssl_tsl")).trimmed();
+    QString website = readProfileData(sourceProfile, qsl("website")).trimmed();
+    const QString discordApp = readProfileData(sourceProfile, qsl("discordApplicationId")).trimmed();
+    const QString discordInvite = readProfileData(sourceProfile, qsl("discordInviteURL")).trimmed();
+
+    if (const auto catIt = TGameDetails::findGame(sourceProfile); catIt != TGameDetails::scmDefaultGames.end()) {
+        if (host.isEmpty()) {
+            host = catIt->hostUrl;
+        }
+        if (port.isEmpty()) {
+            port = QString::number(catIt->port);
+        }
+        if (ssl.isEmpty()) {
+            ssl = QString::number(catIt->tlsEnabled ? Qt::Checked : Qt::Unchecked);
+        }
+        if (website.isEmpty()) {
+            website = catIt->websiteInfo;
+        }
+    }
+
+    const QString newProfilePath = MudletApp::getMudletPath(enums::profileHomePath, trimmedName);
+    if (!QDir().mkpath(newProfilePath)) {
+        if (pError) {
+            //: Error in Add character / alt dialog when creating the new profile folder on disk failed
+            *pError = tr("Could not create the new profile folder on your computer.");
+        }
+        return false;
+    }
+
+    if (!host.isEmpty()) {
+        writeProfileData(trimmedName, qsl("url"), host);
+    }
+    if (!port.isEmpty()) {
+        writeProfileData(trimmedName, qsl("port"), port);
+    }
+    writeProfileData(trimmedName, qsl("ssl_tsl"), ssl.isEmpty() ? QString::number(Qt::Unchecked) : ssl);
+    if (!trimmedChar.isEmpty()) {
+        writeProfileData(trimmedName, qsl("login"), trimmedChar);
+    }
+    if (!website.isEmpty()) {
+        writeProfileData(trimmedName, qsl("website"), website);
+    }
+    if (!discordApp.isEmpty()) {
+        writeProfileData(trimmedName, qsl("discordApplicationId"), discordApp);
+    }
+    if (!discordInvite.isEmpty()) {
+        writeProfileData(trimmedName, qsl("discordInviteURL"), discordInvite);
+    }
+
+    const QString sourceFolder = profileFolderPath(profilesRoot, sourceProfile);
+    const bool sourceOnDisk = !sourceFolder.isEmpty() && QDir(sourceFolder).exists();
+    if (copySettings && sourceOnDisk) {
+        copyProfileSettingsOnly(sourceProfile, trimmedName);
+        const QStringList sourceTags = readProfileTags(sourceProfile);
+        if (!sourceTags.isEmpty()) {
+            writeProfileData(trimmedName, qsl("tags"), serializeProfileTags(sourceTags));
+        }
+    }
+
+    if (!mProfileList.contains(trimmedName, Qt::CaseInsensitive)) {
+        mProfileList << trimmedName;
+    }
+
+    dismissTutorialInvitation();
+    if (mpTabBar && !mpTabBar->isHidden() && mpTabBar->currentIndex() != scmMyGamesTab) {
+        mpTabBar->setCurrentIndex(scmMyGamesTab);
+    } else {
+        fillout_form();
+    }
+
+    const auto items = findData(*listWidget_profiles, trimmedName, csmNameRole);
+    if (!items.isEmpty()) {
+        listWidget_profiles->setCurrentItem(items.first());
+        slot_itemClicked(items.first());
+    }
+
+    //: Confirmation shown in Profile Manager after creating a new character / alt profile; %1 is new profile name, %2 is source game name
+    showNotification(tr("Created \"%1\" for %2.").arg(trimmedName, sourceProfile), notificationAreaIconLabelInformation);
+    return true;
+}
+
+void dlgConnectionProfiles::showAddCharacterAltDialog(const QString& sourceProfile)
+{
+    const QString source = sourceProfile.isEmpty() ? selectedProfileName() : sourceProfile;
+    if (source.isEmpty() || source == scmSelfTestProfile) {
+        return;
+    }
+
+    const QString profilesRoot = MudletApp::getMudletPath(enums::profilesPath);
+    const QStringList takenNames = QDir(profilesRoot).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name) + mProfileList;
+    const QString sourceFolder = profileFolderPath(profilesRoot, source);
+    const bool sourceOnDisk = !sourceFolder.isEmpty() && QDir(sourceFolder).exists();
+
+    auto* pDlg = new QDialog(this);
+    pDlg->setObjectName(qsl("connectionAddAltDialog"));
+    pDlg->setAttribute(Qt::WA_DeleteOnClose, true);
+    //: Window title of the Add character / alt dialog in Profile Manager; %1 is the game or source profile name
+    pDlg->setWindowTitle(tr("Add character / alt \u2014 %1").arg(source));
+    pDlg->setModal(true);
+    pDlg->resize(460, 250);
+
+    const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+    const QColor mutedInk = uiDesign::readableOn(tokens.page, tokens.mutedText, tokens.text, uiDesign::scmTextMinimumRatio);
+    const QColor errInk = uiDesign::readableOn(tokens.page, uiDesign::errorInk(tokens), tokens.text, uiDesign::scmTextMinimumRatio);
+    pDlg->setStyleSheet(uiDesign::inputStyleSheet(tokens, uiDesign::inputContentHeight(pDlg)) + uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(pDlg))
+                        + uiDesign::choiceStyleSheet(tokens)
+                        + qsl("QDialog#connectionAddAltDialog { background-color: %1; color: %2; }"
+                              "QLabel#connectionAddAltSubtitle { color: %3; font-size: %4pt; }"
+                              "QLabel#connectionAddAltErrorLabel { color: %5; font-size: %4pt; }")
+                                  .arg(tokens.page.name(), tokens.text.name(), mutedInk.name(), QString::number(uiDesign::typeSize(uiDesign::TypeStep::Caption)), errInk.name()));
+
+    auto* pLayout = new QVBoxLayout(pDlg);
+    pLayout->setContentsMargins(14, 12, 14, 14);
+    pLayout->setSpacing(10);
+
+    //: Subtitle explaining what Add character / alt creates; %1 is the source game name
+    auto* pSub = new QLabel(tr("Creates a profile on My profiles using %1's server address, port, and TLS setting so characters group cleanly together.").arg(source), pDlg);
+    pSub->setObjectName(qsl("connectionAddAltSubtitle"));
+    pSub->setWordWrap(true);
+    pLayout->addWidget(pSub);
+
+    auto* pGrid = new QGridLayout();
+    pGrid->setHorizontalSpacing(8);
+    pGrid->setVerticalSpacing(6);
+    pGrid->setColumnStretch(1, 1);
+
+    //: Label for the character name input in the Add character / alt dialog
+    auto* pCharLbl = new QLabel(tr("Character name:"), pDlg);
+    auto* pCharEdit = new QLineEdit(pDlg);
+    pCharEdit->setObjectName(qsl("connectionAddAltCharacterEdit"));
+    //: Placeholder inside the character name input in Add character / alt dialog
+    pCharEdit->setPlaceholderText(tr("Optional login name (e.g. Gandalf)"));
+    pCharLbl->setBuddy(pCharEdit);
+
+    //: Label for the new profile name input in the Add character / alt dialog
+    auto* pProfLbl = new QLabel(tr("Profile name:"), pDlg);
+    auto* pProfEdit = new QLineEdit(pDlg);
+    pProfEdit->setObjectName(qsl("connectionAddAltProfileEdit"));
+    pProfEdit->setText(suggestAltProfileName(source, QString(), takenNames));
+    pProfLbl->setBuddy(pProfEdit);
+
+    pGrid->addWidget(pCharLbl, 0, 0);
+    pGrid->addWidget(pCharEdit, 0, 1);
+    pGrid->addWidget(pProfLbl, 1, 0);
+    pGrid->addWidget(pProfEdit, 1, 1);
+    pLayout->addLayout(pGrid);
+
+    QCheckBox* pCopySettingsCheck = nullptr;
+    if (sourceOnDisk) {
+        //: Checkbox in Add character / alt dialog to copy triggers, aliases, scripts, and settings from the source profile
+        pCopySettingsCheck = new QCheckBox(tr("Copy triggers, scripts, and settings from %1").arg(source), pDlg);
+        pCopySettingsCheck->setObjectName(qsl("connectionAddAltCopySettingsCheck"));
+        pCopySettingsCheck->setChecked(true);
+        pLayout->addWidget(pCopySettingsCheck);
+    }
+
+    auto* pErrLbl = new QLabel(pDlg);
+    pErrLbl->setObjectName(qsl("connectionAddAltErrorLabel"));
+    pErrLbl->setWordWrap(true);
+    pErrLbl->hide();
+    pLayout->addWidget(pErrLbl);
+
+    auto* pBtnRow = new QHBoxLayout();
+    pBtnRow->addStretch();
+    //: Cancel button in the Add character / alt dialog
+    auto* pCancelBtn = new QPushButton(tr("Cancel"), pDlg);
+    pCancelBtn->setObjectName(qsl("connectionAddAltCancelBtn"));
+    connect(pCancelBtn, &QPushButton::clicked, pDlg, &QDialog::reject);
+    pBtnRow->addWidget(pCancelBtn);
+
+    //: Primary submit button in the Add character / alt dialog
+    auto* pCreateBtn = new QPushButton(tr("Create character"), pDlg);
+    pCreateBtn->setObjectName(qsl("connectionAddAltCreateBtn"));
+    pCreateBtn->setProperty(uiDesign::scmProp_primaryButton, true);
+    pCreateBtn->setDefault(true);
+    pBtnRow->addWidget(pCreateBtn);
+    pLayout->addLayout(pBtnRow);
+
+    auto pUserEditedProfile = std::make_shared<bool>(false);
+    connect(pProfEdit, &QLineEdit::textEdited, pDlg, [pUserEditedProfile, pErrLbl]() {
+        *pUserEditedProfile = true;
+        pErrLbl->hide();
+    });
+    connect(pCharEdit, &QLineEdit::textChanged, pDlg, [source, takenNames, pProfEdit, pUserEditedProfile, pErrLbl](const QString& text) {
+        pErrLbl->hide();
+        if (!*pUserEditedProfile) {
+            const QSignalBlocker blocker(pProfEdit);
+            pProfEdit->setText(suggestAltProfileName(source, text, takenNames));
+        }
+    });
+    connect(pCreateBtn, &QPushButton::clicked, pDlg, [this, pDlg, source, pCharEdit, pProfEdit, pCopySettingsCheck, pErrLbl]() {
+        QString err;
+        const bool copySettings = pCopySettingsCheck && pCopySettingsCheck->isChecked();
+        if (createCharacterAltProfile(source, pProfEdit->text(), pCharEdit->text(), copySettings, &err)) {
+            pDlg->accept();
+        } else {
+            pErrLbl->setText(err);
+            pErrLbl->show();
+            pProfEdit->setFocus();
+            pProfEdit->selectAll();
+        }
+    });
+
+    uiDesign::keepClickFocusOffControls(pDlg);
+    pCharEdit->setFocus();
+    pDlg->show();
+}
+
+void dlgConnectionProfiles::updateTabLabels()
+{
+    const QStringList onDiskProfiles = QDir(MudletApp::getMudletPath(enums::profilesPath)).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    const auto deletedDefaultMuds = MudletApp::getQSettings()->value(qsl("deletedDefaultMuds"), QStringList()).toStringList();
+
+    // Cross-reference saved profiles on disk against built-in catalog games by name or normalized host:port
+    mpState->catalogSavedProfiles.clear();
+    struct SavedEndpoint
+    {
+        QString name;
+        QString hostLower;
+        QString port;
+    };
+    QList<SavedEndpoint> savedEndpoints;
+    savedEndpoints.reserve(onDiskProfiles.size());
+    for (const QString& prof : onDiskProfiles) {
+        if (prof == scmSelfTestProfile) {
+            continue;
+        }
+        QString host = readProfileData(prof, qsl("url")).trimmed().toLower();
+        QString port = readProfileData(prof, qsl("port")).trimmed();
+        if (const auto it = TGameDetails::findGame(prof, Qt::CaseInsensitive); it != TGameDetails::scmDefaultGames.end()) {
+            if (host.isEmpty()) {
+                host = it->hostUrl.trimmed().toLower();
+            }
+            if (port.isEmpty()) {
+                port = QString::number(it->port);
+            }
+        }
+        savedEndpoints.append({prof, host, port});
+    }
+
+    int catalogCount = 0;
+    const QStringList hiddenGames = hiddenCatalogGamesList();
+    for (const auto& game : TGameDetails::scmDefaultGames) {
+        if (game.name == scmSelfTestProfile && deletedDefaultMuds.contains(game.name)) {
+            continue;
+        }
+        if (game.name != scmSelfTestProfile && catalogGameHasCardArt(game) && !hiddenGames.contains(game.name, Qt::CaseInsensitive)) {
+            ++catalogCount;
+        }
+
+        QStringList hostCandidates{game.hostUrl.trimmed().toLower()};
+        for (const QString& alt : game.alternateHostUrls) {
+            const QString normalized = alt.trimmed().toLower();
+            if (!normalized.isEmpty()) {
+                hostCandidates.append(normalized);
+            }
+        }
+        const QString gamePort = QString::number(game.port);
+        QStringList matches;
+        for (const auto& ep : savedEndpoints) {
+            const bool nameMatch = (ep.name.compare(game.name, Qt::CaseInsensitive) == 0);
+            const bool endpointMatch = !ep.hostLower.isEmpty() && hostCandidates.contains(ep.hostLower) && (ep.port.isEmpty() || ep.port == gamePort);
+            if (nameMatch || endpointMatch) {
+                matches.append(ep.name);
+            }
+        }
+        if (!matches.isEmpty()) {
+            mpState->catalogSavedProfiles.insert(game.name.toLower(), matches);
+        }
+    }
+
+    if (mpTabBar) {
+        //: Tab showing the user's own saved profiles with live count
+        mpTabBar->setTabText(scmMyGamesTab, tr("My profiles (%1)").arg(savedEndpoints.size()));
+        //: Tab showing Mudlet's built-in featured games with live count
+        mpTabBar->setTabText(scmAllGamesTab, tr("Featured Games (%1)").arg(catalogCount));
+    }
+
+    if (mpState->pSearchInput) {
+        if (showingOnlyMyProfiles()) {
+            //: Placeholder text in the live filter input on My profiles
+            mpState->pSearchInput->setPlaceholderText(tr("Filter profiles..."));
+        } else {
+            //: Placeholder text in the live filter input on Discover games; %1 is the number of catalog games
+            mpState->pSearchInput->setPlaceholderText(tr("Search %1 games...").arg(catalogCount));
+        }
+    }
+}
+
+void dlgConnectionProfiles::updateItemAccessibleText(QListWidgetItem* pItem) const
+{
+    if (!pItem) {
+        return;
+    }
+    const QString name = pItem->data(csmNameRole).toString();
+    if (name.isEmpty()) {
+        return;
+    }
+
+    QStringList parts;
+    parts << name;
+
+    if (pItem->data(csmPinnedRole).toBool()) {
+        //: Screen-reader fragment for a pinned favorite profile
+        parts << tr("pinned");
+    }
+    if (pItem->data(csmArchivedRole).toBool()) {
+        //: Screen-reader fragment for a non-destructively archived profile
+        parts << tr("archived");
+    }
+    if (pItem->data(csmIsOpenRole).toBool()) {
+        //: Screen-reader fragment for a profile currently open in Mudlet
+        parts << tr("currently open");
+    }
+    if (pItem->data(csmTlsRole).toBool()) {
+        //: Screen-reader fragment for a TLS-encrypted connection
+        parts << tr("TLS");
+    }
+    if (pItem->data(csmAutoLoginRole).toBool()) {
+        //: Screen-reader fragment for a profile configured to open automatically on startup
+        parts << tr("auto-open");
+    }
+    if (pItem->data(csmOwnUiRole).toBool()) {
+        //: Screen-reader fragment for a game that provides its own Mudlet interface
+        parts << tr("built-in interface");
+    }
+    const int savedCount = pItem->data(csmSavedCountRole).toInt();
+    if (savedCount == 1) {
+        //: Screen-reader fragment on a Discover game when the user already has 1 saved profile for it
+        parts << tr("saved");
+    } else if (savedCount > 1) {
+        //: Screen-reader fragment on a Discover game when the user has multiple saved profiles for it
+        parts << tr("%1 saved profiles").arg(savedCount);
+    }
+    const QDateTime lastPlayed = pItem->data(csmLastPlayedRole).toDateTime();
+    if (lastPlayed.isValid()) {
+        //: Screen-reader fragment for when a profile was last played; %1 is a relative time such as "14m ago"
+        parts << tr("last played %1").arg(formatRelativeTimestamp(lastPlayed));
+    }
+    const QString host = pItem->data(csmHostRole).toString();
+    const QString port = pItem->data(csmPortRole).toString();
+    if (!host.isEmpty() && !port.isEmpty()) {
+        //: Screen-reader fragment stating the server address and port
+        parts << tr("%1 port %2").arg(host, port);
+    } else if (!host.isEmpty()) {
+        parts << host;
+    }
+    const QString login = pItem->data(csmLoginRole).toString();
+    if (!login.isEmpty()) {
+        //: Screen-reader fragment stating the character login name
+        parts << tr("character %1").arg(login);
+    }
+    const QStringList tags = pItem->data(csmTagsRole).toStringList();
+    if (!tags.isEmpty()) {
+        //: Screen-reader fragment stating personal tags assigned to this profile
+        parts << tr("tags %1").arg(tags.join(qsl(", ")));
+    }
+
+    pItem->setData(Qt::AccessibleTextRole, parts.join(qsl(", ")));
+}
+
+void dlgConnectionProfiles::updateConnectButtonAppearance(const QString& profileName)
+{
+    if (!connect_button || mKeychainWaitShown) {
+        return;
+    }
+    if (!profileName.isEmpty() && HostManager::self() && HostManager::self()->getHost(profileName)) {
+        connect_button->setEnabled(true);
+        //: Primary action button label when the selected profile is already running in Mudlet
+        connect_button->setText(tr("Switch to tab"));
+        //: Tooltip on the primary action button when the selected profile is already open
+        connect_button->setToolTip(utils::richText(tr("Switch straight to this profile's open tab in Mudlet.")));
+        //: Screen-reader description of the primary action button when the profile is already open
+        connect_button->setAccessibleDescription(tr("Switch to the already-open tab for this profile."));
+        return;
+    }
+
+    const QString folder = profileFolderPath(MudletApp::getMudletPath(enums::profilesPath), profileName);
+    const bool hasFolder = !folder.isEmpty() && QDir(folder).exists();
+    const bool isCatalog = !profileName.isEmpty() && TGameDetails::findGame(profileName) != TGameDetails::scmDefaultGames.end();
+    if (!showingOnlyMyProfiles() && isCatalog && !hasFolder && profileName != scmSelfTestProfile) {
+        //: Primary action button label when connecting to a catalog game that has no saved profile yet
+        connect_button->setText(tr("Add & Connect"));
+    } else {
+        connect_button->setText(tr("Connect"));
+    }
+}
+
+void dlgConnectionProfiles::updateJumpToSavedControl(const QString& profileName)
+{
+    if (!mpState->pSavedBannerFrame || !mpState->pSavedBannerLabel) {
+        return;
+    }
+    if (showingOnlyMyProfiles() || !welcome_message->isHidden() || profileName.isEmpty()) {
+        mpState->pSavedBannerFrame->hide();
+        mpState->jumpTargetProfiles.clear();
+        return;
+    }
+    const QStringList saved = mpState->catalogSavedProfiles.value(profileName.toLower());
+    if (saved.isEmpty()) {
+        mpState->pSavedBannerFrame->hide();
+        mpState->jumpTargetProfiles.clear();
+        return;
+    }
+
+    mpState->jumpTargetProfiles = saved;
+    if (saved.size() == 1) {
+        //: Banner shown in Discover games when the user already has one saved profile for the selected game; %1 is the profile name
+        mpState->pSavedBannerLabel->setText(tr("Already saved as \"%1\".").arg(saved.first()));
+    } else {
+        //: Banner shown in Discover games when the user already has multiple saved profiles for the selected game; %1 is the count
+        mpState->pSavedBannerLabel->setText(tr("You have %1 saved profiles for this server.").arg(saved.size()));
+    }
+    mpState->pSavedBannerFrame->show();
+}
+
+bool dlgConnectionProfiles::createProfileBackupSnapshot(const QString& profileName, QString* pBackupPath, QString* pError)
+{
+    if (profileName.isEmpty() || profileName == scmSelfTestProfile) {
+        if (pError) {
+            //: Error when attempting to create a backup snapshot for an invalid or self-test profile
+            *pError = tr("Select a saved profile first.");
+        }
+        return false;
+    }
+    const QString backupsRoot = QDir(MudletApp::getMudletPath(enums::mainPath)).filePath(qsl("profile-backups"));
+    if (!QDir().mkpath(backupsRoot)) {
+        if (pError) {
+            //: Error when the profile-backups directory could not be created
+            *pError = tr("Could not create backup directory.");
+        }
+        return false;
+    }
+    QString safeName = profileName;
+    safeName.replace(QRegularExpression(qsl("[^A-Za-z0-9._-]+")), qsl("_"));
+    const QString stamp = QDateTime::currentDateTime().toString(qsl("yyyyMMdd-HHmmss"));
+    const QString archivePath = QDir(backupsRoot).filePath(qsl("%1-%2.zip").arg(safeName, stamp));
+    if (!exportProfileFolderToZip(profileName, archivePath, pError)) {
+        return false;
+    }
+    if (pBackupPath) {
+        *pBackupPath = archivePath;
+    }
+    return true;
+}
+
+QStringList dlgConnectionProfiles::listProfileBackupSnapshots(const QString& profileName) const
+{
+    if (profileName.isEmpty()) {
+        return {};
+    }
+    const QString backupsRoot = QDir(MudletApp::getMudletPath(enums::mainPath)).filePath(qsl("profile-backups"));
+    const QDir dir(backupsRoot);
+    if (!dir.exists()) {
+        return {};
+    }
+    QString safeName = profileName;
+    safeName.replace(QRegularExpression(qsl("[^A-Za-z0-9._-]+")), qsl("_"));
+    const QStringList entries = dir.entryList({qsl("%1-*.zip").arg(safeName)}, QDir::Files, QDir::Time);
+    QStringList paths;
+    paths.reserve(entries.size());
+    for (const QString& fileName : entries) {
+        paths.append(dir.filePath(fileName));
+    }
+    return paths;
+}
+
+void dlgConnectionProfiles::showRestoreBackupSnapshotDialog(const QString& profileName)
+{
+    const QStringList snapshots = listProfileBackupSnapshots(profileName);
+    if (snapshots.isEmpty()) {
+        //: Informational message when a user opens Restore snapshot with no backups saved yet; %1 is profile name
+        showNotification(tr("No backup snapshots found for \"%1\" yet.").arg(profileName), notificationAreaIconLabelInformation);
+        return;
+    }
+
+    QDialog dlg(this);
+    dlg.setObjectName(qsl("connectionRestoreSnapshotDialog"));
+    //: Window title for the Profile Manager backup snapshot restore dialog; %1 is profile name
+    dlg.setWindowTitle(tr("Restore Backup Snapshot \u2014 %1").arg(profileName));
+    dlg.resize(480, 320);
+
+    const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+    dlg.setStyleSheet(uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(&dlg)) + uiDesign::itemRowStyleSheet(qsl("QListWidget#connectionSnapshotList"), tokens, tokens.pane, 0)
+                      + qsl("QDialog#connectionRestoreSnapshotDialog { background-color: %1; color: %2; }").arg(tokens.page.name(), tokens.text.name()));
+
+    auto* pRoot = new QVBoxLayout(&dlg);
+    pRoot->setContentsMargins(14, 14, 14, 14);
+    pRoot->setSpacing(10);
+
+    //: Explanation label in the backup snapshot restore dialog
+    auto* pIntro = new QLabel(tr("Choose a timestamped snapshot to import into Mudlet (passwords are never modified):"), &dlg);
+    pIntro->setWordWrap(true);
+    pRoot->addWidget(pIntro);
+
+    auto* pList = new QListWidget(&dlg);
+    pList->setObjectName(qsl("connectionSnapshotList"));
+    for (const QString& path : snapshots) {
+        const QFileInfo fi(path);
+        const qint64 kb = qMax<qint64>(1, (fi.size() + 1023) / 1024);
+        auto* pItem = new QListWidgetItem(qsl("%1  (%2 KB \u00b7 %3)").arg(fi.fileName()).arg(kb).arg(fi.lastModified().toString(qsl("yyyy-MM-dd HH:mm"))), pList);
+        pItem->setData(Qt::UserRole, path);
+    }
+    pList->setCurrentRow(0);
+    pRoot->addWidget(pList, 1);
+
+    auto* pBtns = new QHBoxLayout();
+    pBtns->addStretch();
+    //: Cancel button in the restore backup snapshot dialog
+    auto* pCancelBtn = new QPushButton(tr("Cancel"), &dlg);
+    connect(pCancelBtn, &QPushButton::clicked, &dlg, &QDialog::reject);
+    pBtns->addWidget(pCancelBtn);
+
+    //: Primary action button in the restore backup snapshot dialog
+    auto* pRestoreBtn = new QPushButton(tr("Restore snapshot"), &dlg);
+    pRestoreBtn->setObjectName(qsl("connectionRestoreSnapshotConfirmBtn"));
+    pRestoreBtn->setProperty(uiDesign::scmProp_primaryButton, true);
+    connect(pRestoreBtn, &QPushButton::clicked, &dlg, &QDialog::accept);
+    pBtns->addWidget(pRestoreBtn);
+    pRoot->addLayout(pBtns);
+
+    uiDesign::keepClickFocusOffControls(&dlg);
+    if (dlg.exec() == QDialog::Accepted && pList->currentItem()) {
+        const QString chosenPath = pList->currentItem()->data(Qt::UserRole).toString();
+        if (!chosenPath.isEmpty()) {
+            importProfilesFrom(chosenPath);
+        }
+    }
+}
+
+void dlgConnectionProfiles::setLiveServerStatusEnabled(const bool enabled)
+{
+    if (!mpState) {
+        return;
+    }
+    mpState->liveServerStatusEnabled = enabled;
+    if (mpState->pLiveStatusChip && mpState->pLiveStatusChip->isChecked() != enabled) {
+        const QSignalBlocker blocker(mpState->pLiveStatusChip);
+        mpState->pLiveStatusChip->setChecked(enabled);
+    }
+    if (auto* pSettings = MudletApp::getQSettings()) {
+        pSettings->setValue(QLatin1String(scmSettingsKey_liveServerStatus), enabled);
+    }
+    if (!enabled) {
+        mpState->liveProbeQueue.clear();
+        if (mpState->pLiveProbeTimer) {
+            mpState->pLiveProbeTimer->stop();
+        }
+        if (mpState->pLiveProbeSocket) {
+            mpState->pLiveProbeSocket->abort();
+            mpState->pLiveProbeSocket->deleteLater();
+            mpState->pLiveProbeSocket = nullptr;
+        }
+        mpState->liveProbeRunning = false;
+        for (int i = 0, total = listWidget_profiles->count(); i < total; ++i) {
+            if (auto* pItem = listWidget_profiles->item(i)) {
+                pItem->setData(csmLiveReachStateRole, 0);
+                pItem->setData(csmLiveLatencyMsRole, 0);
+            }
+        }
+        listWidget_profiles->viewport()->update();
+        return;
+    }
+    startLiveServerStatusProbes(false);
+}
+
+bool dlgConnectionProfiles::liveServerStatusEnabled() const
+{
+    return mpState && mpState->liveServerStatusEnabled;
+}
+
+void dlgConnectionProfiles::startLiveServerStatusProbes(const bool forceRefresh)
+{
+    if (!mpState || !mpState->liveServerStatusEnabled || !showingOnlyMyProfiles()) {
+        return;
+    }
+    const QDateTime nowUtc = QDateTime::currentDateTimeUtc();
+    QSet<QString> queuedKeys;
+    mpState->liveProbeQueue.clear();
+
+    for (int i = 0, total = listWidget_profiles->count(); i < total; ++i) {
+        auto* pItem = listWidget_profiles->item(i);
+        if (!pItem || static_cast<RowKind>(pItem->data(csmRowKindRole).toInt()) != RowKind::Profile || !pItem->data(csmHasSavedFolderRole).toBool() || pItem->data(csmIsOpenRole).toBool()) {
+            continue;
+        }
+        const QString host = pItem->data(csmHostRole).toString().trimmed();
+        bool portOk = false;
+        const int portInt = pItem->data(csmPortRole).toString().trimmed().toInt(&portOk);
+        const bool tls = pItem->data(csmTlsRole).toBool();
+        if (host.isEmpty() || !portOk || portInt <= 0 || portInt > 65535) {
+            continue;
+        }
+        const QString cacheKey = qsl("%1:%2:%3").arg(host.toLower()).arg(portInt).arg(tls ? qsl("1") : qsl("0"));
+        if (!forceRefresh) {
+            if (const auto it = mpState->liveProbeCache.constFind(cacheKey); it != mpState->liveProbeCache.constEnd() && it->checkedUtc.secsTo(nowUtc) < 300) {
+                pItem->setData(csmLiveReachStateRole, it->state);
+                pItem->setData(csmLiveLatencyMsRole, it->latencyMs);
+                continue;
+            }
+        }
+        if (!queuedKeys.contains(cacheKey)) {
+            queuedKeys.insert(cacheKey);
+            mpState->liveProbeQueue.append({cacheKey, host, static_cast<quint16>(portInt), tls});
+        }
+    }
+    listWidget_profiles->viewport()->update();
+
+    if (mpState->liveProbeQueue.isEmpty() || mpState->liveProbeRunning) {
+        return;
+    }
+
+    mpState->runNextLiveProbeFn = [this]() {
+        if (!mpState || !mpState->liveServerStatusEnabled || mpState->liveProbeQueue.isEmpty()) {
+            if (mpState) {
+                mpState->liveProbeRunning = false;
+            }
+            return;
+        }
+        mpState->liveProbeRunning = true;
+        const auto target = mpState->liveProbeQueue.takeFirst();
+        if (mpState->pLiveProbeSocket) {
+            mpState->pLiveProbeSocket->abort();
+            mpState->pLiveProbeSocket->deleteLater();
+            mpState->pLiveProbeSocket = nullptr;
+        }
+        if (!mpState->pLiveProbeTimer) {
+            mpState->pLiveProbeTimer = new QTimer(this);
+            mpState->pLiveProbeTimer->setSingleShot(true);
+        }
+        mpState->pLiveProbeTimer->disconnect(this);
+
+        auto finishTarget = [this, key = target.cacheKey](const int state, const int ms) {
+            if (!mpState) {
+                return;
+            }
+            if (mpState->pLiveProbeTimer) {
+                mpState->pLiveProbeTimer->stop();
+            }
+            if (mpState->pLiveProbeSocket) {
+                mpState->pLiveProbeSocket->disconnect(this);
+                mpState->pLiveProbeSocket->abort();
+                mpState->pLiveProbeSocket->deleteLater();
+                mpState->pLiveProbeSocket = nullptr;
+            }
+            mpState->liveProbeCache.insert(key, {state, ms, QDateTime::currentDateTimeUtc()});
+            for (int i = 0, total = listWidget_profiles->count(); i < total; ++i) {
+                auto* pItem = listWidget_profiles->item(i);
+                if (!pItem || static_cast<RowKind>(pItem->data(csmRowKindRole).toInt()) != RowKind::Profile) {
+                    continue;
+                }
+                const QString itemKey =
+                        qsl("%1:%2:%3")
+                                .arg(pItem->data(csmHostRole).toString().trimmed().toLower(), pItem->data(csmPortRole).toString().trimmed(), pItem->data(csmTlsRole).toBool() ? qsl("1") : qsl("0"));
+                if (itemKey == key) {
+                    pItem->setData(csmLiveReachStateRole, state);
+                    pItem->setData(csmLiveLatencyMsRole, ms);
+                }
+            }
+            listWidget_profiles->viewport()->update();
+            QTimer::singleShot(40, this, [this]() {
+                if (mpState && mpState->runNextLiveProbeFn) {
+                    mpState->runNextLiveProbeFn();
+                }
+            });
+        };
+
+        mpState->liveProbeElapsed.restart();
+        connect(mpState->pLiveProbeTimer, &QTimer::timeout, this, [finishTarget]() {
+            finishTarget(-1, 0);
+        });
+        mpState->pLiveProbeTimer->start(2500);
+
+        if (target.tls) {
+            auto* pSsl = new QSslSocket(this);
+            mpState->pLiveProbeSocket = pSsl;
+            connect(pSsl, &QSslSocket::encrypted, this, [this, finishTarget]() {
+                const int ms = qMax(1, static_cast<int>(mpState ? mpState->liveProbeElapsed.elapsed() : 1));
+                finishTarget(1, ms);
+            });
+            connect(pSsl, &QSslSocket::sslErrors, this, [pSsl](const QList<QSslError>&) {
+                pSsl->ignoreSslErrors();
+            });
+            connect(pSsl, &QAbstractSocket::errorOccurred, this, [finishTarget](QAbstractSocket::SocketError) {
+                finishTarget(-1, 0);
+            });
+            pSsl->connectToHostEncrypted(target.host, target.port);
+        } else {
+            auto* pTcp = new QTcpSocket(this);
+            mpState->pLiveProbeSocket = pTcp;
+            connect(pTcp, &QTcpSocket::connected, this, [this, finishTarget]() {
+                const int ms = qMax(1, static_cast<int>(mpState ? mpState->liveProbeElapsed.elapsed() : 1));
+                finishTarget(1, ms);
+            });
+            connect(pTcp, &QAbstractSocket::errorOccurred, this, [finishTarget](QAbstractSocket::SocketError) {
+                finishTarget(-1, 0);
+            });
+            pTcp->connectToHost(target.host, target.port);
+        }
+    };
+    mpState->runNextLiveProbeFn();
+}
+
+bool dlgConnectionProfiles::hasActiveFilters() const
+{
+    return !searchQuery().isEmpty() || mFilterPinnedOnly || (mpState && (mpState->filterOpenOnly || mpState->filterHasNotes || mpState->filterHasPassword || mpState->filterPlayedThisWeek))
+           || (showingOnlyMyProfiles() && mpState && !mpState->activeMyTags.isEmpty()) || (!showingOnlyMyProfiles() && mpState && mpState->hasDiscoverFacets());
+}
+
+void dlgConnectionProfiles::clearAllFilters()
+{
+    if (mpState && mpState->pSearchInput) {
+        const QSignalBlocker blocker(mpState->pSearchInput);
+        mpState->pSearchInput->clear();
+        if (mpState->pSearchClearAction) {
+            mpState->pSearchClearAction->setVisible(false);
+        }
+    }
+    if (mpProfileChipDelegate) {
+        mpProfileChipDelegate->setHighlightQuery(QString());
+    }
+    if (mpPinnedFilterChip) {
+        const QSignalBlocker blocker(mpPinnedFilterChip);
+        mpPinnedFilterChip->setChecked(false);
+    }
+    mFilterPinnedOnly = false;
+    if (mpState) {
+        for (QToolButton* pChip : {mpState->pOpenFilterChip, mpState->pNotesFilterChip, mpState->pPasswordFilterChip, mpState->pRecentWeekFilterChip}) {
+            if (pChip) {
+                const QSignalBlocker blocker(pChip);
+                pChip->setChecked(false);
+            }
+        }
+        mpState->filterOpenOnly = false;
+        mpState->filterHasNotes = false;
+        mpState->filterHasPassword = false;
+        mpState->filterPlayedThisWeek = false;
+        mpState->activeMyTags.clear();
+        for (const auto& entry : mpState->myTagFilterChips) {
+            if (entry.second) {
+                const QSignalBlocker blocker(entry.second);
+                entry.second->setChecked(false);
+            }
+        }
+        mpState->clearDiscoverFacets();
+    }
+    applyFilterVisibility();
+    listWidget_profiles->viewport()->update();
+}
+
+QString dlgConnectionProfiles::searchQuery() const
+{
+    return (mpState && mpState->pSearchInput) ? mpState->pSearchInput->text().trimmed() : QString();
+}
+
+bool dlgConnectionProfiles::switchToOpenProfile(const QString& profileName)
+{
+    if (profileName.isEmpty() || !HostManager::self()) {
+        return false;
+    }
+    Host* pHost = HostManager::self()->getHost(profileName);
+    if (!pHost) {
+        return false;
+    }
+    if (mudlet::self()) {
+        mudlet::self()->activateProfile(pHost);
+    }
+    QDialog::done(QDialog::Accepted);
+    return true;
+}
+
+bool dlgConnectionProfiles::activatePinnedShortcut(const int pinnedIndex)
+{
+    if (pinnedIndex < 0 || !widget_topLeft->isVisible() || mKeychainWaitShown) {
+        return false;
+    }
+    const QStringList pinned = pinnedProfiles();
+    QStringList existingPinned;
+    for (const QString& name : pinned) {
+        const QString folder = profileFolderPath(MudletApp::getMudletPath(enums::profilesPath), name);
+        if (!folder.isEmpty() && QDir(folder).exists()) {
+            existingPinned.append(name);
+        }
+    }
+    if (pinnedIndex >= existingPinned.size()) {
+        return false;
+    }
+    const QString target = existingPinned.at(pinnedIndex);
+    if (switchToOpenProfile(target)) {
+        return true;
+    }
+    if (mpTabBar && mpTabBar->isVisible() && mpTabBar->currentIndex() != scmMyGamesTab) {
+        mpTabBar->setCurrentIndex(scmMyGamesTab);
+    }
+    clearAllFilters();
+    const auto items = findData(*listWidget_profiles, target, csmNameRole);
+    if (items.isEmpty()) {
+        return false;
+    }
+    listWidget_profiles->setCurrentItem(items.first());
+    slot_connectOrSwitch();
+    return true;
+}
+
+void dlgConnectionProfiles::slot_connectOrSwitch()
+{
+    const QString profileName = selectedProfileName();
+    if (!profileName.isEmpty() && switchToOpenProfile(profileName)) {
+        return;
+    }
+    accept();
+}
+
+void dlgConnectionProfiles::slot_itemDoubleClicked(QListWidgetItem* pItem)
+{
+    if (!pItem) {
+        return;
+    }
+    const QString profileName = pItem->data(csmNameRole).toString();
+    if (profileName.isEmpty()) {
+        return;
+    }
+    if (switchToOpenProfile(profileName)) {
+        return;
+    }
+    accept();
+}
+
+bool dlgConnectionProfiles::itemMatchesSearch(const QListWidgetItem* pItem, const QString& foldedQuery) const
+{
+    if (!pItem || foldedQuery.isEmpty()) {
+        return true;
+    }
+
+    const auto matchesField = [&foldedQuery](const QString& field) {
+        if (field.isEmpty()) {
+            return false;
+        }
+        return field.contains(foldedQuery, Qt::CaseInsensitive) || uiDesign::foldForSearch(field).contains(foldedQuery, Qt::CaseInsensitive);
+    };
+
+    const QString name = pItem->data(csmNameRole).toString();
+    if (matchesField(name) || matchesField(pItem->data(csmHostRole).toString()) || matchesField(pItem->data(csmPortRole).toString()) || matchesField(pItem->data(csmLoginRole).toString())) {
+        return true;
+    }
+
+    const QStringList tags = pItem->data(csmTagsRole).toStringList();
+    for (const QString& tag : tags) {
+        if (matchesField(tag)) {
+            return true;
+        }
+    }
+
+    if (pItem->data(csmIsCatalogRole).toBool()) {
+        if (const auto it = TGameDetails::findGame(name); it != TGameDetails::scmDefaultGames.end()) {
+            if (matchesField(it->description)) {
+                return true;
+            }
+            for (const QString& alt : it->alternateHostUrls) {
+                if (matchesField(alt)) {
+                    return true;
+                }
+            }
+            for (const QString& lang : it->languages) {
+                if (matchesField(lang)) {
+                    return true;
+                }
+            }
+            for (const QString& genre : it->genres) {
+                if (matchesField(genre)) {
+                    return true;
+                }
+            }
+            for (const QString& style : it->playstyleTags) {
+                if (matchesField(style)) {
+                    return true;
+                }
+            }
+            if (it->screenReaderFriendly && (matchesField(qsl("screen-reader")) || matchesField(qsl("screen reader")) || matchesField(qsl("accessible")))) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+void dlgConnectionProfiles::stepVisibleSelection(const int delta)
+{
+    const int total = listWidget_profiles->count();
+    if (total == 0 || delta == 0) {
+        return;
+    }
+
+    QList<int> visibleRows;
+    visibleRows.reserve(total);
+    for (int i = 0; i < total; ++i) {
+        const auto* pItem = listWidget_profiles->item(i);
+        if (!pItem->isHidden() && !pItem->data(csmNameRole).toString().isEmpty() && (pItem->flags() & Qt::ItemIsSelectable)) {
+            visibleRows.append(i);
+        }
+    }
+    if (visibleRows.isEmpty()) {
+        return;
+    }
+
+    const int currentRow = listWidget_profiles->currentRow();
+    const int pos = visibleRows.indexOf(currentRow);
+    int nextPos = 0;
+    if (pos < 0) {
+        nextPos = (delta > 0) ? 0 : static_cast<int>(visibleRows.size()) - 1;
+    } else {
+        nextPos = qBound(0, pos + delta, static_cast<int>(visibleRows.size()) - 1);
+    }
+
+    const int targetRow = visibleRows.at(nextPos);
+    listWidget_profiles->setCurrentRow(targetRow);
+    listWidget_profiles->scrollToItem(listWidget_profiles->item(targetRow));
+}
+
+void dlgConnectionProfiles::applyFilterVisibility()
+{
+    const QString rawQuery = searchQuery();
+    const QString foldedQuery = uiDesign::foldForSearch(rawQuery);
+    const bool filtering = hasActiveFilters();
+
+    int totalProfiles = 0;
+    int visibleProfiles = 0;
+    int firstVisibleRow = -1;
+
+    for (int i = 0, total = listWidget_profiles->count(); i < total; ++i) {
+        auto* pItem = listWidget_profiles->item(i);
+        const auto kind = static_cast<RowKind>(pItem->data(csmRowKindRole).toInt());
+        if (kind != RowKind::Profile) {
+            continue;
+        }
+        const QString name = pItem->data(csmNameRole).toString();
+        if (name.isEmpty()) {
+            continue;
+        }
+        ++totalProfiles;
+
+        bool visible = true;
+        if (!showingOnlyMyProfiles() && isCatalogGameHidden(name)) {
+            visible = false;
+        }
+        if (visible && mFilterPinnedOnly && !pItem->data(csmPinnedRole).toBool()) {
+            visible = false;
+        }
+        if (visible && mpState->filterOpenOnly && !pItem->data(csmIsOpenRole).toBool()) {
+            visible = false;
+        }
+        if (visible && mpState->filterHasNotes && !pItem->data(csmHasNotesRole).toBool()) {
+            visible = false;
+        }
+        if (visible && mpState->filterHasPassword && !pItem->data(csmHasPasswordRole).toBool()) {
+            visible = false;
+        }
+        if (visible && mpState->filterPlayedThisWeek) {
+            const QDateTime played = pItem->data(csmLastPlayedRole).toDateTime();
+            if (!played.isValid() || played.daysTo(QDateTime::currentDateTime()) > 7) {
+                visible = false;
+            }
+        }
+        if (visible && showingOnlyMyProfiles() && !mpState->activeMyTags.isEmpty()) {
+            const QStringList itemTags = pItem->data(csmTagsRole).toStringList();
+            for (const QString& reqTag : mpState->activeMyTags) {
+                if (!itemTags.contains(reqTag, Qt::CaseInsensitive)) {
+                    visible = false;
+                    break;
+                }
+            }
+        }
+        if (visible && !showingOnlyMyProfiles() && mpState->hasDiscoverFacets()) {
+            const auto catalogIt = TGameDetails::findGame(name);
+            if (catalogIt == TGameDetails::scmDefaultGames.end()) {
+                visible = false;
+            } else {
+                if (!mpState->activeLanguages.isEmpty()) {
+                    bool langMatched = false;
+                    for (const QString& lang : catalogIt->languages) {
+                        if (mpState->activeLanguages.contains(lang.toLower())) {
+                            langMatched = true;
+                            break;
+                        }
+                    }
+                    if (!langMatched) {
+                        visible = false;
+                    }
+                }
+                if (visible && mpState->filterOwnUi && catalogIt->ownUi == GameDetail::OwnUi::None) {
+                    visible = false;
+                }
+                if (visible && mpState->filterTls && !catalogIt->tlsEnabled) {
+                    visible = false;
+                }
+                if (visible && mpState->filterScreenReader && !catalogIt->screenReaderFriendly) {
+                    visible = false;
+                }
+                if (visible && !mpState->activePlaystyles.isEmpty()) {
+                    for (const QString& requiredStyle : mpState->activePlaystyles) {
+                        if (!catalogIt->playstyleTags.contains(requiredStyle, Qt::CaseInsensitive)) {
+                            visible = false;
+                            break;
+                        }
+                    }
+                }
+                if (visible && !mpState->activeGenres.isEmpty()) {
+                    for (const QString& requiredGenre : mpState->activeGenres) {
+                        if (!catalogIt->genres.contains(requiredGenre, Qt::CaseInsensitive)) {
+                            visible = false;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (visible && !foldedQuery.isEmpty() && !itemMatchesSearch(pItem, foldedQuery)) {
+            visible = false;
+        }
+
+        pItem->setHidden(!visible);
+        if (visible) {
+            ++visibleProfiles;
+            if (firstVisibleRow == -1) {
+                firstVisibleRow = i;
+            }
+        }
+    }
+
+    const bool cardsMode = mpState && mpState->currentDensity == 2;
+
+    // Handle collapsible server groups: hide empty groups, respect persisted collapse when unfiltered,
+    // and auto-expand collapsed groups whenever a child matches the active search/filter.
+    // In Visual Cards mode, flatten group headers so the card grid flows uniformly.
+    for (int i = 0, total = listWidget_profiles->count(); i < total; ++i) {
+        auto* pGroupHeader = listWidget_profiles->item(i);
+        if (static_cast<RowKind>(pGroupHeader->data(csmRowKindRole).toInt()) != RowKind::ServerGroupHeader) {
+            continue;
+        }
+        const QString key = pGroupHeader->data(csmGroupKeyRole).toString();
+        int matchingChildren = 0;
+        for (int j = i + 1; j < total; ++j) {
+            auto* pChild = listWidget_profiles->item(j);
+            if (static_cast<RowKind>(pChild->data(csmRowKindRole).toInt()) != RowKind::Profile || pChild->data(csmGroupKeyRole).toString() != key) {
+                break;
+            }
+            if (!pChild->isHidden()) {
+                ++matchingChildren;
+            }
+        }
+        pGroupHeader->setHidden(cardsMode || matchingChildren == 0);
+        const bool effectiveCollapsed = !cardsMode && !filtering && mpState->collapsedServerGroups.contains(key);
+        pGroupHeader->setData(csmGroupCollapsedRole, effectiveCollapsed);
+        if (effectiveCollapsed) {
+            for (int j = i + 1; j < total; ++j) {
+                auto* pChild = listWidget_profiles->item(j);
+                if (static_cast<RowKind>(pChild->data(csmRowKindRole).toInt()) != RowKind::Profile || pChild->data(csmGroupKeyRole).toString() != key) {
+                    break;
+                }
+                pChild->setHidden(true);
+            }
+        }
+    }
+
+    // Handle collapsible Archived profiles section at the bottom of My profiles:
+    // collapsed by default when unfiltered, auto-expands when searching/filtering finds an archived match.
+    for (int i = 0, total = listWidget_profiles->count(); i < total; ++i) {
+        auto* pArchHeader = listWidget_profiles->item(i);
+        if (static_cast<RowKind>(pArchHeader->data(csmRowKindRole).toInt()) != RowKind::ArchivedHeader) {
+            continue;
+        }
+        int matchingArchived = 0;
+        for (int j = i + 1; j < total; ++j) {
+            auto* pChild = listWidget_profiles->item(j);
+            if (static_cast<RowKind>(pChild->data(csmRowKindRole).toInt()) != RowKind::Profile || !pChild->data(csmArchivedRole).toBool()) {
+                break;
+            }
+            if (!pChild->isHidden()) {
+                ++matchingArchived;
+            }
+        }
+        pArchHeader->setHidden(cardsMode || matchingArchived == 0);
+        const bool effectiveCollapsed = !filtering && mpState->archivedSectionCollapsed;
+        pArchHeader->setData(csmGroupCollapsedRole, effectiveCollapsed);
+        if (effectiveCollapsed) {
+            for (int j = i + 1; j < total; ++j) {
+                auto* pChild = listWidget_profiles->item(j);
+                if (static_cast<RowKind>(pChild->data(csmRowKindRole).toInt()) != RowKind::Profile || !pChild->data(csmArchivedRole).toBool()) {
+                    break;
+                }
+                pChild->setHidden(true);
+            }
+        }
+    }
+
+    // Update quiet Discover footer whenever catalog games are hidden
+    if (mpState->pHiddenCatalogBar && mpState->pHiddenCatalogLabel) {
+        const int hiddenCount = static_cast<int>(hiddenCatalogGamesList().size());
+        const bool showHiddenBar = !showingOnlyMyProfiles() && hiddenCount > 0;
+        if (showHiddenBar) {
+            //: Quiet Discover footer caption showing how many catalog games are hidden
+            mpState->pHiddenCatalogLabel->setText(tr("%n catalog game(s) hidden", "", hiddenCount));
+        }
+        mpState->pHiddenCatalogBar->setVisible(showHiddenBar);
+    }
+
+    // Recompute firstVisibleRow in case collapsing hid the earliest match
+    firstVisibleRow = -1;
+    for (int i = 0, total = listWidget_profiles->count(); i < total; ++i) {
+        const auto* pItem = listWidget_profiles->item(i);
+        if (!pItem->isHidden() && static_cast<RowKind>(pItem->data(csmRowKindRole).toInt()) == RowKind::Profile && !pItem->data(csmNameRole).toString().isEmpty()) {
+            firstVisibleRow = i;
+            break;
+        }
+    }
+
+    // Show section headers only when they have at least one visible profile or server group below them (hidden in Cards grid)
+    for (int i = 0, total = listWidget_profiles->count(); i < total; ++i) {
+        auto* pHeader = listWidget_profiles->item(i);
+        if (static_cast<RowKind>(pHeader->data(csmRowKindRole).toInt()) != RowKind::SectionHeader) {
+            continue;
+        }
+        if (cardsMode) {
+            pHeader->setHidden(true);
+            continue;
+        }
+        int sectionVisible = 0;
+        for (int j = i + 1; j < total; ++j) {
+            const auto* pChild = listWidget_profiles->item(j);
+            const auto childKind = static_cast<RowKind>(pChild->data(csmRowKindRole).toInt());
+            if (childKind == RowKind::SectionHeader || childKind == RowKind::ArchivedHeader) {
+                break;
+            }
+            if (!pChild->isHidden()) {
+                ++sectionVisible;
+            }
+        }
+        pHeader->setHidden(sectionVisible == 0);
+    }
+
+    if (mpState->pSearchCountLabel) {
+        if (filtering) {
+            //: Live filtered count beside the quick filter pills; %1 is visible matches, %2 is total items
+            const QString countText = tr("%1 of %2").arg(visibleProfiles).arg(totalProfiles);
+            mpState->pSearchCountLabel->setText(countText);
+            //: Screen-reader live announcement of filtered profile count
+            mpState->pSearchCountLabel->setAccessibleName(tr("%1 of %2 profiles shown").arg(visibleProfiles).arg(totalProfiles));
+            mpState->pSearchCountLabel->show();
+            if (QAccessible::isActive()) {
+                QAccessibleEvent event(mpState->pSearchCountLabel, QAccessible::NameChanged);
+                QAccessible::updateAccessibility(&event);
+            }
+        } else {
+            mpState->pSearchCountLabel->hide();
+        }
+    }
+
+    updateQuickFiltersVisibility();
+
+    const bool showEmptyState = filtering && totalProfiles > 0 && visibleProfiles == 0;
+    if (mpState->pEmptyFilterFrame) {
+        if (showEmptyState) {
+            if (!rawQuery.isEmpty()) {
+                //: Empty-filter message when a search query matches zero profiles; %1 is the query
+                mpState->pEmptyFilterLabel->setText(tr("No profiles match \"%1\".").arg(rawQuery));
+                const bool canCreate = MudletApp::firstInvalidProfileNameChar(rawQuery).isNull() && MudletApp::profileNameUsableAsIs(rawQuery) && !mProfileList.contains(rawQuery, Qt::CaseInsensitive)
+                                       && !signInRemovalPending(rawQuery);
+                if (canCreate) {
+                    //: Button in the empty-filter state to create a new profile with the typed search query as its name
+                    mpState->pCreateFromSearchButton->setText(tr("Create profile \"%1\"").arg(rawQuery));
+                    mpState->pCreateFromSearchButton->show();
+                } else {
+                    mpState->pCreateFromSearchButton->hide();
+                }
+            } else {
+                //: Empty-filter message when active filter chips match zero profiles
+                mpState->pEmptyFilterLabel->setText(tr("No profiles match the active filters."));
+                mpState->pCreateFromSearchButton->hide();
+            }
+            listWidget_profiles->hide();
+            mpState->pEmptyFilterFrame->show();
+        } else {
+            mpState->pEmptyFilterFrame->hide();
+            listWidget_profiles->show();
+        }
+    }
+
+    auto* pCurrent = listWidget_profiles->currentItem();
+    if (firstVisibleRow >= 0 && ((pCurrent && pCurrent->isHidden()) || (filtering && !pCurrent))) {
+        listWidget_profiles->setCurrentRow(firstVisibleRow);
+    }
+}
+
+void dlgConnectionProfiles::slot_sortModeChanged(const int index)
+{
+    if (!mpSortCombo || index < 0) {
+        return;
+    }
+    const int mode = mpSortCombo->itemData(index).toInt();
+    const bool myTab = showingOnlyMyProfiles();
+    MudletApp::getQSettings()->setValue(myTab ? QLatin1String(scmSettingsKey_sortMy) : QLatin1String(scmSettingsKey_sortAll), mode);
+
+    const QString keepSelected = selectedProfileName();
+    sortProfileListItems();
+    applyFilterVisibility();
+    if (!keepSelected.isEmpty()) {
+        const auto items = findData(*listWidget_profiles, keepSelected, csmNameRole);
+        if (!items.isEmpty() && !items.first()->isHidden()) {
+            mProgrammaticProfileSelection = true;
+            listWidget_profiles->setCurrentItem(items.first());
+            mProgrammaticProfileSelection = false;
+        }
+    }
+}
+
+void dlgConnectionProfiles::slot_togglePinnedFilter(const bool checked)
+{
+    mFilterPinnedOnly = checked;
+    applyFilterVisibility();
+
+    auto* pCurrent = listWidget_profiles->currentItem();
+    if (!pCurrent || pCurrent->isHidden()) {
+        for (int i = 0, total = listWidget_profiles->count(); i < total; ++i) {
+            if (!listWidget_profiles->item(i)->isHidden()) {
+                listWidget_profiles->setCurrentRow(i);
+                break;
+            }
+        }
+    }
+}
+
+void dlgConnectionProfiles::slot_togglePinCurrentProfile()
+{
+    const QString name = selectedProfileName();
+    if (!name.isEmpty()) {
+        togglePinProfile(name);
+    }
+}
+
+void dlgConnectionProfiles::slot_movePinnedUp()
+{
+    const QString name = selectedProfileName();
+    if (!name.isEmpty()) {
+        movePinnedProfile(name, -1);
+    }
+}
+
+void dlgConnectionProfiles::slot_movePinnedDown()
+{
+    const QString name = selectedProfileName();
+    if (!name.isEmpty()) {
+        movePinnedProfile(name, 1);
+    }
 }
 
 void dlgConnectionProfiles::clearNotificationArea()
 {
     mUnsavedChange = {};
+    if (mpState) {
+        mpState->pendingUndoAction = nullptr;
+        if (mpState->pNoticeUndoButton) {
+            mpState->pNoticeUndoButton->hide();
+        }
+        mpState->clearInlineErrors();
+    }
     notificationArea->hide();
     notificationAreaIconLabelWarning->hide();
     notificationAreaIconLabelError->hide();
@@ -3624,132 +10427,165 @@ void dlgConnectionProfiles::clearNotificationArea()
     notificationAreaMessageBox->clear();
 }
 
-void dlgConnectionProfiles::clearProfileSearch()
-{
-    mSearchTextTimer.stop();
-    mSearchText.clear();
-    for (int i = 0, total = listWidget_profiles->count(); i < total; ++i) {
-        listWidget_profiles->item(i)->setFlags(listWidget_profiles->item(i)->flags() | Qt::ItemIsEnabled);
-    }
-}
-
 bool dlgConnectionProfiles::eventFilter(QObject* obj, QEvent* event)
 {
-    if (obj == listWidget_profiles && event->type() == QEvent::KeyPress) {
-        QKeyEvent* keyEvent = static_cast<QKeyEvent*>(event);
-        switch (keyEvent->key()) {
-            // Process all the keys that could be used in a profile name,
-            // i.e. the "scmAllowedProfileNameChars" list
-        default:
-            // For other keys handle them as normal:
-            return QObject::eventFilter(obj, event);
+    if (obj == listWidget_profiles->viewport() && event->type() == QEvent::Resize) {
+        if (mpState && mpState->currentDensity == 2) {
+            mpState->updateCardsWidth(listWidget_profiles, mpProfileChipDelegate);
+        }
+    }
 
-        case Qt::Key_Escape:
-            if (mSearchText.isEmpty()) {
+    if (mpInspectorBanner && obj == mpInspectorBanner && event->type() == QEvent::MouseButtonRelease) {
+        auto* pMouse = static_cast<QMouseEvent*>(event);
+        if (pMouse->button() == Qt::LeftButton && mpState && mpState->showInspectorActionsMenuFn) {
+            mpState->showInspectorActionsMenuFn();
+            return true;
+        }
+    }
+
+    if (mpState && mpState->pInspectorScroll && obj == mpState->pInspectorScroll->viewport() && event->type() == QEvent::Resize) {
+        if (mpInspectorBanner && !mpInspectorBanner->isHidden() && !mpState->lastBannerProfileName.isEmpty()) {
+            updateInspectorBanner(mpState->lastBannerProfileName, mpState->lastBannerIconPath);
+        }
+    }
+
+    if (obj == listWidget_profiles->viewport() && event->type() == QEvent::MouseButtonRelease) {
+        auto* pMouse = static_cast<QMouseEvent*>(event);
+        if (pMouse->button() == Qt::LeftButton && mpProfileChipDelegate) {
+            const QPoint pos = pMouse->position().toPoint();
+            if (QListWidgetItem* pItem = listWidget_profiles->itemAt(pos)) {
+                const QString name = pItem->data(csmNameRole).toString();
+                const bool saved = pItem->data(csmHasSavedFolderRole).toBool();
+                const QRect itemRect = listWidget_profiles->visualItemRect(pItem);
+                if (!name.isEmpty() && saved && name != scmSelfTestProfile && mpProfileChipDelegate->pinHitRect(itemRect).contains(pos)) {
+                    togglePinProfile(name);
+                    return true;
+                }
+            }
+        }
+    }
+
+    if (event->type() == QEvent::KeyPress) {
+        auto* keyEvent = static_cast<QKeyEvent*>(event);
+        auto* pTargetWidget = qobject_cast<QWidget*>(obj);
+        const bool insideThisDialog = pTargetWidget && (pTargetWidget == this || this->isAncestorOf(pTargetWidget));
+
+        // Pressing "/" anywhere in the dialog outside a text editor focuses the live filter bar
+        if (insideThisDialog && keyEvent->key() == Qt::Key_Escape && mpState->creatingNewProfile && mpState->cancelNewProfileDraftFn) {
+            mpState->cancelNewProfileDraftFn();
+            return true;
+        }
+
+        // Pressing Escape anywhere in the dialog clears active filters first before dismissing
+        if (insideThisDialog && keyEvent->key() == Qt::Key_Escape && !mpState->creatingNewProfile && obj != mpState->pSearchInput && obj != listWidget_profiles && obj != mpState->pQuickConnectInput
+            && hasActiveFilters()) {
+            clearAllFilters();
+            listWidget_profiles->setFocus();
+            return true;
+        }
+
+        if (insideThisDialog && keyEvent->key() == Qt::Key_Slash && !(keyEvent->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) && mpState->pSearchInput
+            && mpState->pSearchInput->isVisible() && mpState->pSearchInput->isEnabled() && !qobject_cast<QLineEdit*>(pTargetWidget) && !qobject_cast<QPlainTextEdit*>(pTargetWidget)
+            && !pTargetWidget->inherits("QTextEdit") && !pTargetWidget->inherits("QAbstractSpinBox")) {
+            mpState->pSearchInput->setFocus();
+            mpState->pSearchInput->selectAll();
+            return true;
+        }
+
+        // Keyboard navigation directly inside the live filter bar
+        if (mpState->pSearchInput && obj == mpState->pSearchInput) {
+            switch (keyEvent->key()) {
+            case Qt::Key_Escape:
+                if (hasActiveFilters()) {
+                    clearAllFilters();
+                    listWidget_profiles->setFocus();
+                    return true;
+                }
+                if (keyEvent->isAutoRepeat()) {
+                    return true;
+                }
+                return QObject::eventFilter(obj, event);
+            case Qt::Key_Down:
+                stepVisibleSelection(1);
+                return true;
+            case Qt::Key_Up:
+                stepVisibleSelection(-1);
+                return true;
+            case Qt::Key_Return:
+            case Qt::Key_Enter:
+                if (keyEvent->modifiers() & Qt::ShiftModifier) {
+                    if (offline_button && offline_button->isEnabled()) {
+                        slot_load();
+                    }
+                } else {
+                    slot_connectOrSwitch();
+                }
+                return true;
+            default:
+                return QObject::eventFilter(obj, event);
+            }
+        }
+
+        // Keyboard handling directly inside the Quick Connect input
+        if (mpState->pQuickConnectInput && obj == mpState->pQuickConnectInput) {
+            if (keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter) {
+                if (mpState->pQuickConnectButton && mpState->pQuickConnectButton->isEnabled()) {
+                    mpState->pQuickConnectButton->click();
+                }
+                return true;
+            }
+            if (keyEvent->key() == Qt::Key_Escape && !mpState->pQuickConnectInput->text().isEmpty()) {
+                mpState->pQuickConnectInput->clear();
+                return true;
+            }
+        }
+
+        // Keyboard flow when the profiles list holds focus
+        if (obj == listWidget_profiles) {
+            if (keyEvent->key() == Qt::Key_Escape) {
+                if (hasActiveFilters()) {
+                    clearAllFilters();
+                    return true;
+                }
                 // A held Escape must not close the dialog once it has cleared a
-                // search, nor carry on into it from a window it has just closed
+                // filter, nor carry on into it from a window it has just closed
                 if (keyEvent->isAutoRepeat()) {
                     return true;
                 }
                 return QObject::eventFilter(obj, event);
             }
-            clearProfileSearch();
-            // Eat (filter) this event so it goes no further:
-            return true;
 
-        case Qt::Key_Period:
-        case Qt::Key_Space:
-        case Qt::Key_Underscore:
-        case Qt::Key_0:
-        case Qt::Key_1:
-        case Qt::Key_2:
-        case Qt::Key_3:
-        case Qt::Key_4:
-        case Qt::Key_5:
-        case Qt::Key_6:
-        case Qt::Key_7:
-        case Qt::Key_8:
-        case Qt::Key_9:
-        case Qt::Key_Minus:
-        case Qt::Key_NumberSign:
-        case Qt::Key_Ampersand:
-        case Qt::Key_ParenLeft:
-        case Qt::Key_ParenRight:
-        case Qt::Key_A:
-        case Qt::Key_B:
-        case Qt::Key_C:
-        case Qt::Key_D:
-        case Qt::Key_E:
-        case Qt::Key_F:
-        case Qt::Key_G:
-        case Qt::Key_H:
-        case Qt::Key_I:
-        case Qt::Key_J:
-        case Qt::Key_K:
-        case Qt::Key_L:
-        case Qt::Key_M:
-        case Qt::Key_N:
-        case Qt::Key_O:
-        case Qt::Key_P:
-        case Qt::Key_Q:
-        case Qt::Key_R:
-        case Qt::Key_S:
-        case Qt::Key_T:
-        case Qt::Key_U:
-        case Qt::Key_V:
-        case Qt::Key_W:
-        case Qt::Key_X:
-        case Qt::Key_Y:
-        case Qt::Key_Z:
-            if (keyEvent->modifiers() & ~(Qt::ShiftModifier)) {
-                // There is a modifier in play OTHER than the shift one so treat
-                // it as normal:
-                return QObject::eventFilter(obj, event);
+            if (keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter) {
+                if (keyEvent->modifiers() & Qt::ShiftModifier) {
+                    if (offline_button && offline_button->isEnabled()) {
+                        slot_load();
+                    }
+                } else {
+                    slot_connectOrSwitch();
+                }
+                return true;
             }
 
-            mSearchTextTimer.stop();
-            addLetterToProfileSearch(keyEvent->key());
-            // Restart the timeout for another keypress:
-            mSearchTextTimer.start();
-            // Eat (filter) this event so it goes no further:
-            return true;
+            // Typing any printable character while the games list has focus routes directly into the
+            // always-visible live filter bar rather than silently running an invisible 1-second timer
+            if (!(keyEvent->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) && mpState->pSearchInput && mpState->pSearchInput->isVisible()
+                && mpState->pSearchInput->isEnabled()) {
+                QString typed = keyEvent->text();
+                if (typed.isEmpty() && keyEvent->key() >= Qt::Key_0 && keyEvent->key() <= Qt::Key_Z) {
+                    const QChar ch(keyEvent->key());
+                    typed = (keyEvent->modifiers() & Qt::ShiftModifier) ? QString(ch.toUpper()) : QString(ch.toLower());
+                }
+                if (!typed.isEmpty() && typed.at(0).isPrint() && typed != qsl(" ")) {
+                    mpState->pSearchInput->setFocus();
+                    mpState->pSearchInput->insert(typed);
+                    return true;
+                }
+            }
         }
     }
 
     // standard event processing
     return QObject::eventFilter(obj, event);
-}
-
-void dlgConnectionProfiles::addLetterToProfileSearch(const int key)
-{
-    if ((key < 0) || (key > 128)) {
-        // out of range of normal ASCII keys
-        return;
-    }
-
-    // As it happens the values for key correspond to those of the corresponding
-    // ASCII (upper-case for letters) character codes
-    mSearchText.append(QLatin1Char(static_cast<unsigned char>(key)));
-    auto indexes = findProfilesBeginningWith(mSearchText);
-
-    if (indexes.isEmpty()) {
-        // No matches at all so clearing search term and reset all profiles to
-        // be enabled:
-        clearProfileSearch();
-        return;
-    }
-
-    for (int i = 0, total = listWidget_profiles->count(); i < total; ++i) {
-        auto flags = listWidget_profiles->item(i)->flags();
-        if (indexes.isEmpty() || !indexes.contains(i)) {
-            flags &= ~Qt::ItemIsEnabled;
-        } else {
-            flags |= Qt::ItemIsEnabled;
-        }
-        listWidget_profiles->item(i)->setFlags(flags);
-    }
-
-    listWidget_profiles->setCurrentRow(indexes.first());
 }
 
 void dlgConnectionProfiles::schedulePasswordLoad(const QString& profile_name)

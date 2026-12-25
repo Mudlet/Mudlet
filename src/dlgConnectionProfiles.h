@@ -25,6 +25,7 @@
 #include "MudletWebImport.h"
 #include "ui_connection_profiles.h"
 #include <functional>
+#include <memory>
 #include <optional>
 #include <QColor>
 #include <QHash>
@@ -34,10 +35,13 @@
 #include <QTimer>
 #include <QKeyEvent>
 
+class QComboBox;
 class QDir;
+class QHBoxLayout;
 class QListView;
 class QTabBar;
 class QTextDocument;
+class QToolButton;
 
 namespace pugi {
 class xml_document;
@@ -57,8 +61,10 @@ public:
     // The list's surface showing through the gap keeps the ring legible on a bright banner
     static constexpr int scmChipHaloGap = 2;
     static constexpr int scmChipHaloWidth = 2;
+    static constexpr int scmCaptionGap = 4;
 
     explicit ProfileChipDelegate(QObject* parent = nullptr);
+    ~ProfileChipDelegate() override;
 
     void restyle(const uiDesign::ThemeTokens& tokens);
     QColor haloInk() const;
@@ -66,6 +72,9 @@ public:
 
     // Public so the window's test reads where the halo is drawn rather than guessing
     QRect chipRect(const QListView* pView, const QModelIndex& index) const;
+    QRect pinHitRect(const QRect& itemRect) const;
+    void setHighlightQuery(const QString& query);
+    QString highlightQuery() const;
 
     void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override;
     // Holds the halo inside the item: a view repaints only the item's rectangle on hover
@@ -75,6 +84,18 @@ public:
 private:
     QColor mHaloInk;
     QColor mChosenInk;
+    QColor mTextInk;
+    QColor mMutedTextInk;
+    QColor mDisabledTextInk;
+    QColor mPinInk;
+    QColor mOpenInk;
+    QColor mAccentInk;
+    QColor mCardFill;
+    QColor mBorderInk;
+    QColor mMarkerFill;
+    QString mHighlightQuery;
+    struct Impl;
+    std::unique_ptr<Impl> mpImpl;
 };
 
 class dlgConnectionProfiles : public QDialog, public Ui::connection_profiles
@@ -99,6 +120,90 @@ public:
     QList<QListWidgetItem*> findData(const QListWidget& listWidget, const QVariant& what, const int role = Qt::UserRole) const;
     QList<int> findProfilesBeginningWith(const QString&) const;
     static const int csmNameRole{Qt::UserRole};
+    static constexpr int csmIconPathRole{Qt::UserRole + 1};
+    static constexpr int csmCustomColorRole{Qt::UserRole + 2};
+    static constexpr int csmIconBrokenRole{Qt::UserRole + 3};
+    static constexpr int csmIsCatalogRole{Qt::UserRole + 4};
+    static constexpr int csmHasSavedFolderRole{Qt::UserRole + 5};
+    static constexpr int csmLastPlayedRole{Qt::UserRole + 6};
+    static constexpr int csmPlayCountRole{Qt::UserRole + 7};
+    static constexpr int csmPinnedRole{Qt::UserRole + 8};
+    static constexpr int csmPinnedIndexRole{Qt::UserRole + 9};
+    static constexpr int csmIsOpenRole{Qt::UserRole + 10};
+    static constexpr int csmHostRole{Qt::UserRole + 11};
+    static constexpr int csmPortRole{Qt::UserRole + 12};
+    static constexpr int csmTlsRole{Qt::UserRole + 13};
+    static constexpr int csmAutoLoginRole{Qt::UserRole + 14};
+    static constexpr int csmOwnUiRole{Qt::UserRole + 15};
+    static constexpr int csmLoginRole{Qt::UserRole + 16};
+    static constexpr int csmCatalogOrderRole{Qt::UserRole + 17};
+    static constexpr int csmSavedCountRole{Qt::UserRole + 18};
+    static constexpr int csmRowKindRole{Qt::UserRole + 19};
+    static constexpr int csmSavedProfileNamesRole{Qt::UserRole + 20};
+    static constexpr int csmTagsRole{Qt::UserRole + 21};
+    static constexpr int csmGroupKeyRole{Qt::UserRole + 22};
+    static constexpr int csmGroupCountRole{Qt::UserRole + 23};
+    static constexpr int csmGroupHasOpenRole{Qt::UserRole + 24};
+    static constexpr int csmGroupCollapsedRole{Qt::UserRole + 25};
+    static constexpr int csmIndentedChildRole{Qt::UserRole + 26};
+    static constexpr int csmArchivedRole{Qt::UserRole + 27};
+    static constexpr int csmHasNotesRole{Qt::UserRole + 28};
+    static constexpr int csmHasPasswordRole{Qt::UserRole + 29};
+    static constexpr int csmLiveReachStateRole{Qt::UserRole + 30}; // 0 = unknown, 1 = online, -1 = offline
+    static constexpr int csmLiveLatencyMsRole{Qt::UserRole + 31};
+
+    enum class RowKind : int {
+        Profile = 0,
+        SectionHeader = 1,
+        ServerGroupHeader = 2,
+        ArchivedHeader = 3,
+    };
+
+    enum class MySortMode : int {
+        LastPlayed = 0,
+        NameAsc = 1,
+        MostPlayed = 2,
+        OpenFirst = 3,
+    };
+
+    enum class DiscoverSortMode : int {
+        NameAsc = 0,
+        OwnUiFirst = 1,
+        TlsFirst = 2,
+        RecentlyAdded = 3,
+    };
+
+    // Monogram badge & aspect-safe framed banner helpers (exposed for delegate & tests)
+    static QString monogramForProfile(const QString& profileName);
+    static QColor badgeBackgroundFor(const QString& profileName, const std::optional<QColor>& customColor, const uiDesign::ThemeTokens& tokens);
+    static QColor badgeForegroundFor(const QColor& badgeBackground, const std::optional<QColor>& accentHint, const uiDesign::ThemeTokens& tokens);
+    static QPixmap monogramBadgePixmap(const QString& profileName, const std::optional<QColor>& customColor, const QSize& logicalSize, const qreal ratio, const uiDesign::ThemeTokens& tokens);
+    static QPixmap framedBannerPixmap(const QPixmap& source, const QSize& logicalSize, const qreal ratio, const QColor& borderColor);
+    static QString formatRelativeTimestamp(const QDateTime& when, const QDateTime& now = QDateTime::currentDateTime());
+    static QDateTime lastPlayedForProfile(const QString& profileName);
+    static int playCountForProfile(const QString& profileName);
+    static QStringList extractNoteUrls(const QString& text);
+    static QString suggestAltProfileName(const QString& sourceGame, const QString& characterName, const QStringList& takenNames);
+
+    void focusQuickConnect();
+    bool createCharacterAltProfile(const QString& sourceProfile, const QString& profileName, const QString& characterName, bool copySettings = true, QString* pError = nullptr);
+    void showAddCharacterAltDialog(const QString& sourceProfile = QString());
+    bool createProfileBackupSnapshot(const QString& profileName, QString* pBackupPath = nullptr, QString* pError = nullptr);
+    QStringList listProfileBackupSnapshots(const QString& profileName) const;
+    void showRestoreBackupSnapshotDialog(const QString& profileName);
+    void setLiveServerStatusEnabled(bool enabled);
+    bool liveServerStatusEnabled() const;
+    void startLiveServerStatusProbes(bool forceRefresh = false);
+
+    QStringList pinnedProfiles() const;
+    bool isProfilePinned(const QString& profileName) const;
+    void togglePinProfile(const QString& profileName);
+    void movePinnedProfile(const QString& profileName, int delta);
+    bool hasActiveFilters() const;
+    void clearAllFilters();
+    QString searchQuery() const;
+    bool switchToOpenProfile(const QString& profileName);
+    bool activatePinnedShortcut(int pinnedIndex);
     // Whether a removed profile's saved sign-in is still being deleted under this name; see
     // namesWithSignInBeingRemoved(). For anything that creates a profile outside this dialog, such as a telnet:// link.
     static bool signInRemovalPending(const QString& name);
@@ -161,8 +266,10 @@ protected:
 
 
 private:
+    struct RedesignState;
+    std::unique_ptr<RedesignState> mpState;
+
     static bool copyFolder(const QString& sourceFolder, const QString& destFolder);
-    void clearProfileSearch();
     void dismissTutorialInvitation();
     QString getDescription(const QString& profile_name) const;
     bool validateConnect();
@@ -221,8 +328,24 @@ private:
     void continueProfileSave(QListWidgetItem* pItem, const QString& newProfileName, const QString& newProfileHost, const QString& newProfilePort, const int newProfileSslTsl);
     void setItemName(QListWidgetItem*, const QString&) const;
     void setItemTooltip(QListWidgetItem*, const QString& description, const bool iconLoaded) const;
+    void populateItemMetadata(QListWidgetItem* pItem, const QString& profileName, const int catalogOrder = -1) const;
     QIcon customIcon(const QString&, const std::optional<QColor>&) const;
-    void addLetterToProfileSearch(const int);
+    void refreshProfileIcons();
+    void updateInspectorBanner(const QString& profileName, const QString& iconPath);
+    void populateSortCombo();
+    int currentSortModeForTab(int tabIndex) const;
+    void sortProfileListItems();
+    void recordProfileLaunch(const QString& profileName);
+    void updateQuickFiltersVisibility();
+    void updateInspectorPinButton(const QString& profileName);
+    void refreshPersonalNoteLinks(const QString& notesText);
+    void updateTabLabels();
+    void updateItemAccessibleText(QListWidgetItem* pItem) const;
+    void updateConnectButtonAppearance(const QString& profileName);
+    void updateJumpToSavedControl(const QString& profileName);
+    void applyFilterVisibility();
+    void stepVisibleSelection(int delta);
+    bool itemMatchesSearch(const QListWidgetItem* pItem, const QString& foldedQuery) const;
     void applyConnectionShellStyle();
     void resolveTabFonts();
     void setFieldState(QLineEdit* pField, const QString& state);
@@ -286,9 +409,14 @@ private:
     // dialog height before it was shrunk to fit the welcome message
     int mDialogHeightBeforeShrink = 0;
     QString mDateTimeFormat;
-    QVector<QColor> mCustomIconColors;
-    QTimer mSearchTextTimer;
-    QString mSearchText;
+    QLabel* mpInspectorBanner = nullptr;
+    QWidget* mpListControls = nullptr;
+    QHBoxLayout* mpListToolbarLayout = nullptr;
+    QComboBox* mpSortCombo = nullptr;
+    QWidget* mpQuickFiltersBar = nullptr;
+    QToolButton* mpPinnedFilterChip = nullptr;
+    QToolButton* mpInspectorPinButton = nullptr;
+    bool mFilterPinnedOnly = false;
     QTimer* mPasswordSaveTimer = nullptr;
     QPushButton* mpSkipToGamesButton = nullptr;
     QPushButton* mpStartTutorialButton = nullptr;
@@ -318,6 +446,13 @@ private:
 private slots:
     void slot_applyAppearance();
     void slot_activeTabChanged(const int index);
+    void slot_sortModeChanged(const int index);
+    void slot_togglePinnedFilter(const bool checked);
+    void slot_togglePinCurrentProfile();
+    void slot_movePinnedUp();
+    void slot_movePinnedDown();
+    void slot_connectOrSwitch();
+    void slot_itemDoubleClicked(QListWidgetItem* pItem);
     void slot_skipToGamesList();
     void slot_startTutorial();
     void slot_profileContextMenu(QPoint pos);

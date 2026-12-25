@@ -140,8 +140,8 @@ private slots:
         auto* startButton = dlg->findChild<QPushButton*>(qsl("startTutorialButton"));
         QVERIFY(startButton);
         QVERIFY2(startButton->isVisibleTo(dlg) && startButton->isDefault(), "the refresh took Start Tutorial, or Enter, away from the invitation");
-        QVERIFY2(!dlg->tabWidget_connectionInfo->isVisibleTo(dlg), "the connection details must stay hidden behind the invitation");
-        QVERIFY2(!dlg->informationArea->isVisibleTo(dlg), "the game's information must stay hidden behind the invitation");
+        auto* inspector = dlg->findChild<QWidget*>(qsl("connectionInspectorScroll"));
+        QVERIFY2(!inspector || !inspector->isVisibleTo(dlg), "the connection inspector must stay hidden behind the invitation");
 
         dlg->deleteLater();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
