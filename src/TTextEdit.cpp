@@ -49,6 +49,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <span>
 #include <QResizeEvent>
 #include <QtEvents>
@@ -2588,6 +2589,11 @@ void TTextEdit::mousePressEvent(QMouseEvent* event)
                 }
             }
         }
+        // A press below the text anchors at its end, or a drag would start from the previous selection's anchor
+        if (const int lineCount = mpBuffer->size(); lineCount > 0 && y >= lineCount) {
+            y = lineCount - 1;
+            x = convertMouseXToBufferX(std::numeric_limits<int>::max(), y, &isOutOfbounds);
+        }
         unHighlight();
         // Ensure BOTH panes are updated if the lower one is showing
         if (mIsLowerPane) {
@@ -2618,6 +2624,11 @@ void TTextEdit::mousePressEvent(QMouseEvent* event)
                 return;
             }
 
+            // Set before the returns, or a press on an empty line drags from the previous anchor
+            mDragStart.setX(x);
+            mDragStart.setY(y);
+            mDragSelectionEnd.setX(x);
+            mDragSelectionEnd.setY(y);
             if (y >= mpBuffer->lineBuffer.size()) {
                 return;
             }
@@ -2625,10 +2636,6 @@ void TTextEdit::mousePressEvent(QMouseEvent* event)
                 return;
             }
 
-            mDragStart.setX(x);
-            mDragStart.setY(y);
-            mDragSelectionEnd.setX(x);
-            mDragSelectionEnd.setY(y);
             normaliseSelection();
             if (mMouseTrackLevel == 2) {
                 expandSelectionToWords();
