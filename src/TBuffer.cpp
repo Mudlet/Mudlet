@@ -7773,18 +7773,23 @@ bool TBuffer::replaceInLine(QPoint& P_begin, QPoint& P_end, const QString& with,
         if (x > x_end) {
             continue;
         }
-        noteRemovedLinks(buffer[y], mLinesRemovedTotal + y, x, x_end);
-        forgetLooksOfRemovedCharacters(y, x, x_end);
-        materialisePreTriggerPassLine(y);
-        lineBuffer[y].remove(x, x_end - x);
-        buffer[y].erase(x, x_end);
-        spliceEraseFromPreTriggerPassLine(y, x, x_end);
-        noteTriggerPassLineEdit(y, x, x_end - x, 0);
+        eraseFromLine(y, x, x_end);
     }
 
     // insert replacement
     insertInLine(P_begin, with, format);
     return true;
+}
+
+void TBuffer::eraseFromLine(const int y, const int x, const int xEnd)
+{
+    noteRemovedLinks(buffer[y], mLinesRemovedTotal + y, x, xEnd);
+    forgetLooksOfRemovedCharacters(y, x, xEnd);
+    materialisePreTriggerPassLine(y);
+    lineBuffer[y].remove(x, xEnd - x);
+    buffer[y].erase(x, xEnd);
+    spliceEraseFromPreTriggerPassLine(y, x, xEnd);
+    noteTriggerPassLineEdit(y, x, xEnd - x, 0);
 }
 
 // Ends the active hyperlink, from either the OSC 8 terminator or the end of the
@@ -8363,6 +8368,20 @@ void TBuffer::shrinkBuffer()
     }
 }
 
+// A continuation line that now starts a line of its own sheds the hanging indent, which is padding, not text
+void TBuffer::dropHangingIndent(const int y)
+{
+    const int width = wrapIndentWidth(y);
+    wrapGapBuffer[y] = 0;
+    if (width == 0) {
+        return;
+    }
+    eraseFromLine(y, 0, width);
+    if (mpModel) {
+        mpModel->editHeldWritesForLineShown(y, 0, width, 0);
+    }
+}
+
 bool TBuffer::deleteLines(int from, int to)
 {
     if ((from >= 0) && (from < static_cast<int>(buffer.size())) && (from <= to) && (to < static_cast<int>(buffer.size()))) {
@@ -8381,6 +8400,7 @@ bool TBuffer::deleteLines(int from, int to)
                     if (mLineIdsKept) {
                         lineIdBuffer[to + 1] = lineIdBuffer.at(i);
                     }
+                    dropHangingIndent(to + 1);
                     break;
                 }
             }
