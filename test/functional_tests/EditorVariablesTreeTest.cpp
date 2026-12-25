@@ -1044,6 +1044,103 @@ private slots:
         QVERIFY2(!varUnit()->savedVars.contains(qsl("myFunction")), "a click where the box would be enrolled a variable the profile cannot keep");
     }
 
+    // Left out, a member leading back to a table it sits in makes that table read as emptier than it is (#13067)
+    void test_aMemberHoldingATableItSitsInIsListedAsThatTable()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaSelfRef = {}\nqaSelfRef.self = qaSelfRef\n"
+                                                                     "qaSelfPlus = { a = 1 }\nqaSelfPlus.self = qaSelfPlus\n"
+                                                                     "qaLoop = { inner = {} }\nqaLoop.inner.back = qaLoop\n")),
+                 "the variables this case reads could not be made");
+        const auto restore = qScopeGuard([this]() {
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaSelfRef = nil\nqaSelfPlus = nil\nqaLoop = nil\n"));
+            openTheVariablesView();
+        });
+        openTheVariablesView();
+
+        QTreeWidgetItem* pSelfRef = variableRow(qsl("qaSelfRef"));
+        QTreeWidgetItem* pSelfPlus = variableRow(qsl("qaSelfPlus"));
+        QTreeWidgetItem* pInner = memberRow(variableRow(qsl("qaLoop")), qsl("inner"));
+        QVERIFY(pSelfRef && pSelfPlus && pInner);
+        QTreeWidgetItem* pOnlySelf = memberRow(pSelfRef, qsl("self"));
+        QTreeWidgetItem* pSelf = memberRow(pSelfPlus, qsl("self"));
+        QTreeWidgetItem* pBack = memberRow(pInner, qsl("back"));
+        qInfo().noquote() << qsl("  qaSelfRef reads \"%1\", qaSelfPlus \"%2\", qaSelfPlus.self \"%3\", qaLoop.inner.back \"%4\"")
+                                     .arg(previewOf(pSelfRef), previewOf(pSelfPlus), previewOf(pSelf), previewOf(pBack));
+
+        QVERIFY2(memberRow(pSelfPlus, qsl("a")), "the member beside the one leading back is missing");
+        QVERIFY2(pOnlySelf && pSelf && pBack, "a member leading back to a table it sits in has no row, so its table reads as emptier than it is");
+        QCOMPARE(previewOf(pSelfRef), qsl("(1)"));
+        QCOMPARE(previewOf(pSelfPlus), qsl("(2)"));
+        QCOMPARE(previewOf(pOnlySelf), qsl("same table as qaSelfRef"));
+        QCOMPARE(previewOf(pSelf), qsl("same table as qaSelfPlus"));
+        QCOMPARE(previewOf(pBack), qsl("same table as qaLoop"));
+        QCOMPARE(pSelf->childCount(), 0);
+        QVERIFY2(!(pSelf->flags() & Qt::ItemIsUserCheckable), "the row offers a box, though a save leaves the member out");
+
+        // A table shown with no rows is one the type box may turn into a value, which would lose the loop
+        selectVariable(pSelf);
+        QVERIFY2(!mpEditor->mpVarsMainArea->comboBox_variable_value_type->isEnabled(), "the editor offers to change the member's table into a value");
+        // Leaving a row writes it back, which must not swap the loop for a fresh table
+        selectVariable(pBack);
+        selectVariable(memberRow(pSelfPlus, qsl("a")));
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("assert(qaSelfPlus.self == qaSelfPlus and qaLoop.inner.back == qaLoop)\n")),
+                 "choosing and leaving the rows of members leading back changed what they hold");
+    }
+
+    // The tooltip on such a row says a save leaves it out, and its table's box has to agree
+    void test_keepingATableLeavesOutTheMemberLeadingBack()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaKeptSelf = { a = 1 }\nqaKeptSelf.self = qaKeptSelf\n"
+                                                                     "qaKeptLoop = { inner = { x = 1 } }\nqaKeptLoop.inner.back = qaKeptLoop\n")),
+                 "the variables this case reads could not be made");
+        const QSet<QString> keptBefore = varUnit()->savedVars;
+        const auto restore = qScopeGuard([this, keptBefore]() {
+            varUnit()->savedVars = keptBefore;
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaKeptSelf = nil\nqaKeptLoop = nil\n"));
+            openTheVariablesView();
+        });
+        const QList<QPair<QString, QStringList>> tables{{qsl("qaKeptSelf"), {qsl("qaKeptSelf"), qsl("qaKeptSelf.a")}},
+                                                        {qsl("qaKeptLoop"), {qsl("qaKeptLoop"), qsl("qaKeptLoop.inner"), qsl("qaKeptLoop.inner.x")}}};
+        for (const auto& table : tables) {
+            openTheVariablesView();
+            QTreeWidgetItem* pTable = variableRow(table.first);
+            QVERIFY(pTable);
+            QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pTable).center());
+            QCoreApplication::processEvents();
+            const QStringList kept(varUnit()->savedVars.begin(), varUnit()->savedVars.end());
+            qInfo().noquote() << qsl("  after a click on %1's box it reads %2 and the profile keeps %3").arg(table.first, QString::number(pTable->checkState(0)), kept.join(qsl(", ")));
+            QVERIFY2(!varUnit()->savedVars.contains(qsl("qaKeptSelf.self")) && !varUnit()->savedVars.contains(qsl("qaKeptLoop.inner.back")), "keeping the table enrolled the member leading back");
+            QCOMPARE(writtenPaths(table.first), table.second);
+            const QString misses = boxesAgainstTheSave(table.first);
+            QVERIFY2(misses.isEmpty(), qPrintable(qsl("once %1 was kept, %2").arg(table.first, misses)));
+        }
+    }
+
+    void test_aTableTooDeepToReadSaysSo()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaDeep = {}\ndo local t = qaDeep for i = 1, 120 do t.next = {} t = t.next end end\n")),
+                 "the variables this case reads could not be made");
+        const auto restore = qScopeGuard([this]() {
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaDeep = nil\n"));
+            openTheVariablesView();
+        });
+        openTheVariablesView();
+
+        int level = 0;
+        QTreeWidgetItem* pRow = variableRow(qsl("qaDeep"));
+        while (pRow && pRow->childCount()) {
+            pRow = memberRow(pRow, qsl("next"));
+            ++level;
+        }
+        QVERIFY(pRow);
+        qInfo().noquote() << qsl("  the last row read, %1 levels down, says \"%2\"").arg(QString::number(level), previewOf(pRow));
+        QVERIFY2(level < 120, "the walk read every level, so this case does not reach the depth limit");
+        QCOMPARE(previewOf(pRow), qsl("too deep to read"));
+        // Shown with no rows, the table would otherwise be offered for turning into a value, losing all it holds
+        selectVariable(pRow);
+        QVERIFY2(!mpEditor->mpVarsMainArea->comboBox_variable_value_type->isEnabled(), "the editor offers to change a table it did not read into a value");
+    }
+
     // A dot or a square in the running dot's blue read as a switch left behind in a tree that has none
     void test_eachKeptStateIsTheFormsCheckBox()
     {

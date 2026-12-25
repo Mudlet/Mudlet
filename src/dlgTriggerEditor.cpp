@@ -9834,8 +9834,9 @@ void dlgTriggerEditor::slot_variableSelected(QTreeWidgetItem* pItem)
     case LUA_TTABLE:
         mpSourceEditorArea->hide();
         mpSourceEditorEdbee->setEnabled(false);
-        // Only allow the type to be changed away from a table if it is empty:
-        mpVarsMainArea->comboBox_variable_value_type->setEnabled(!(pItem->childCount() > 0));
+        // Only allow the type to be changed away from a table if it is empty - a
+        // table listed elsewhere or left unread is not, though it has no rows
+        mpVarsMainArea->comboBox_variable_value_type->setEnabled(!pItem->childCount() && !var->sameTableAs && !var->contentsUnread);
         // index 4 = "table"
         mpVarsMainArea->comboBox_variable_value_type->setCurrentIndex(4);
         break;

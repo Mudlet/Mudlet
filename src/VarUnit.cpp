@@ -274,7 +274,7 @@ bool VarUnit::pointerSeen(const void* pointer) const
 
 bool VarUnit::shouldSave(TVar* var)
 {
-    if (var->getValueType() == 6 || var->isReference()) {
+    if (var->getValueType() == 6 || var->isReference() || var->sameTableAs) {
         return false;
     }
 
@@ -319,6 +319,13 @@ int VarUnit::countTableItems(TVar* var, const int limit)
 
 QString VarUnit::getUnsaveableReason(TVar* var)
 {
+    if (var->sameTableAs) {
+        //: Tooltip on a row in the editor's Variables view for a table member that holds the table it sits in or one enclosing that, such as t.self = t. %1 is that table's dotted path, such as t or t.inner.
+        return tr("This is the table %1 again, which holds this member, so its contents are listed there and not repeated here. "
+                  "A profile save leaves this member out.")
+                .arg(shortVarPath(var->sameTableAs).toHtmlEscaped());
+    }
+
     if (var->getValueType() == LUA_TFUNCTION) {
         //: Tooltip explaining why a Lua function cannot be saved
         return tr("Lua functions cannot be saved.");
