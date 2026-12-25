@@ -67,26 +67,33 @@ QFont kindFont(const Kind kind, const TMarkdownBlock* block, const TDocumentStyl
 qreal leftEdgeFor(const Kind kind, const TMarkdownBlock* block, const TDocumentStyle& style, const bool showTimeStamps, const bool marked)
 {
     qreal left = style.sideMargin + (showTimeStamps ? style.timeStampWidth : 0) + (marked ? style.markGutterWidth : 0);
-    if (block && !drawnAsSent(kind)) {
-        left += block->quote * style.quoteIndent + block->list * style.listIndent;
+    if (!block || drawnAsSent(kind)) {
+        return left;
     }
-    return left;
+    // In the grid's columns, so in a fixed-pitch font the room before the text is the marker's own width and a nested list
+    // is where the grid puts it
+    if (kind == Kind::Item || kind == Kind::Continuation) {
+        return left + block->textColumn * style.columnWidth;
+    }
+    return left + block->quote * style.quoteIndent;
 }
 
+// An item whose first row, where the grid wrote its marker, is still in the buffer
+bool hasMarker(const TMarkdownBlock& block)
+{
+    return block.kind == Kind::Item && !block.firstRowGone;
+}
+
+// The number or bullet the grid writes before the item's text; a task with no number has only its box
 QString markerFor(const TMarkdownBlock& block)
 {
-    if (block.kind != Kind::Item) {
+    if (!hasMarker(block)) {
         return {};
     }
-    switch (block.task) {
-    case TMarkdownBlock::Task::Open:
-        return qsl("☐");
-    case TMarkdownBlock::Task::Done:
-        return qsl("☑");
-    case TMarkdownBlock::Task::None:
-        break;
+    if (block.marker == TMarkdownBlock::Marker::Ordered) {
+        return qsl("%1.").arg(block.number);
     }
-    return block.marker == TMarkdownBlock::Marker::Ordered ? qsl("%1.").arg(block.number) : qsl("•");
+    return block.task == TMarkdownBlock::Task::None ? qsl("•") : QString();
 }
 
 } // namespace
@@ -105,6 +112,7 @@ TParagraphLayout::TParagraphLayout(const TBuffer& buffer, const int head, const 
     mQuote = block ? block->quote : 0;
     if (block) {
         mMarker = markerFor(*block);
+        mTask = hasMarker(*block) ? block->task : TMarkdownBlock::Task::None;
     }
 
     // A head that is itself a split-off row (an edit can leave one) starts after its wrap indent, as copy has it
@@ -457,6 +465,26 @@ void TParagraphLayout::drawMark(QPainter& painter, const QPointF& origin, const 
     painter.setRenderHint(QPainter::Antialiasing, false);
 }
 
+void TParagraphLayout::drawTaskBox(QPainter& painter, const QPointF& foot, const QColor& colour) const
+{
+    // Not a font's ballot box: a fallback font's can be wider than a column and push the marker past the window's edge
+    const qreal size = mStyle.taskBoxSize;
+    const qreal stroke = std::max(1.0, std::round(size / 8.0));
+    const QRectF box(std::round(foot.x()) + stroke / 2.0, std::round(foot.y() - size) + stroke / 2.0, size - stroke, size - stroke);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(colour, stroke, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.drawRoundedRect(box, stroke, stroke);
+    if (mTask == TMarkdownBlock::Task::Done) {
+        const auto at = [&box](const qreal x, const qreal y) {
+            return QPointF(box.left() + x * box.width(), box.top() + y * box.height());
+        };
+        painter.setPen(QPen(colour, std::max(1.0, size / 7.0), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.drawPolyline(QPolygonF({at(0.22, 0.52), at(0.42, 0.74), at(0.8, 0.26)}));
+    }
+    painter.setRenderHint(QPainter::Antialiasing, false);
+}
+
 void TParagraphLayout::draw(
         QPainter& painter, const QPointF& origin, const TBuffer& buffer, const int head, const qreal blinkOpacity, const qreal fastBlinkOpacity, const QPoint caret, const TParagraphDecor& decor) const
 {
@@ -523,12 +551,18 @@ void TParagraphLayout::draw(
         painter.setPen(mStyle.timeStamp);
         painter.drawText(QPointF(origin.x() + mStyle.sideMargin, baseline), mTimeStamp);
     }
-    if (!mMarker.isEmpty()) {
+    if (!mMarker.isEmpty() || mTask != TMarkdownBlock::Task::None) {
         const QFontMetricsF metrics(mStyle.prose);
         const TChar* character = charAt(buffer, head, mDrawStart);
+        const QColor colour = character ? character->foreground() : mStyle.foreground;
+        // The grid's columns: the box starts two before the text, and the number ends a space before the box
+        qreal right = mLeft - metrics.horizontalAdvance(QChar::Space);
+        if (mTask != TMarkdownBlock::Task::None) {
+            drawTaskBox(painter, QPointF(origin.x() + mLeft - 2 * mStyle.columnWidth, baseline), colour);
+            right -= 2 * mStyle.columnWidth;
+        }
         painter.setFont(mStyle.prose);
-        painter.setPen(character ? character->foreground() : mStyle.foreground);
-        const qreal right = mLeft - metrics.horizontalAdvance(QChar::Space);
+        painter.setPen(colour);
         painter.drawText(QPointF(origin.x() + right - metrics.horizontalAdvance(mMarker), baseline), mMarker);
     }
 

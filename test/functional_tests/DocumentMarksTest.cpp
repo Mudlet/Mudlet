@@ -949,6 +949,19 @@ private slots:
         QCOMPARE(pixelAt(image, gutterX(upper()), rowTop(upper(), head) + layout->height() / 2.0), style.background.rgb());
     }
 
+    // A mark's dot is drawn with a filled brush just before the item's box is
+    void test_anOpenTaskBoxInAMarkedMessageIsHollow()
+    {
+        send(marked(qsl("mark=ok"), qsl("- [ ] still to do\n")));
+        paintSettled(upper());
+        const TDocumentStyle& style = upper()->style();
+        const QImage image = upper()->grab().toImage();
+        const qreal left = textLeft(upper(), qsl("still to do")) - 2 * style.columnWidth;
+        const qreal y = std::round(firstLineMiddle(upper(), qsl("still to do")));
+        QVERIFY2(pixelAt(image, std::round(left) + 0.5, y) != style.background.rgb(), "no box where the task's column starts");
+        QCOMPARE(pixelAt(image, std::round(left) + style.taskBoxSize / 2.0, y), style.background.rgb());
+    }
+
     void test_aQuoteBarInAMarkedMessageIsRightOfTheMark()
     {
         send(marked(qsl("mark=ok"), qsl("> quoted words\n")));
