@@ -785,6 +785,11 @@ if(USE_MCPSERVER)
   list(APPEND mudlet_HDRS TMCPLuaBridge.h)
 endif(USE_MCPSERVER)
 
+if(USE_REMOTE_ACCESS AND USE_GUI)
+  list(APPEND mudlet_app_SRCS TRemoteAccess.cpp TRemoteEngine.cpp TRemoteIdentity.cpp TRemotePeer.cpp dlgRemoteAccess.cpp)
+  list(APPEND mudlet_app_HDRS TRemoteAccess.h TRemoteEngine.h TRemoteIdentity.h TRemotePeer.h dlgRemoteAccess.h)
+endif()
+
 if(NOT WIN32)
   include(cmake/EnableSanitizers.cmake)
 else()
@@ -1315,6 +1320,11 @@ if(USE_GUI)
   # project has install() rules; a file upstream adds or renames has to be listed there too.
   set_property(SOURCE ../3rdparty/qt-tags-widget/src/qtagedit.cpp APPEND PROPERTY
     INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/../3rdparty/qt-tags-widget/include/QTagEdit)
+
+  if(USE_REMOTE_ACCESS)
+    target_link_libraries(${LIB_MUDLET_APP_TARGET} PUBLIC ${MUDLET_LIBDATACHANNEL} mudlet_qrcodegen OpenSSL::Crypto)
+    target_compile_definitions(${LIB_MUDLET_APP_TARGET} PUBLIC INCLUDE_REMOTE_ACCESS)
+  endif()
 
   # main() stays out of the libraries: a test that links them brings its own, and
   # the linker can pull main.cpp's object in for any inline function it defines.

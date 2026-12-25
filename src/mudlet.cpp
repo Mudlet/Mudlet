@@ -55,6 +55,10 @@
 #include "TMainConsole.h"
 #include "TMap.h"
 #include "TNullAppFrontend.h"
+#ifdef INCLUDE_REMOTE_ACCESS
+#include "TRemoteAccess.h"
+#include "dlgRemoteAccess.h"
+#endif
 #ifdef INCLUDE_MCPSERVER
 #include "TMCPBridge.h"
 #include "TMCPServer.h"
@@ -1836,6 +1840,15 @@ void mudlet::init()
                       {mpActionMultiView, qsl(":/icons/toolbar-multiview.svg"), QString()},
                       {mpActionAbout, qsl(":/icons/toolbar-about.svg"), QString()},
                       {mpActionFullScreenView, qsl(":/icons/toolbar-fullscreen.svg"), qsl(":/icons/toolbar-fullscreen-exit.svg")}};
+#ifdef INCLUDE_REMOTE_ACCESS
+    menuOptions->addSeparator();
+    //: Entry of the Options menu opening the dialog that pairs a phone with this computer, to play from the phone
+    QAction* pRemoteAccessAction = menuOptions->addAction(tr("Play from your phone..."));
+    pRemoteAccessAction->setObjectName(qsl("dactionRemoteAccess"));
+    //: Tooltip of the Options menu entry that pairs a phone with this computer
+    pRemoteAccessAction->setToolTip(utils::richText(tr("Pair a phone with this computer and play from it while Mudlet keeps the game running here.")));
+    connect(pRemoteAccessAction, &QAction::triggered, this, &mudlet::slot_showRemoteAccessDialog);
+#endif
     // An entry that does what a toolbar button does carries that button's picture. The profiles updateWindowMenu() lists
     // are left out: a glyph would take the place of the tick that says which one is in front.
     mMenuGlyphs = {{dactionConnect, qsl(":/icons/toolbar-connect.svg"), QString(), uiDesign::scmIdentity_connect},
@@ -1878,6 +1891,9 @@ void mudlet::init()
                    {dactionUpdate, qsl(":/icons/packages-update.svg"), QString()},
                    {dactionChangelog, qsl(":/icons/menu-changelog.svg"), QString()},
                    {dactionReportIssue, qsl(":/icons/about-bug.svg"), QString()}};
+#ifdef INCLUDE_REMOTE_ACCESS
+    mMenuGlyphs.append({pRemoteAccessAction, qsl(":/icons/menu-play-from-phone.svg"), QString()});
+#endif
     restyleToolBarIcons();
 
     const QFont mainFont = QFont(qsl("Bitstream Vera Sans Mono"), 8, QFont::Normal);
@@ -5251,6 +5267,12 @@ void mudlet::readLateSettings(const QSettings& settings)
     }
     slot_multiView(multiView);
 
+#ifdef INCLUDE_REMOTE_ACCESS
+    if (!mpRemoteAccess) {
+        mpRemoteAccess = new TRemoteAccess(MudletApp::getMudletPath(enums::mainDataItemPath, qsl("remote")), this);
+    }
+    mpRemoteAccess->apply(TRemoteAccess::readSettings(settings));
+#endif
 #ifdef INCLUDE_MCPSERVER
     const int savedMcpPort = settings.value(qsl("mcpServerPort"), QVariant(mMCPServerPort)).toInt();
     if (savedMcpPort > 0 && savedMcpPort <= std::numeric_limits<quint16>::max()) {
@@ -6945,6 +6967,22 @@ void mudlet::slot_toggleSpeechSilenced()
     emit signal_speechSilencedChanged(silenced);
 }
 
+#ifdef INCLUDE_REMOTE_ACCESS
+void mudlet::slot_showRemoteAccessDialog()
+{
+    if (!mpRemoteAccess) {
+        return;
+    }
+    auto* pDialog = findChild<dlgRemoteAccess*>(qsl("remoteAccessDialog"), Qt::FindDirectChildrenOnly);
+    if (!pDialog) {
+        pDialog = new dlgRemoteAccess(mpRemoteAccess, this);
+    }
+    pDialog->show();
+    pDialog->raise();
+    pDialog->activateWindow();
+}
+#endif
+
 void mudlet::slot_notes()
 {
     Host* pHost = getActiveHost();
@@ -7694,6 +7732,11 @@ void mudlet::slot_compactInputLine(const bool state)
 
 mudlet::~mudlet()
 {
+#ifdef INCLUDE_REMOTE_ACCESS
+    // Deleted before the profiles it mirrors, closing the phone's connection
+    delete mpRemoteAccess;
+    mpRemoteAccess = nullptr;
+#endif
 #ifdef INCLUDE_MCPSERVER
     // Stop taking requests before the rest of the teardown runs. ~TMCPServer does this too,
     // but only once this destructor body has finished.
