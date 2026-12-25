@@ -223,6 +223,7 @@ public:
     bool restoringLayout() const { return mRestoringLayout; }
     // Holds callback until Qt has finished laying out the docks, and drops it if context is gone by then
     void callAfterDockLayout(QObject* context, std::function<void()> callback);
+    bool callsWaitForDockLayout() const { return !mCallsAfterDockLayout.isEmpty(); }
     // For a script call that had Qt lay out the docks, so that the handlers have run by the time it returns
     void runCallsAfterDockLayout();
     enums::controlsVisibility menuBarVisibility() const { return mMenuBarVisibility; }

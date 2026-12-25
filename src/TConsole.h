@@ -384,7 +384,7 @@ private:
     void raiseFontChangeEvent();
     void raiseResizeEvents(const int overallWidth, const int overallHeight);
     void raiseConsoleSizeEvent();
-    bool resizedByDockLayout() const;
+    bool mustHoldResizeEvents() const;
     void restoreCommandSearchSettings();
     void updateScrollBarStyle();
     void applyFootSeamColour();

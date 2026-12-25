@@ -9579,6 +9579,10 @@ describe("Main window size and saved layout", function()
       setMainWindowSize(900, 700)
       pumpEvents(300)
       seen, handlers = watchGeometries(names)
+      local toldOfDocksFirst
+      handlers[#handlers + 1] = registerAnonymousEventHandler("sysWindowResizeEvent", function()
+        toldOfDocksFirst = seen.sysUserWindowResizeEvent[names[1]] ~= nil
+      end)
       setMainWindowSize(1200, 900)
       local placed = {}
       for _, name in ipairs(names) do
@@ -9590,6 +9594,7 @@ describe("Main window size and saved layout", function()
           assert.are.same(placed, byWindow[name], event .. " for " .. name)
         end
       end
+      assert.is_true(toldOfDocksFirst, "sysWindowResizeEvent came before those of the docked windows")
     end)
 
     it("showWindow has the handlers of the windows it resizes run before it returns", function()

@@ -1071,7 +1071,7 @@ void TConsole::resizeEvent(QResizeEvent* event)
     if (!(mType & (MainConsole | UserWindow))) {
         return;
     }
-    const bool hold = resizedByDockLayout();
+    const bool hold = mustHoldResizeEvents();
     mLaidOutSize = size();
     if (hold) {
         // Dropped if the window has been resized since, as that resize reports the newer size, or its profile has closed
@@ -1087,13 +1087,20 @@ void TConsole::resizeEvent(QResizeEvent* event)
 
 // Qt resizes docked windows part way through rearranging the docks, and a handler that docks, floats, shows or hides one
 // then leaves freed items in Qt's dock layout
-bool TConsole::resizedByDockLayout() const
+bool TConsole::mustHoldResizeEvents() const
 {
     const mudlet* const app = mudlet::self();
     if (!app) {
         return false;
     }
-    return app->restoringLayout() || (mpDockWidget && !mpDockWidget->isFloating() && size() != mLaidOutSize);
+    if (app->restoringLayout()) {
+        return true;
+    }
+    if (mpDockWidget) {
+        return !mpDockWidget->isFloating() && size() != mLaidOutSize;
+    }
+    // Qt resizes the main console after the docks, so scripts are told of it after them too
+    return (mType & MainConsole) && app->callsWaitForDockLayout();
 }
 
 void TConsole::raiseResizeEvents(const int overallWidth, const int overallHeight)
@@ -3191,7 +3198,7 @@ void TConsole::clearSplit()
 
 void TConsole::raiseMudletResizeEvent()
 {
-    if (!resizedByDockLayout()) {
+    if (!mustHoldResizeEvents()) {
         raiseConsoleSizeEvent();
         return;
     }
