@@ -4958,6 +4958,23 @@ void mudlet::closeEvent(QCloseEvent* event)
         return;
     }
 
+    bool mapOperationRunning = false;
+    for (auto pHost : mHostManager) {
+        if (pHost->mpMap->mapOperationInProgress()) {
+            pHost->mpMap->requestMapOperationAbort();
+            mapOperationRunning = true;
+        }
+    }
+    // The operation's own event loop delivered this close, and its next turn
+    // would delete the window with the profile the operation is still using
+    if (mapOperationRunning) {
+        event->ignore();
+        QTimer::singleShot(50ms, this, [this]() {
+            close();
+        });
+        return;
+    }
+
     QStringList hostsToDestroy;
     bool abortClose = false;
     // Due to the way that Hosts are stored we cannot do a closeHost(hostName)
