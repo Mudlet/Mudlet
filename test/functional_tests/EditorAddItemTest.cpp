@@ -84,6 +84,15 @@ private:
 
     int countNamedInTree(QTreeWidget* pTree, const QString& name) const { return pTree->findItems(name, Qt::MatchCaseSensitive | Qt::MatchFixedString | Qt::MatchRecursive, 0).count(); }
 
+    int countRows(QTreeWidget* pTree) const
+    {
+        int count = 0;
+        for (QTreeWidgetItemIterator it(pTree); *it; ++it) {
+            ++count;
+        }
+        return count;
+    }
+
 private slots:
     void initTestCase()
     {
@@ -579,26 +588,19 @@ private slots:
     }
 
     // The steps from #7812, by keyboard only: a grab leaves focus on the binding
-    // field, outside the tree that Ctrl+N is scoped to
+    // field, outside the item tree
     void test_ctrlNAddsAnotherKeyStraightAfterGrabbingOne()
     {
-        // counts rows, not "New key"s: adding the second key saves the first under its binding's name
-        auto countKeys = [this]() {
-            int count = 0;
-            for (QTreeWidgetItemIterator it(mpEditor->treeWidget_keys); *it; ++it) {
-                ++count;
-            }
-            return count;
-        };
         mpEditor->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(mpEditor));
         mpEditor->slot_showKeys();
         mpEditor->treeWidget_keys->setCurrentItem(mpEditor->mpKeyBaseItem);
         QTRY_VERIFY(mpEditor->treeWidget_keys->hasFocus());
-        const int before = countKeys();
+        // counts rows, not "New key"s: adding the second key saves the first under its binding's name
+        const int before = countRows(mpEditor->treeWidget_keys);
 
         QTest::keyClick(QApplication::focusWidget(), Qt::Key_N, Qt::ControlModifier);
-        QCOMPARE(countKeys(), before + 1);
+        QCOMPARE(countRows(mpEditor->treeWidget_keys), before + 1);
 
         auto* pField = mpEditor->mpKeysMainArea->lineEdit_key_binding;
         pField->setFocus(Qt::TabFocusReason);
@@ -610,7 +612,62 @@ private slots:
         QCOMPARE(mpEditor->mpKeysMainArea->lineEdit_key_binding->text(), qsl("F10"));
 
         QTest::keyClick(QApplication::focusWidget(), Qt::Key_N, Qt::ControlModifier);
-        QVERIFY2(countKeys() == before + 2, "Ctrl+N straight after grabbing a key did not add another key");
+        QVERIFY2(countRows(mpEditor->treeWidget_keys) == before + 2, "Ctrl+N straight after grabbing a key did not add another key");
+    }
+
+    // Focus is often in the code or the form rather than the tree, as after
+    // Alt+Tab back into the editor; the add shortcuts must still answer (#8874)
+    void test_addShortcutsWorkWithFocusOutsideTheTree_data()
+    {
+        QTest::addColumn<bool>("inScriptEditor");
+        QTest::addColumn<Qt::KeyboardModifiers>("modifiers");
+        QTest::addColumn<bool>("addsGroup");
+        QTest::newRow("Ctrl+N in the script editor") << true << Qt::KeyboardModifiers(Qt::ControlModifier) << false;
+        QTest::newRow("Ctrl+Shift+N in the script editor") << true << (Qt::ControlModifier | Qt::ShiftModifier) << true;
+        QTest::newRow("Ctrl+N in the name field") << false << Qt::KeyboardModifiers(Qt::ControlModifier) << false;
+    }
+
+    void test_addShortcutsWorkWithFocusOutsideTheTree()
+    {
+        QFETCH(bool, inScriptEditor);
+        QFETCH(Qt::KeyboardModifiers, modifiers);
+        QFETCH(bool, addsGroup);
+
+        mpEditor->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(mpEditor));
+        mpEditor->slot_showTriggers();
+        mpEditor->treeWidget_triggers->setCurrentItem(mpEditor->mpTriggerBaseItem);
+        mpEditor->mAddItem->trigger();
+        QTreeWidgetItem* pFirstItem = mpEditor->treeWidget_triggers->currentItem();
+        QVERIFY(pFirstItem);
+        const int firstId = pFirstItem->data(0, Qt::UserRole).toInt();
+
+        const QString script = qsl("-- kept as typed\n");
+        const QString name = qsl("kept as typed");
+        mpEditor->mpSourceEditorEdbee->textDocument()->setText(script);
+        mpEditor->mpTriggersMainArea->lineEdit_trigger_name->setText(name);
+        QWidget* pFocus = mpEditor->mpTriggersMainArea->lineEdit_trigger_name;
+        if (inScriptEditor) {
+            pFocus = mpEditor->mpSourceEditorEdbee->textEditorComponent();
+        }
+        pFocus->setFocus(Qt::OtherFocusReason);
+        QTRY_VERIFY(pFocus->hasFocus());
+        QVERIFY(!mpEditor->frame_left->isAncestorOf(pFocus));
+        const int before = countRows(mpEditor->treeWidget_triggers);
+
+        QTest::keyClick(pFocus, Qt::Key_N, modifiers);
+        QVERIFY2(countRows(mpEditor->treeWidget_triggers) == before + 1, "the add shortcut did nothing while focus was outside the item tree");
+
+        TTrigger* pNewTrigger = mpHost->getTriggerUnit()->getTrigger(mpEditor->treeWidget_triggers->currentItem()->data(0, Qt::UserRole).toInt());
+        QVERIFY(pNewTrigger);
+        QVERIFY(pNewTrigger->getID() != firstId);
+        QCOMPARE(pNewTrigger->isFolder(), addsGroup);
+
+        // Adding saved the first trigger, so a keystroke the focused field took as text would show here
+        TTrigger* pFirstTrigger = mpHost->getTriggerUnit()->getTrigger(firstId);
+        QVERIFY(pFirstTrigger);
+        QCOMPARE(pFirstTrigger->getScript(), script);
+        QCOMPARE(pFirstTrigger->getName(), name);
     }
 };
 
