@@ -176,6 +176,7 @@ set(PROFILE_GROUP_TEST_SOURCES
     SavedVariableFenceTest.cpp
     SelfTestProfileIconTest.cpp
     SpellDictionaryFailureTest.cpp
+    TestProfileCreateHostTest.cpp
     TestProfileFirstRunTourTest.cpp
     XMLexportVariablesTest.cpp
     XmlImportStateTest.cpp
