@@ -396,14 +396,17 @@ private slots:
 
         bool quitDuringImport = false;
         bool quitHeld = false;
+        bool importStopped = false;
         std::optional<bool> outlivedImport;
-        QTimer::singleShot(0, host, [this, &host, &mapFile, &quitDuringImport, &quitHeld, &outlivedImport]() {
+        QTimer::singleShot(0, host, [this, &host, &mapFile, &quitDuringImport, &quitHeld, &importStopped, &outlivedImport]() {
             QTimer::singleShot(0, mWindow, [this, &host, &quitDuringImport, &quitHeld]() {
                 quitDuringImport = host->mpMap->mapOperationInProgress();
                 // close() reports false only when its QCloseEvent was ignored
                 quitHeld = !mWindow->close();
             });
-            host->getLuaInterpreter()->compileAndExecuteScript(qsl("loadJsonMap([[%1]])").arg(mapFile));
+            importStopped = host->getLuaInterpreter()->compileAndExecuteScript(qsl("local loaded, reason = loadJsonMap([[%1]])\n"
+                                                                                   "assert(loaded == nil and reason == 'aborted by user')")
+                                                                                       .arg(mapFile));
             outlivedImport = mWindow && host;
         });
 
@@ -411,6 +414,7 @@ private slots:
         QVERIFY2(quitDuringImport, "SETUP: the quit did not arrive inside the import");
         QVERIFY2(quitHeld, "the quit went ahead in the middle of the map import");
         QVERIFY2(*outlivedImport, "the quit deleted the profile in the middle of its map import");
+        QVERIFY2(importStopped, "the quit did not stop the map import");
         QTRY_VERIFY2_WITH_TIMEOUT(mWindow.isNull(), "the quit asked for during the import never happened", 30s);
         QVERIFY(host.isNull());
     }
