@@ -113,6 +113,7 @@
 #include <QPoint>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QScrollArea>
 #include <QScopeGuard>
 #include <QScopedValueRollback>
 #include <QScreen>
@@ -5485,11 +5486,19 @@ void mudlet::buildEmptyMainWindowState()
         return;
     }
 
-    mpEmptyMainWindowState = new QWidget(mpWidget_profileContainer);
-    mpEmptyMainWindowState->setObjectName(qsl("mainWindowEmptyState"));
-    mpEmptyMainWindowState->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    auto* pScrollArea = new QScrollArea(mpWidget_profileContainer);
+    pScrollArea->setObjectName(qsl("mainWindowEmptyState"));
+    pScrollArea->setFrameShape(QFrame::NoFrame);
+    pScrollArea->setWidgetResizable(true);
+    pScrollArea->setMinimumSize(0, 0);
+    pScrollArea->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+    mpEmptyMainWindowState = pScrollArea;
 
-    auto* pOuterLayout = new QVBoxLayout(mpEmptyMainWindowState);
+    auto* pContent = new QWidget(pScrollArea);
+    pContent->setObjectName(qsl("mainWindowEmptyStateContent"));
+    pContent->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+
+    auto* pOuterLayout = new QVBoxLayout(pContent);
     pOuterLayout->setContentsMargins(24, 24, 24, 24);
     pOuterLayout->addStretch(1);
 
@@ -5497,7 +5506,7 @@ void mudlet::buildEmptyMainWindowState()
     pCenterRow->setContentsMargins(0, 0, 0, 0);
     pCenterRow->addStretch(1);
 
-    auto* pCard = new QFrame(mpEmptyMainWindowState);
+    auto* pCard = new QFrame(pContent);
     pCard->setObjectName(qsl("mainWindowEmptyCard"));
     pCard->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
     pCard->setMaximumWidth(580);
@@ -5583,6 +5592,7 @@ void mudlet::buildEmptyMainWindowState()
     pOuterLayout->addLayout(pCenterRow);
     pOuterLayout->addStretch(1);
 
+    pScrollArea->setWidget(pContent);
     mpHBoxLayout_profileContainer->addWidget(mpEmptyMainWindowState);
     restyleEmptyMainWindow();
     updateEmptyMainWindowVisibility();
@@ -5617,7 +5627,7 @@ void mudlet::restyleEmptyMainWindow()
 
     const QString selectorPrefix = qsl("QWidget#mainWindowEmptyState");
     const QString sheet = uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(mpEmptyMainWindowState), selectorPrefix)
-                          + qsl("QWidget#mainWindowEmptyState { background-color: %1; }"
+                          + qsl("QWidget#mainWindowEmptyState, QWidget#mainWindowEmptyStateContent { background-color: %1; }"
                                 "QFrame#mainWindowEmptyCard { background-color: %2; border: 1px solid %3; border-radius: %4px; }"
                                 "QLabel#mainWindowEmptyEmblem { background-color: %5; border: 1px solid %6; border-radius: %4px; }"
                                 "QLabel#mainWindowEmptyTitle { color: %7; font-size: %8pt; font-weight: 600; background: transparent; }"
