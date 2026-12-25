@@ -305,10 +305,15 @@ set(mudlet_app_SRCS
     TAccessibleTextEdit.cpp
     TCommandLine.cpp
     TPaintPacer.cpp
+    TParagraphIndex.cpp
+    TParagraphLayout.cpp
     TPasswordEntry.cpp
     TConsole.cpp
     TConsoleAnnouncements.cpp
     TConsoleFootStyle.cpp
+    TDocumentPanes.cpp
+    TDocumentStyle.cpp
+    TDocumentView.cpp
     TDebugFilterBar.cpp
     TDetachedWindow.cpp
     TDockWidget.cpp
@@ -682,9 +687,14 @@ set(mudlet_app_HDRS
     TAccessibleTextEdit.h
     TCommandLine.h
     TPaintPacer.h
+    TParagraphIndex.h
+    TParagraphLayout.h
     TPasswordEntry.h
     TConsole.h
     TConsoleAnnouncements.h
+    TDocumentPanes.h
+    TDocumentStyle.h
+    TDocumentView.h
     TDebugFilterBar.h
     TDetachedWindow.h
     TDockWidget.h
