@@ -132,8 +132,6 @@ dlgMapper::dlgMapper(QWidget* parent, Host* pH, TMap* pM)
     } else {
         qDebug() << "dlgMapper::dlgMapper(...) INFO constructor called, mpHost is null";
     }
-    refreshColours();
-
     connect(mpMap->mMapInfoContributorManager, &MapInfoContributorManager::signal_contributorsUpdated, this, &dlgMapper::slot_updateInfoContributors);
     slot_updateInfoContributors();
 
@@ -340,6 +338,15 @@ static void centerOverlayIn(QFrame* overlay, QWidget* parent, int minWidth, QWid
     for (int step = 0; step < steps; ++step) {
         layout->setContentsMargins(step ? scmTightOverlayMargins : scmOverlayMargins);
         layout->setSpacing(step ? scmTightOverlaySpacing : scmOverlaySpacing);
+        const bool compact = step > 0;
+        if (overlay->property("compact").toBool() != compact) {
+            overlay->setProperty("compact", compact);
+            uiDesign::repolish(overlay);
+            for (QPushButton* pBtn : overlay->findChildren<QPushButton*>()) {
+                uiDesign::repolish(pBtn);
+            }
+            layout->invalidate();
+        }
         if (droppable && droppable->isHidden() != (step == 2)) {
             droppable->setHidden(step == 2);
             layout->invalidate();
@@ -358,36 +365,32 @@ static void centerOverlayIn(QFrame* overlay, QWidget* parent, int minWidth, QWid
 // Set explicitly, or the mapper inherits mpConsole->mpMainFrame's palette.
 void dlgMapper::refreshColours()
 {
-    setPalette(QApplication::palette());
+    const QPalette appPalette = QApplication::palette();
+    if (palette() != appPalette) {
+        setPalette(appPalette);
+    }
 
     const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
     const QColor panelTextInk = uiDesign::readableOn(tokens.page, tokens.text, tokens.text, uiDesign::scmTextMinimumRatio);
     const QColor panelMutedInk = uiDesign::readableOn(tokens.page, tokens.mutedText, tokens.text, uiDesign::scmTextMinimumRatio);
 
+    // Style widget_panel via QPalette rather than a parent QStyleSheet so compact 20px controls
+    // keep their geometry and comboBox_showArea updates do not trigger QStyleSheetStyle re-layouts
+    // that shrink mp2dMap.
     if (widget_panel) {
-        const QString panelPrefix = qsl("QWidget#widget_panel");
-        const QString panelSheet = uiDesign::inputStyleSheet(tokens, uiDesign::inputContentHeight(widget_panel), panelPrefix)
-                                   + uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(widget_panel), panelPrefix) + uiDesign::choiceStyleSheet(tokens, panelPrefix)
-                                   + uiDesign::menuStyleSheet(tokens, panelPrefix)
-                                   + qsl("QWidget#widget_panel { background-color: %1; border-top: 1px solid %2; }"
-                                         "QWidget#widget_panel QLabel { color: %3; background: transparent; }"
-                                         "QWidget#widget_panel QToolButton { color: %4; border: 1px solid transparent; border-radius: %5px; padding: %6px %7px; background: transparent; }"
-                                         "QWidget#widget_panel QToolButton:hover { color: %8; background-color: %9; }"
-                                         "QWidget#widget_panel QToolButton:pressed, QWidget#widget_panel QToolButton:checked { color: %8; background-color: %10; }")
-                                             .arg(tokens.page.name(),
-                                                  tokens.border.name(),
-                                                  panelMutedInk.name(),
-                                                  panelTextInk.name(),
-                                                  QString::number(uiDesign::scmToolBarButtonRadius),
-                                                  QString::number(uiDesign::scmToolBarButtonPaddingVertical),
-                                                  QString::number(uiDesign::scmToolBarButtonPaddingHorizontal),
-                                                  tokens.accentText.name(),
-                                                  tokens.hoverSoft,
-                                                  tokens.accentSoft);
-        if (widget_panel->styleSheet() != panelSheet) {
-            widget_panel->setStyleSheet(panelSheet);
-            uiDesign::letPopupsTakeTheFieldsCorner(widget_panel);
-            uiDesign::keepClickFocusOffControls(widget_panel);
+        QPalette panelPalette = appPalette;
+        panelPalette.setColor(QPalette::Window, tokens.page);
+        panelPalette.setColor(QPalette::WindowText, panelMutedInk);
+        panelPalette.setColor(QPalette::Base, tokens.field);
+        panelPalette.setColor(QPalette::Text, panelTextInk);
+        panelPalette.setColor(QPalette::Button, tokens.card);
+        panelPalette.setColor(QPalette::ButtonText, panelTextInk);
+        panelPalette.setColor(QPalette::Mid, tokens.border);
+        panelPalette.setColor(QPalette::Highlight, tokens.accent);
+        panelPalette.setColor(QPalette::HighlightedText, uiDesign::readableOn(tokens.accent, tokens.text, tokens.page, uiDesign::scmTextMinimumRatio));
+        if (widget_panel->palette() != panelPalette) {
+            widget_panel->setAutoFillBackground(true);
+            widget_panel->setPalette(panelPalette);
         }
     }
 
@@ -399,7 +402,9 @@ void dlgMapper::refreshColours()
         const QString sel = qsl("QFrame#%1").arg(pOverlay->objectName());
         const QString sheet = uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(pOverlay), sel)
                               + qsl("%1 { background-color: %2; border: 1px solid %3; border-radius: %4px; }"
-                                    "%1 QLabel { color: %5; background: transparent; }")
+                                    "%1 QLabel { color: %5; background: transparent; }"
+                                    "%1[compact=\"true\"] QPushButton { padding: 1px 4px; min-height: 0px; }"
+                                    "%1[compact=\"true\"] QPushButton:focus { padding: 0px 3px; }")
                                         .arg(sel, tokens.card.name(), tokens.border.name(), QString::number(uiDesign::scmRadiusPanel), cardInk.name());
         if (pOverlay->styleSheet() != sheet) {
             pOverlay->setStyleSheet(sheet);
