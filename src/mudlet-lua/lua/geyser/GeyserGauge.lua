@@ -492,6 +492,131 @@ local function setFrontConstraints(gauge)
   front:set_constraints(front)
 end
 
+local corners = {"top-left", "top-right", "bottom-right", "bottom-left"}
+
+-- Qt ignores lengths past the second and rounds each to whole pixels.
+local function radiusLengths(value)
+  local horizontal, vertical = value:match("^(%S+)%s*(%S*)")
+  if not horizontal then
+    return nil
+  end
+  horizontal = pixelLength(horizontal)
+  vertical = vertical == "" and horizontal or pixelLength(vertical)
+  if not (horizontal and vertical) then
+    return nil
+  end
+  return {math.max(math.floor(horizontal + 0.5), 0), math.max(math.floor(vertical + 0.5), 0)}
+end
+
+-- @return each corner's {horizontal, vertical} radii plus the label's margins, or nil
+--         if nothing is rounded, a radius isn't in px, or the sheet has blocks
+local function cornerRadii(css)
+  css = withoutComments(css)
+  if css:find("[{}]") or css:find("/*", 1, true) then
+    return nil
+  end
+  local shorthand = cssValue(css, "border-radius")
+  local whole = shorthand and radiusLengths(shorthand)
+  if shorthand and not whole then
+    return nil
+  end
+  local radii, rounded = {}, false
+  for i, corner in ipairs(corners) do
+    local value = cssValue(css, "border-" .. corner .. "-radius")
+    local lengths = whole or {0, 0}
+    if value then
+      lengths = radiusLengths(value)
+      if not lengths then
+        return nil
+      end
+    end
+    radii[i] = lengths
+    rounded = rounded or lengths[1] > 0 or lengths[2] > 0
+  end
+  if not rounded then
+    return nil
+  end
+  local left, right, top, bottom = extractCSSSpacing(css, "margin")
+  radii.horizontalMargin, radii.verticalMargin = left + right, top + bottom
+  return radii
+end
+
+local function shrinkTo(length, first, second)
+  local total = first + second
+  return total > length and total > 0 and math.max(length, 0) / total or 1
+end
+
+-- Qt drops the rounding of two corners whose radii exceed the side between them,
+-- where CSS scales them down; scale them as CSS would, each axis on its own.
+-- @return the fitted declarations, or nil if the radii already fit
+local function fittedRadii(radii, width, height)
+  width, height = width - radii.horizontalMargin, height - radii.verticalMargin
+  local topLeft, topRight, bottomRight, bottomLeft = radii[1], radii[2], radii[3], radii[4]
+  local horizontal = math.min(shrinkTo(width, topLeft[1], topRight[1]), shrinkTo(width, bottomLeft[1], bottomRight[1]))
+  local vertical = math.min(shrinkTo(height, topLeft[2], bottomLeft[2]), shrinkTo(height, topRight[2], bottomRight[2]))
+  if horizontal == 1 and vertical == 1 then
+    return nil
+  end
+  local declarations = {}
+  for i, corner in ipairs(corners) do
+    -- floored so fitted pairs never exceed their side; 1e-6 keeps an exact fit from losing a pixel
+    declarations[i] = string.format("border-%s-radius: %dpx %dpx;", corner,
+      math.floor(radii[i][1] * horizontal + 1e-6), math.floor(radii[i][2] * vertical + 1e-6))
+  end
+  return table.concat(declarations, " ")
+end
+
+-- Shows the front label's stylesheet with radii fitted while they don't fit, and as
+-- written once they do; front.stylesheet always keeps the written one.
+-- @param width, height the front label's size, if the caller already has it
+local function fitCorners(gauge, resized, width, height)
+  local front = gauge.front
+  if not front then
+    return
+  end
+  local fit = gauge.cornerFit or {}
+  gauge.cornerFit = fit
+  local css = front.stylesheet
+  if fit.css ~= css then
+    -- the old suffix is kept, as a label method that rewrites the shown stylesheet can leave it in
+    fit.css, fit.radii = css, css and cornerRadii(css)
+  elseif not resized and not fit.suffix then
+    -- while fitted it is checked anyway: restyling with the same stylesheet drops the fit unseen
+    return
+  end
+  if not fit.radii then
+    return
+  end
+  if not width then
+    width, height = select(3, front:pixel_geometry())
+  end
+  if not fit.suffix and not fittedRadii(fit.radii, width, height) then
+    return
+  end
+  -- the label as shown, less what the gauge added: setColor and the like rewrite
+  -- it in place, and may append after the gauge's suffix
+  local shown = getLabelStyleSheet(front.name)
+  if not shown then
+    return
+  end
+  local base = shown
+  local suffix = fit.suffix
+  local at = suffix and shown:find(suffix, 1, true)
+  if at then
+    base = shown:sub(1, at - 1) .. shown:sub(at + #suffix)
+  end
+  if base ~= fit.base then
+    fit.base, fit.baseRadii = base, cornerRadii(base)
+  end
+  local fitted = fit.baseRadii and fittedRadii(fit.baseRadii, width, height)
+  suffix = fitted and (";\n" .. fitted)
+  local wanted = base .. (suffix or "")
+  if shown ~= wanted then
+    setLabelStyleSheet(front.name, wanted)
+  end
+  fit.suffix = suffix
+end
+
 --- Sets the gauge amount.
 -- @param currentValue Current numeric value, or if maxValue is omitted, then
 --        it is assumed that currentValue is a value between 0 and 100 and is
@@ -558,6 +683,7 @@ function Geyser.Gauge:setValue (currentValue, maxValue, text)
   -- gauge sitting on the value it already has, which the gauges a UI repaints
   -- wholesale on every prompt usually are, does not even need that.
   local front = self.front
+  local resized, width, height = true
   if fill.orientation ~= self.orientation or front.x ~= fill.x or front.y ~= fill.y
      or front.width ~= fill.width or front.height ~= fill.height then
     setFrontConstraints(self)
@@ -566,11 +692,15 @@ function Geyser.Gauge:setValue (currentValue, maxValue, text)
   elseif filled and fill.skips then
     local skips = fill.skips
     fill.skips = skips > 1 and skips - 1 or nil
-    local _, _, width, height = front:pixel_geometry()
+    width, height = select(3, front:pixel_geometry())
     resizeWindow(front.name, width, height)
   elseif filled then
-    resizeWindow(front.name, inPlaceSize(self, fill, front))
+    width, height = inPlaceSize(self, fill, front)
+    resizeWindow(front.name, width, height)
+  else
+    resized = false
   end
+  fitCorners(self, resized, width, height)
 
   -- screen readers read the gauge from its back label, which is the gauge's size; a reading it cannot give is
   -- checked here, as setLabelAccessibleValue() would warn of it at every prompt
@@ -587,6 +717,19 @@ function Geyser.Gauge:setValue (currentValue, maxValue, text)
     self.text:echo(text)
   end
   return true
+end
+
+-- reposition(true) runs before set_constraints resizes the children, so refit only after a full one.
+function Geyser.Gauge:reposition(skipChildren)
+  Geyser.Container.reposition(self, skipChildren)
+  if not skipChildren then
+    fitCorners(self, true)
+  end
+end
+
+function Geyser.Gauge:set_constraints(cons)
+  Geyser.Container.set_constraints(self, cons)
+  fitCorners(self, true)
 end
 
 --- Sets the gauge color.
@@ -711,6 +854,8 @@ function Geyser.Gauge:setStyleSheet(css, cssback, cssText)
     frontCSSStripped = frontCSSStripped:gsub("%s*%f[%w%-]margin[^;{}%*]*;?", "")
   end
   self.front:setStyleSheet(frontCSSStripped)
+  -- the stylesheet is up as written, even when it is the one the rounding was last fitted for
+  self.cornerFit = nil
   
   -- Apply text stylesheet if provided
   if cssText ~= nil then
@@ -785,6 +930,7 @@ function Geyser.Gauge:new (cons, container)
   -- the back label's stylesheet
   me.frontFill = {}
   me.backSpacingCache = {}
+  me.cornerFit = {}
 
   -- Now create the Gauge using primitives and tastey classes
 
