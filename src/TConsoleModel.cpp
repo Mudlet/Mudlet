@@ -59,6 +59,17 @@ TChar standardLinkFormat(const QColor& background)
     const QColor linkColor = TConsoleModel::contrastRatio(QColor(Qt::blue), background) >= TConsoleModel::contrastRatio(lightBlue, background) ? QColor(Qt::blue) : lightBlue;
     return TChar(linkColor, background, TChar::Underline);
 }
+
+// Silencing is not part of the look a standard link replaces
+TChar linkFormat(const TChar& current, const bool useCurrentFormat, const QColor& background)
+{
+    if (useCurrentFormat) {
+        return current;
+    }
+    TChar format = standardLinkFormat(background);
+    format.setAttributes(TChar::Silenced, current.isSilenced());
+    return format;
+}
 } // namespace
 
 TConsoleModel::TConsoleModel(Host* pHost)
@@ -297,6 +308,7 @@ void TConsoleModel::resetFormat()
     deselect();
     mFormatCurrent.setColors(mFgColor, mBgColor);
     mFormatCurrent.setAllDisplayAttributes(TChar::None);
+    mFormatCurrent.setAttributes(TChar::Silenced, false);
 }
 
 bool TConsoleModel::setSelectionBgColor(const QColor& newColor)
@@ -376,7 +388,7 @@ QString mirrorPrefix(const QString& profileName, const QString& consoleName)
 
 TChar withLink(const TChar& format, const int link)
 {
-    return TChar(format.foreground(), format.background(), format.allDisplayAttributes(), link);
+    return TChar(format.foreground(), format.background(), format.writtenAttributes(), link);
 }
 
 // format with the link the buffer now holds at where, which insertLink() applies after it writes
@@ -1079,7 +1091,7 @@ void TConsoleModel::writeHeldMirrorRuns()
 // Sets or resets all the given attributes, and no others.
 bool TConsoleModel::setSelectionDisplayAttributes(const TChar::AttributeFlags attributes, const bool enabled)
 {
-    mFormatCurrent.setAllDisplayAttributes((mFormatCurrent.allDisplayAttributes() & ~(attributes)) | (enabled ? attributes : TChar::None));
+    mFormatCurrent.setAttributes(attributes, enabled);
     return buffer.applyAttribute(P_begin, P_end, attributes, enabled);
 }
 
@@ -1246,7 +1258,7 @@ void TConsoleModel::echoLink(const QString& text, QStringList& commands, QString
     const MirrorMark mirrorMark = mTriggerEngineMode ? markTriggerAppendForMirror() : MirrorMark();
     // the main console's links are coloured against the profile's own background
     const QColor background = (mpHost && mpHost->mainConsoleModelOrNull() == this) ? mpHost->mBgColor : mBgColor;
-    const TChar format = useCurrentFormat ? mFormatCurrent : standardLinkFormat(background);
+    const TChar format = linkFormat(mFormatCurrent, useCurrentFormat, background);
     const PrintedInto into = triggerLineInto();
     const int link = buffer.addLink(mTriggerEngineMode, text, commands, hints, format, luaReferences);
     const TChar written = withLink(format, link);
@@ -1275,7 +1287,7 @@ TConsoleModel::WriteResult TConsoleModel::insertLink(const QString& text, QStrin
 {
     const QPoint start = mUserCursor;
     const QPoint end(start.x() + text.size(), start.y());
-    const TChar format = useCurrentFormat ? mFormatCurrent : standardLinkFormat(mBgColor);
+    const TChar format = linkFormat(mFormatCurrent, useCurrentFormat, mBgColor);
     // no link can go where the cursor is off every line or left of one, and insertInLine() would
     // still append the text there, so the refusal comes before anything is written or moved
     const bool cursorInText = start.x() >= 0 && start.y() >= 0 && start.y() < buffer.size();
@@ -1339,12 +1351,12 @@ bool TConsoleModel::echo(QString& text)
             QPoint insertPoint(buffer.lineBuffer.at(y).size(), y);
             buffer.insertInLine(insertPoint, text, format);
         } else {
-            buffer.appendLine(text, 0, text.size() - 1, format.foreground(), format.background(), format.allDisplayAttributes());
+            buffer.appendLine(text, 0, text.size() - 1, format.foreground(), format.background(), format.writtenAttributes());
         }
         holdTriggerWriteForMirror(mirrorMark);
         notifyPrinted(text, into, format);
     } else {
-        buffer.append(text, 0, text.size(), format.foreground(), format.background(), format.allDisplayAttributes());
+        buffer.append(text, 0, text.size(), format.foreground(), format.background(), format.writtenAttributes());
         appended = true;
     }
     buffer.mEchoingText = false;
