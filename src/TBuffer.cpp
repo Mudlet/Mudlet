@@ -5337,7 +5337,7 @@ void TBuffer::decodeOSC(const QString& sequence)
                 QString innerCommand = QUrl::fromPercentEncoding(baseUrl.mid(7).toUtf8());
                 mCurrentHyperlinkStyling.actionScheme = Mudlet::HyperlinkStyling::ActionPrompt;
                 mCurrentHyperlinkStyling.baseCommand = innerCommand;
-                command = {qsl("sendCmdLine(%1)").arg(LuaLiteral::quote(innerCommand))};
+                command = {qsl("printCmdLine(%1)").arg(LuaLiteral::quote(innerCommand))};
                 hint = {qsl("%1: %2").arg(QObject::tr("Prompt"), UntrustedText::forTarget(innerCommand))};
             } else if (baseUrl.startsWith(qsl("gmcp:"))) {
                 QString whyNot;
@@ -5420,7 +5420,7 @@ void TBuffer::decodeOSC(const QString& sequence)
                         menuHints.append(UntrustedText::forAuthoredText(menuLabel));
                     } else if (menuCommand.startsWith(qsl("prompt:"))) {
                         QString innerCommand = QUrl::fromPercentEncoding(menuCommand.mid(7).toUtf8());
-                        menuCommands.append(qsl("sendCmdLine(%1)").arg(LuaLiteral::quote(innerCommand)));
+                        menuCommands.append(qsl("printCmdLine(%1)").arg(LuaLiteral::quote(innerCommand)));
                         menuHints.append(UntrustedText::forAuthoredText(menuLabel));
                     } else if (menuCommand.startsWith(qsl("gmcp:"), Qt::CaseInsensitive)) {
                         // One that is not valid stays in the menu with nothing to run, so it shows greyed out, and is never typed at the game
