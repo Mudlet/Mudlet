@@ -267,3 +267,45 @@ describe("Tests the blueprint style on an area spread over several levels", func
     assert.equals("tiles", getConfig("mapStyle"))
   end)
 end)
+
+-- Hiding an embedded mapper shrinks it to nothing instead of hiding its 3D view. Floating or docking its window then
+-- gives the view a new GL context, and Qt crashes drawing a view that has no size to make one for
+describe("Tests a hidden embedded 3D mapper whose user window floats", function()
+  for _, view in ipairs({"classic", "modern"}) do
+    it("comes back in the " .. view .. " view", function()
+      if type(setMapPerspective) ~= "function" then
+        pending("needs a Mudlet built with the 3D mapper")
+        return
+      end
+      -- a GL context leaks in the leak-checking job's GL driver, as Media_spec explains
+      if (os.getenv("ASAN_OPTIONS") or ""):find("detect_leaks=1", 1, true) then
+        pending("a 3D view's GL context leaks in this job's GL driver")
+        return
+      end
+      local wasModern = getConfig("experiment.3dmap.modernmapper")
+      local was3d = getConfig("show3dMapView")
+      closeMapWidget()
+      local window = Geyser.UserWindow:new({name = view .. "HiddenMapperWindow", docked = true, dockPosition = "r"})
+      local mapper = Geyser.Mapper:new({name = view .. "HiddenMapper", embedded = true, x = 0, y = 0, width = "100%", height = "100%"}, window)
+      finally(function()
+        setConfig("show3dMapView", was3d == true)
+        setConfig("experiment.3dmap.modernmapper", wasModern == true)
+        mapper:delete()
+        window:delete()
+      end)
+      assert.is_true(setConfig("experiment.3dmap.modernmapper", view == "modern"))
+      assert.is_true(setConfig("show3dMapView", true))
+      pumpEvents(200)
+
+      -- the resize draws a frame the window has not shown yet, which is what Qt trips over
+      mapper:resize("90%", "90%")
+      mapper:hide()
+      window:setDockPosition("f")
+      pumpEvents(200)
+
+      mapper:show()
+      pumpEvents(200)
+      assert.is_true(getConfig("show3dMapView"))
+    end)
+  end
+end)

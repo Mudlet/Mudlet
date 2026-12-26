@@ -56,6 +56,11 @@ GLWidget::GLWidget(TMap* pMap, Host* pHost, QWidget* parent)
 , mpMap(pMap)
 , mpHost(pHost)
 {
+    // Qt drops the context of a view moved to another window and makes a new one only if the view has a size, then can
+    // crash drawing the window without it. Layouts and scripts shrink the map to nothing, so never let the view follow
+    setMinimumSize(GLWidget::minimumSizeHint());
+    // A map smaller than that has its controls over the view, not under it
+    lower();
     applyBackgroundTranslucency();
     if (mpMap) {
         connect(mpMap, &TMap::signal_mapperSettingChanged, this, [this](const TMap::MapperSetting setting) {

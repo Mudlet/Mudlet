@@ -104,6 +104,9 @@ ModernGLWidget::ModernGLWidget(TMap* pMap, Host* pHost, QWidget* parent)
     format.setProfile(QSurfaceFormat::CoreProfile);
     format.setSamples(4);
     setFormat(format);
+    // Both for the reasons GLWidget's constructor gives
+    setMinimumSize(ModernGLWidget::minimumSizeHint());
+    lower();
 
     applyStyle();
     if (mpMap) {
