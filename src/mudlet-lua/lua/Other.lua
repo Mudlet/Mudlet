@@ -1819,6 +1819,7 @@ local configOptions = {
   "showSentText",
   "showTabConnectionIndicators",
   "showUpperLowerLevels",
+  "speakInBackground",
   "specialForceCharsetNegotiationOff",
   "specialForceCompressionOff",
   "specialForceGAOff",

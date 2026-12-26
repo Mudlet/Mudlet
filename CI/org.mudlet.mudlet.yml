@@ -20,6 +20,9 @@ finish-args:
   # QtKeychain stores passwords in KWallet on KDE; elsewhere libsecret uses the Secret portal
   - --talk-name=org.kde.kwalletd6
   - --talk-name=org.kde.kwalletd5
+  # Announcements go straight to Orca, under the name current releases use and the one before it
+  - --talk-name=org.gnome.Orca1.Service
+  - --talk-name=org.gnome.Orca.Service
 
 cleanup:
   - /include
