@@ -293,6 +293,8 @@ describe("Tests a hidden embedded 3D mapper whose user window floats", function(
         mapper:delete()
         window:delete()
       end)
+      -- a profile has one embedded map, and making another Geyser.Mapper leaves it in the window it was first put in
+      assert.is_true(setWindow(window.name, "mapper", 0, 0, true))
       assert.is_true(setConfig("experiment.3dmap.modernmapper", view == "modern"))
       assert.is_true(setConfig("show3dMapView", true))
       pumpEvents(200)
