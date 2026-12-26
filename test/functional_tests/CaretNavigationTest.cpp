@@ -191,6 +191,15 @@ private:
         QTest::newRow("ZWJ sequence") << qsl("ab\U0001F469\u200D\U0001F467cd");
     }
 
+    // The line of an OSC 8 link the game sends on a line of its own, -1 if it never arrives
+    int receiveLink(const QString& uri, const QString& text)
+    {
+        const QString esc = QChar(0x1b);
+        std::string received = qsl("%1]8;;%2%1\\%3%1]8;;%1\\\n").arg(esc, uri, text).toStdString();
+        consoleBuffer().translateToPlainText(received, true);
+        return consoleBuffer().lineBuffer.lastIndexOf(text);
+    }
+
     QString luaGlobal(const char* name) const
     {
         lua_State* L = mpHost->mLuaInterpreter.getLuaGlobalState();
@@ -1098,6 +1107,41 @@ private slots:
         press(pane(), Qt::Key_Return);
 
         QVERIFY2(consoleBuffer().isLinkVisited(linkIndex), "the activated link was not marked as visited");
+    }
+
+    void test_typingAfterAPromptLinkGoesOnFromItsText_data()
+    {
+        QTest::addColumn<QString>("uri");
+        QTest::addColumn<QString>("typed");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("a word") << qsl("prompt:cast%20fire") << qsl("ball") << qsl("cast fireball");
+        QTest::newRow("a space") << qsl("prompt:tell%20Bob%20") << qsl("hi") << qsl("tell Bob hi");
+        // An alias has to match what Enter sends, so the text arrives as the game wrote it
+        QTest::newRow("nothing typed") << qsl("prompt:cast%20fireball") << QString() << qsl("cast fireball");
+        QTest::newRow("a menu's first item") << qsl("send:look?config=%7B%22menu%22%3A%5B%7B%22Reply%22%3A%22prompt%3Atell%20Bob%20%22%7D%5D%7D") << qsl("hi") << qsl("tell Bob hi");
+        QTest::newRow("a selection link") << qsl("prompt:pick?config=%7B%22selection%22%3A%7B%22group%22%3A%22caret%22%2C%22value%22%3A%22v%22%7D%7D") << qsl("x") << qsl("pick?selected=truex");
+    }
+
+    void test_typingAfterAPromptLinkGoesOnFromItsText()
+    {
+        QFETCH(QString, uri);
+        QFETCH(QString, typed);
+        QFETCH(QString, expected);
+        TCommandLine* pCommandLine = mpHost->mainConsoleView()->mpCommandLine;
+        QVERIFY(pCommandLine);
+        pCommandLine->setPlainText(qsl("half a command"));
+        const int line = receiveLink(uri, qsl("PROMPTLINK %1").arg(QLatin1String(QTest::currentDataTag())));
+        QVERIFY2(line >= 0, "the link never reached the buffer");
+        pane()->setCaretPosition(line, 0);
+        QVERIFY(consoleBuffer().getFocusedLink() > 0);
+
+        press(pane(), Qt::Key_Return);
+
+        QVERIFY(!pCommandLine->textCursor().hasSelection());
+        QTest::keyClicks(pCommandLine, typed);
+
+        QCOMPARE(pCommandLine->toPlainText(), expected);
+        pCommandLine->clear();
     }
 
     // Caret mode's keyboard grab on Linux and Windows outranks the active window,
