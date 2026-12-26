@@ -104,8 +104,7 @@ ModernGLWidget::ModernGLWidget(TMap* pMap, Host* pHost, QWidget* parent)
     format.setProfile(QSurfaceFormat::CoreProfile);
     format.setSamples(4);
     setFormat(format);
-    // Both for the reasons GLWidget's constructor gives
-    setMinimumSize(ModernGLWidget::minimumSizeHint());
+    // As the classic view does
     lower();
 
     applyStyle();
@@ -499,6 +498,10 @@ void ModernGLWidget::resizeEvent(QResizeEvent* event)
         }
     }
     placeSearchPanel();
+    // GLWidget::resizeEvent() says why
+    if (!event->size().isEmpty()) {
+        setMinimumSize(minimumSizeHint());
+    }
     if (contextCreationFailed()) {
         QWidget::resizeEvent(event);
         return;

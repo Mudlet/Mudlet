@@ -56,10 +56,7 @@ GLWidget::GLWidget(TMap* pMap, Host* pHost, QWidget* parent)
 , mpMap(pMap)
 , mpHost(pHost)
 {
-    // Qt drops the context of a view moved to another window and makes a new one only if the view has a size, then can
-    // crash drawing the window without it. Layouts and scripts shrink the map to nothing, so never let the view follow
-    setMinimumSize(GLWidget::minimumSizeHint());
-    // A map smaller than that has its controls over the view, not under it
+    // In a map smaller than the view's minimum size the controls go over the view, not under it
     lower();
     applyBackgroundTranslucency();
     if (mpMap) {
@@ -278,6 +275,11 @@ bool GLWidget::event(QEvent* event)
 
 void GLWidget::resizeEvent(QResizeEvent* event)
 {
+    // Moved to another window, a view loses its context and Qt makes a new one only if the view has a size, but may still
+    // use the lost one to draw the window and crash. So once drawn, a view keeps a size when its map is shrunk to nothing
+    if (!event->size().isEmpty()) {
+        setMinimumSize(minimumSizeHint());
+    }
     if (contextCreationFailed()) {
         QWidget::resizeEvent(event);
         return;
