@@ -268,8 +268,8 @@ describe("Tests the blueprint style on an area spread over several levels", func
   end)
 end)
 
--- Hiding an embedded mapper shrinks it to nothing instead of hiding its 3D view. Floating or docking its window then
--- gives the view a new GL context, and Qt crashes drawing a view that has no size to make one for
+-- Hiding an embedded mapper shrinks it to nothing. When its window then floats or docks, the 3D view loses its GL
+-- context, and Qt crashes drawing the window if the view has no size, as it makes no new context for one
 describe("Tests a hidden embedded 3D mapper whose user window floats", function()
   for _, view in ipairs({"classic", "modern"}) do
     it("comes back in the " .. view .. " view", function()

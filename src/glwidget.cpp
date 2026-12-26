@@ -275,8 +275,8 @@ bool GLWidget::event(QEvent* event)
 
 void GLWidget::resizeEvent(QResizeEvent* event)
 {
-    // Moved to another window, a view loses its context and Qt makes a new one only if the view has a size, but may still
-    // use the lost one to draw the window and crash. So once drawn, a view keeps a size when its map is shrunk to nothing
+    // Qt drops the context of a view moved to another window and makes a new one only if the view has a size, then can
+    // crash drawing the window without it. So a view that has had a size keeps one when its map shrinks to nothing
     if (!event->size().isEmpty()) {
         setMinimumSize(minimumSizeHint());
     }

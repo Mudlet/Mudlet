@@ -104,7 +104,7 @@ ModernGLWidget::ModernGLWidget(TMap* pMap, Host* pHost, QWidget* parent)
     format.setProfile(QSurfaceFormat::CoreProfile);
     format.setSamples(4);
     setFormat(format);
-    // As the classic view does
+    // GLWidget::GLWidget() says why
     lower();
 
     applyStyle();
@@ -489,6 +489,10 @@ bool ModernGLWidget::event(QEvent* event)
 
 void ModernGLWidget::resizeEvent(QResizeEvent* event)
 {
+    // GLWidget::resizeEvent() says why; first, as growing to it resizes the view again
+    if (!event->size().isEmpty()) {
+        setMinimumSize(minimumSizeHint());
+    }
     // Framed before the base class, whose resize paints at once. A visible resize settles it, since
     // with no context no paint follows to do it
     if (mFrameWhenShown) {
@@ -498,10 +502,6 @@ void ModernGLWidget::resizeEvent(QResizeEvent* event)
         }
     }
     placeSearchPanel();
-    // GLWidget::resizeEvent() says why
-    if (!event->size().isEmpty()) {
-        setMinimumSize(minimumSizeHint());
-    }
     if (contextCreationFailed()) {
         QWidget::resizeEvent(event);
         return;
