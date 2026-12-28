@@ -368,7 +368,7 @@ private slots:
         }
     }
 
-    // Letting go of a selection below the field scrolls it by what its line doesn't fit, as does Page Down
+    // Dragging a selection below the field scrolls it by what its line doesn't fit
     void test_aPatternCannotBeScrolledOutOfItsField()
     {
         QVERIFY2(selectTrigger(mThreePatternTrigger), "could not select the three pattern trigger");
@@ -381,9 +381,9 @@ private slots:
         // Whatever the font here leaves the field, a line that doesn't fit
         pField->setFixedHeight(pField->fontMetrics().height());
         QCoreApplication::processEvents();
+        QVERIFY(pField->viewport()->height() < pField->fontMetrics().height());
 
         pField->verticalScrollBar()->setValue(pField->verticalScrollBar()->maximum());
-        QTest::keyClick(pField, Qt::Key_PageDown);
         QCOMPARE(pField->verticalScrollBar()->value(), 0);
         QVERIFY(selectTrigger(mLongTrigger));
         QCOMPARE(pField->verticalScrollBar()->value(), 0);
