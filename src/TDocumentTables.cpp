@@ -110,6 +110,17 @@ bool TDocumentTables::takeIn(Table& table, const TBuffer& buffer, const int head
         table.columns.align = block->align;
         changed = true;
     }
+    if (block->kind == Kind::TableHeader && table.columns.headerEmpty != block->emptyTableHeader()) {
+        table.columns.headerEmpty = block->emptyTableHeader();
+        changed = true;
+    }
+    if (const TMarkdown* pMarkdown = buffer.markdown()) {
+        const TMarkdownTableHints hints = pMarkdown->mMessages.tableHints(block->message);
+        if (hints != table.columns.hints) {
+            table.columns.hints = hints;
+            changed = true;
+        }
+    }
     const QList<int> natural = TParagraphLayout::naturalCellWidths(buffer, head, style);
     for (int column = 0; column < natural.size(); ++column) {
         if (column >= table.natural.size()) {

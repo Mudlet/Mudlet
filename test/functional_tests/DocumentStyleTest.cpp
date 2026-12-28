@@ -118,6 +118,11 @@ private slots:
         const TDocumentStyle other = TDocumentStyle::make(mono(12), prose(12), QColorConstants::Black, QColorConstants::White);
         QVERIFY(other.tableHeaderLine != style.tableHeaderLine);
         QVERIFY(other.tableLine != style.tableLine);
+        for (const TDocumentStyle& profile : {style, other}) {
+            const QColor band = profile.tableBand;
+            QVERIFY2(band != profile.background && band != profile.foreground && band != profile.tableLine, qPrintable(band.name()));
+            QVERIFY(uiDesign::contrastRatio(profile.background, band) < uiDesign::contrastRatio(profile.background, profile.tableLine));
+        }
     }
 
     void test_theCaretsTintIsBetweenTheTextAndTheBackground()

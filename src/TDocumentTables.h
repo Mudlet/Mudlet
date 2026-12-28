@@ -64,7 +64,8 @@ private:
         int fittedTo = -1;
     };
 
-    // Takes the line's cells in, and a header's alignments; true when a column grew or the alignments changed
+    // Takes the line's cells and its message's hints in, and a header's alignments and emptiness; true when any of them
+    // changed or a column grew
     static bool takeIn(Table& table, const TBuffer& buffer, int head, const TDocumentStyle& style);
     // Takes in a line outside the run taken in, and those between as far as csmRowsEachWay reaches; true as takeIn()
     static bool takeInUpTo(Table& table, const TBuffer& buffer, int head, qint64 lineId, const TDocumentStyle& style);
