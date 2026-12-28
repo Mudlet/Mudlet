@@ -119,6 +119,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     SubCommandLineLifetimeTest.cpp
     ReplaySpeedClampTest.cpp
     WindowBackgroundTest.cpp
+    UserWindowCloseButtonTest.cpp
     WindowLayoutSaveTest.cpp
     WindowStateGettersTest.cpp
     WindowStaysOnTopTest.cpp
