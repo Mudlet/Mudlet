@@ -362,8 +362,7 @@ private slots:
         QVERIFY2(dialog->notificationAreaMessageBox->text().contains(copy), qPrintable(dialog->notificationAreaMessageBox->text()));
     }
 
-    // Moving a password out of secure storage must not delete it there when it could not be saved here. Last, as the
-    // keychain lookups it starts can answer during a later test, and the connection dialog reselects its profile then
+    // Moving a password out of secure storage must not delete it there when it could not be saved here
     void test_aPasswordThatCannotBeMigratedStaysInSecureStorage()
     {
         const QString profile = qsl("ProfileDataWriteMigrate");
@@ -372,32 +371,12 @@ private slots:
         QVERIFY(CredentialManager::storeCredential(profile, qsl("character"), qsl("secret")));
 
         expectWriteWarning(qsl("password"));
-        // Whether secure storage keeps the password is settled before this returns; the
-        // legacy keychain lookups it also starts can outlast any wait on macOS runners
+        // In test mode the keychain is never asked, so this is settled before it returns
         QVERIFY(mudlet::self()->migratePasswordsToProfileStorage());
 
         QCOMPARE(CredentialManager::retrieveCredential(profile, qsl("character")), qsl("secret"));
         QVERIFY2(mudlet::self()->passwordsNotMigratedToProfiles().contains(profile), "the migration reports every password as moved");
         QVERIFY(QDir().rmdir(MudletApp::getMudletPath(enums::profileDataItemPath, profile, qsl("password"))));
-    }
-
-    void test_aLegacyKeychainPasswordThatCannotBeMigratedIsReported()
-    {
-        const QString profile = qsl("ProfileDataWriteLegacyMigrate");
-        const QString passwordPath = MudletApp::getMudletPath(enums::profileDataItemPath, profile, qsl("password"));
-        QVERIFY(QDir().mkpath(passwordPath));
-        startMudlet();
-        // A job that never ran reads as a successful lookup, so the slot goes on to save what it holds
-        auto* job = new QKeychain::ReadPasswordJob(qsl("Mudlet profile"));
-        job->setAutoDelete(false);
-        job->setProperty("profile", profile);
-
-        expectWriteWarning(qsl("password"));
-        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(qsl("could not migrate the password for profile \"%1\", so it stays in the legacy keychain storage").arg(profile)));
-        QVERIFY(QMetaObject::invokeMethod(mudlet::self(), "slot_passwordMigratedToPortableStorage", Qt::DirectConnection, Q_ARG(QKeychain::Job*, job)));
-
-        QVERIFY2(mudlet::self()->passwordsNotMigratedToProfiles().contains(profile), "the migration reports a password it could not save as moved");
-        QVERIFY(QDir().rmdir(passwordPath));
     }
 };
 

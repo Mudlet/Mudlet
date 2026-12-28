@@ -1108,6 +1108,45 @@ private slots:
         QVERIFY2(!pArea->getCustomLineRoomsForZ(0).contains(1), "a room that lost its last custom line stayed in the index");
     }
 
+    // setRoomCoordinates() leaves the line's points where they were, but its room's exits are culled by bounds
+    // that must still follow the room (#13173).
+    void test_aRoomMovedByScriptStillDrawsItsExitsAndCustomLine()
+    {
+        TMap* pMap = map();
+        TRoomDB* pRoomDB = pMap->mpRoomDB.get();
+        pMap->mapClear();
+
+        const int areaId = pRoomDB->addArea(qsl("Script Move Area"));
+        QVERIFY(areaId > 0);
+        QVERIFY(addRoomAt(kPlayerRoomId, areaId, 0, 0));
+        constexpr int lineRoomId = 3701;
+        constexpr int eastRoomId = 3702;
+        constexpr int northRoomId = 3703;
+        QVERIFY(addRoomAt(lineRoomId, areaId, 200, 0));
+        QVERIFY(addRoomAt(eastRoomId, areaId, 202, 0));
+        QVERIFY(addRoomAt(northRoomId, areaId, 200, 2));
+        TRoom* pLineRoom = pRoomDB->getRoom(lineRoomId);
+        QVERIFY(pLineRoom->setExit(eastRoomId, DIR_EAST));
+        QVERIFY(pLineRoom->setExit(northRoomId, DIR_NORTH));
+        setCustomLine(pLineRoom, qsl("e"), {QPointF(201, 1), QPointF(202, 0)});
+
+        const QPointF lineRoomAt(-6, -4);
+        QVERIFY(pMap->setRoomCoordinates(lineRoomId, -6, -4, 0));
+        QVERIFY(pMap->setRoomCoordinates(eastRoomId, -4, -4, 0));
+        QVERIFY(pMap->setRoomCoordinates(northRoomId, -6, -2, 0));
+
+        T2DMap* p2dMap = showAreaAtTheOrigin(areaId);
+        QVERIFY(p2dMap);
+        const Frame frame = renderMapFrame(p2dMap);
+        QCOMPARE(p2dMap->getAreaId(), areaId);
+        QVERIFY(frame.pixelsPerUnit > 10.0);
+
+        const int northExitPixels = frame.countAlong(lineRoomAt, lineRoomAt + QPointF(0, 2), 0.2, 0.8, 2, plainLineColoured);
+        QVERIFY2(northExitPixels > 10, qPrintable(qsl("room %1 drew no exit north after being moved (%2 pixels). %3").arg(lineRoomId).arg(northExitPixels).arg(frame.savedFor(qsl("scriptmove")))));
+        const int customLinePixels = countCustomLinePixels(frame.image);
+        QVERIFY2(customLinePixels > 100, qPrintable(qsl("room %1 drew no custom line after being moved (%2 pixels). %3").arg(lineRoomId).arg(customLinePixels).arg(frame.savedFor(qsl("scriptmove")))));
+    }
+
     // The custom exit line properties dialog carried WA_DeleteOnClose and was
     // run with exec(), so the combo boxes read out of it once exec() returned
     // had already been freed. Reading them from an accepted() lambda instead

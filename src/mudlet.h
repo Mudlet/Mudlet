@@ -114,6 +114,7 @@ class mudlet : public QMainWindow, public Ui::main_window, public TAppFrontend
     Q_OBJECT
     friend class ConnectionDialogOfflineProfileTest;
     friend class ConsoleSearchBarTest;
+    friend class DetachedWindowPlacementTest;
 
 public:
     Q_DISABLE_COPY(mudlet)
@@ -199,6 +200,7 @@ public:
     // Out of line so mudlet.h needs no more than a forward declaration -
     // converting the QPointer this returns wants the complete type
     QDockWidget* getMainWindowDockWidget(const QString& mapKey) const;
+    void removeMainWindowMapDock(const QString& profileName);
     // The profile container's size once profileName is in front, from its size now
     QSize profileContainerSizeFor(const QString& profileName, QSize containerSize, QSize consoleLeastSize) const;
     // Profiles hidden by a tab switch get no resize events of their own
@@ -612,7 +614,6 @@ private slots:
     void slot_replayOver();
     void slot_replaySpeedChanged(int speed);
     void slot_replayStarted();
-    void slot_passwordMigratedToPortableStorage(QKeychain::Job*);
     void slot_passwordMigratedToSecureStorage(QKeychain::Job*);
 #if defined(INCLUDE_UPDATER)
     void slot_reportIssue();
@@ -661,6 +662,9 @@ private:
     // For the menu bar or toolbar setting. Not const: HostManager::getHostCount() is not
     bool controlShouldBeVisible(enums::controlsVisibility);
     void reshowRequiredMainConsoles();
+    void migrateNextPasswordToProfile();
+    void migratePasswordToProfile(const QString& profile);
+    void finishProfilePasswordMigration(const QString& profile);
     void updateReplayTimeLabel();
     QString replayTimeLabelText(const QString& time, const bool paused) const;
     void fitReplayPauseButton();
@@ -717,6 +721,7 @@ private:
     bool mCloseRequestedDuringProfileLoad = false;
     // From armForceClose() until the close it queued has run
     bool mForceClosePending = false;
+    bool mForceCloseWaitReported = false;
     // Whether multi-view is in effect:
     enums::controlsVisibility mMenuBarVisibility = enums::visibleAlways;
     // Used to ensure that mudlet::slot_updateShortcuts() only runs once each
@@ -790,6 +795,7 @@ private:
     // a list of profiles currently being migrated to secure or profile storage
     QStringList mProfilePasswordsToMigrate;
     QStringList mPasswordsNotMigratedToProfiles;
+    bool mMigratingPasswordToProfile = false;
     // a list of character passwords currently being migrated to secure storage
     QList<QPair<QString, QString>> mCharacterPasswordsToMigrate;
     QPointer<QShortcut> mpShortcutCloseProfile;
@@ -980,7 +986,7 @@ private:
 
     // Helper methods for detached windows
     void closeHostOfClosedDetachedWindow(const QString& profileName);
-    void detachTab(int tabIndex, const QPoint& position);
+    void detachTab(int tabIndex, std::optional<QPoint> position);
     void reattachTab(const QString& profileName, int insertIndex = -1);
     TMainConsole* removeConsoleFromSplitter(const QString& profileName);
     void addConsoleToSplitter(TMainConsole* console, int index = -1);

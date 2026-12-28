@@ -40,6 +40,7 @@ EditorTreeRowDelegate::EditorTreeRowDelegate(TTreeWidget* pTree)
         mIndentStep = mpTree->indentation() > 0 ? mpTree->indentation() : scmTreeFallbackIndentStep;
         mpTree->setIndentation(0);
         // QAbstractScrollArea makes the viewport in its constructor and the trees never replace it
+        mpViewport = mpTree->viewport();
         mpTree->viewport()->installEventFilter(this);
     }
 }
@@ -169,7 +170,17 @@ QRect EditorTreeRowDelegate::dotHitRect(const QStyleOptionViewItem& option, cons
     const int lead = rowLevelOf(index) * mIndentStep + scmTreeChevronDotGap;
     const int dotSize = dotSlotSize();
     const QRect dotRect(decorationRect.left() + lead, decorationRect.top() + (decorationRect.height() - dotSize) / 2, dotSize, dotSize);
-    return dotRect.adjusted(-scmTreeMarkHitSlack, -scmTreeMarkHitSlack, scmTreeMarkHitSlack, scmTreeMarkHitSlack);
+    QRect hitRect = dotRect.adjusted(-scmTreeMarkHitSlack, -scmTreeMarkHitSlack, scmTreeMarkHitSlack, scmTreeMarkHitSlack);
+    // The slack reaches into the chevron's cell, where a press folds the row
+    const QRect chevronRect = chevronHitRect(option, index);
+    if (hitRect.intersects(chevronRect)) {
+        if (chevronRect.center().x() < dotRect.center().x()) {
+            hitRect.setLeft(chevronRect.right() + 1);
+        } else {
+            hitRect.setRight(chevronRect.left() - 1);
+        }
+    }
+    return hitRect;
 }
 
 void EditorTreeRowDelegate::dotAboutToBePressed(const QModelIndex& index)
@@ -208,7 +219,7 @@ QStyleOptionViewItem EditorTreeRowDelegate::rowOption(const QModelIndex& index) 
 bool EditorTreeRowDelegate::eventFilter(QObject* pWatched, QEvent* pEvent)
 {
     // QStyledItemDelegate filters its own editor widgets through this, and that handling has to stand
-    if (!mpTree || pWatched != mpTree->viewport()) {
+    if (!mpTree || pWatched != mpViewport) {
         return QStyledItemDelegate::eventFilter(pWatched, pEvent);
     }
 
@@ -253,9 +264,8 @@ bool EditorTreeRowDelegate::editorEvent(QEvent* pEvent, QAbstractItemModel* pMod
         return QStyledItemDelegate::editorEvent(pEvent, pModel, option, index);
     }
     const QPoint pressedAt = pMouseEvent->position().toPoint();
-    // Chevron first: the dot's slack overlaps the chevron's cell
     const bool onChevron = chevronHitRect(option, index).contains(pressedAt);
-    const bool onDot = !onChevron && dotHitRect(option, index).contains(pressedAt);
+    const bool onDot = dotHitRect(option, index).contains(pressedAt);
 
     if (eventType == QEvent::MouseButtonDblClick) {
         // Eaten even when it drifted off the mark: a double click is allowed a few pixels of drift,

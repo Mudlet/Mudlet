@@ -619,10 +619,10 @@ private slots:
         QPointer<dlgPackageManager> pManager = HostDialogs::of(pEditorHost).mpPackageManager;
         QVERIFY(pManager);
         mpEditor->hide();
+        QCOMPARE(mudlet::self()->getActiveHost(), pOtherHost);
         pManager->close();
 
-        QTest::qWait(200);
-        QCOMPARE(mudlet::self()->getActiveHost(), pEditorHost);
+        QTRY_COMPARE(mudlet::self()->getActiveHost(), pEditorHost);
     }
 
 private:

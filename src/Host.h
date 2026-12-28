@@ -303,6 +303,9 @@ public:
     bool hasAutoLoginCredentials() const { return !mLogin.isEmpty() && (!mPass.isEmpty() || (mSecuredPasswordPending && !mPassGiven)); }
     // At the auto-login's password step, by when the connection dialog has handed over any password typed into it
     void reportUnreadableSavedPassword();
+    // At the auto-login's password step, while the keychain lookup is still out, for a game a later password cannot be
+    // typed at: takes the encrypted file's copy now, which the lookup itself only falls back to at its deadline
+    void useEncryptedFilePasswordWhileKeychainIsSilent();
     // True once the user has sent any command to the game on the current connection. It gates whether
     // an unsolicited GMCP sign-in address may auto-open the browser: one that arrives only after the
     // player acted (e.g. chose a provider on the game's own sign-in screen) is a consequence of their
@@ -841,6 +844,23 @@ public:
     QList<int> getMapViewIds() const;
 
     void setDebugShowAllProblemCodepoints(const bool);
+    // --- Custom In-Band Escape Sequence Hook ---
+    // Registers custom in-band delimiters (e.g., "\x1b<", "\x1b>", "\x1b|") for this profile.
+    // Disabled by default so standard ANSI/GMCP MUDs incur zero overhead.
+    void setCustomEscapeDelimiters(const QString& openSeq, const QString& closeSeq, const QString& argSep = QString(), const TBuffer::CustomVisualCodes& visualCodes = TBuffer::CustomVisualCodes{});
+
+
+    // Disables custom escape interception and clears stored delimiters.
+    void clearCustomEscapeDelimiters();
+
+    // Fast inline check called by TBuffer on every incoming network chunk.
+    bool hasCustomEscapeDelimiters() const { return mCustomEscapeEnabled; }
+
+    QString getCustomEscapeOpen() const { return mCustomEscapeOpen; }
+    QString getCustomEscapeClose() const { return mCustomEscapeClose; }
+    QString getCustomEscapeArgSep() const { return mCustomEscapeArgSep; }
+    const TBuffer::CustomVisualCodes& getCustomVisualCodes() const { return mCustomVisualCodes; }
+
     bool debugShowAllProblemCodepoints() const { return mDebugShowAllProblemCodepoints; }
     void setCompactInputLine(const bool state);
     bool getCompactInputLine() const { return mCompactInputLine; }
@@ -1152,6 +1172,14 @@ private:
     // Clears itself when the view is destroyed, which is what makes handing
     // out mpConsoleFrontend safe.
     QPointer<TMainConsole> mpConsole;
+
+    // Custom in-band escape delimiter configuration (disabled unless enabled via Lua API).
+    bool mCustomEscapeEnabled = false;
+    QString mCustomEscapeOpen;   // Opening delimiter, e.g., "\x1b<"
+    QString mCustomEscapeClose;  // Closing delimiter, e.g., "\x1b>"
+    QString mCustomEscapeArgSep; // Optional argument separator, e.g., "\x1b|"
+    TBuffer::CustomVisualCodes mCustomVisualCodes;
+
     // The same object, as core code drives it; read only while mpConsole is set.
     TConsoleFrontend* mpConsoleFrontend = nullptr;
     // What consoleFrontend() hands out while mpConsole is not set.
@@ -1210,7 +1238,8 @@ public:
     bool mFORCE_SAVE_ON_EXIT = true;
 
     bool mSslTsl = false;
-    // A game's telnets:// link asks for TLS until the profile closes; unlike mSslTsl it is never saved
+    // TLS for the address a telnets:// link or an accepted secure port offer on another game dialled, kept until
+    // something dials elsewhere; unlike mSslTsl it is never saved
     bool mUseTlsThisSession = false;
     bool mSslIgnoreExpired = false;
     bool mSslIgnoreSelfSigned = false;
@@ -1864,6 +1893,8 @@ private:
     QString mPassFilledInByDialog;
     // The store refused the saved password, as against having none or not being there at all
     bool mSecuredPasswordUnreadable = false;
+    // mPass came from the encrypted file at the password step, ahead of a keychain that may hold a newer one
+    bool mPassTakenFromFileAheadOfKeychain = false;
 
     int mPort;
 

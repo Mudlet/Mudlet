@@ -5913,7 +5913,11 @@ int TLuaInterpreter::invokeFileDialog(lua_State* L)
     }
 
     auto* frontend = TAppFrontend::instance();
+    // The dialog's event loop would otherwise run a close of this profile under the script, e.g. its command line
+    TLuaInterpreter* interpreter = host.getLuaInterpreter();
+    interpreter->enterNestedEventLoop();
     const QString fileName = luaDir ? frontend->getOpenFileName(title, location) : frontend->getExistingDirectory(title, location);
+    interpreter->leaveNestedEventLoop();
     lua_pushstring(L, fileName.toUtf8().constData());
     return 1;
 }

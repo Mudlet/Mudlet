@@ -58,6 +58,7 @@ QStringList systemEvents()
                                    qsl("sysCommandLineDeleted"),
                                    qsl("sysConnectionEvent"),
                                    qsl("sysConsoleSizeChanged"),
+                                   qsl("sysCustomEscapeReceived"),
                                    qsl("sysCustomHttpDone"),
                                    qsl("sysCustomHttpError"),
                                    qsl("sysDataSendRequest"),

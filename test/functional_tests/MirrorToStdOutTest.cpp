@@ -920,6 +920,64 @@ private slots:
         QCOMPARE(mirroredLines(), QStringList({qsl("HP:70 MP:20 > "), qsl("look below"), qsl("still open")}));
         QCOMPARE(shownLines(), QStringList({qsl("HP:70 MP:20 > look below"), qsl("still open")}));
     }
+
+    // A GA straight after a line ending ends an empty prompt, which is no line on screen
+    void test_anEmptyPromptIsNotMirrored()
+    {
+        QByteArray data("before an empty prompt\r\n");
+        data.append(static_cast<char>(0xFF)); // TN_IAC
+        data.append(static_cast<char>(0xF9)); // TN_GA
+        feedFromServer(data, 50);
+        feedLineFromServer("after an empty prompt");
+
+        QCOMPARE(mirroredLines(), QStringList({qsl("before an empty prompt"), qsl("after an empty prompt")}));
+        QCOMPARE(mirroredLines(), shownLines());
+    }
+
+    // What a trigger writes into an empty prompt is a line on screen, copied as trigger text is
+    void test_textATriggerEchoesIntoAnEmptyPromptIsMirroredOnce()
+    {
+        QVERIFY(runLua(qsl("mirrorTrigger = tempPromptTrigger([[echo(\"into an empty prompt\")]])")));
+        QByteArray data("before an echoed prompt\r\n");
+        data.append(static_cast<char>(0xFF)); // TN_IAC
+        data.append(static_cast<char>(0xF9)); // TN_GA
+        feedFromServer(data, 50);
+        QVERIFY(runLua(qsl("killTrigger(mirrorTrigger)")));
+
+        QCOMPARE(mirroredLines(), QStringList({qsl("before an echoed prompt"), qsl("into an empty prompt")}));
+        QCOMPARE(mirroredLines(), shownLines());
+    }
+
+    void test_textLeftOpenAboveAnEmptyPromptATriggerChangesIsMirroredApart_data()
+    {
+        QTest::addColumn<QString>("triggerScript");
+        QTest::addColumn<bool>("replaceWithSpace");
+        QTest::addColumn<QStringList>("expected");
+        QTest::newRow("line feed, blank lines shown") << qsl("echo('\\n')") << false << QStringList({qsl("open"), QString(), qsl("next")});
+        QTest::newRow("line feed, blank lines replaced with a space") << qsl("echo('\\n')") << true << QStringList({qsl("open"), qsl(" "), qsl("next")});
+        QTest::newRow("deleted") << qsl("deleteLine()") << false << QStringList({qsl("open"), qsl("next")});
+    }
+
+    // An empty prompt a trigger echoes a line feed into stays below script text left open, and one a trigger
+    // deletes still ends that text, so the text and any row the prompt keeps are lines of their own as on screen
+    void test_textLeftOpenAboveAnEmptyPromptATriggerChangesIsMirroredApart()
+    {
+        QFETCH(QString, triggerScript);
+        QFETCH(bool, replaceWithSpace);
+        QFETCH(QStringList, expected);
+        if (replaceWithSpace) {
+            mpHost->mBlankLineBehaviour = Host::BlankLineBehaviour::ReplaceWithSpace;
+        }
+        QVERIFY(runLua(qsl("mirrorTrigger = tempPromptTrigger([[%1]]) echo(\"open\")").arg(triggerScript)));
+        QByteArray data;
+        data.append(static_cast<char>(0xFF)); // TN_IAC
+        data.append(static_cast<char>(0xF9)); // TN_GA
+        feedFromServer(data, 50);
+        QVERIFY(runLua(qsl("killTrigger(mirrorTrigger) echo(\"next\\n\")")));
+
+        QCOMPARE(mirroredLines(), expected);
+        QCOMPARE(mirroredLines(), shownLines());
+    }
 };
 
 #include "MirrorToStdOutTest.moc"

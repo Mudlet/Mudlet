@@ -631,6 +631,8 @@ private:
     // getConnectionState() reports HostLookupState during DNS lookup.
     bool mLookingUpHost = false;
     int mReconnectsOnStack = 0;
+    // The attempt whose connection the innermost reconnect is aborting
+    quint64 mAbortedAttempt = 0;
     // How many of the connection attempts started for the current connect - one per address
     // family the lookup turned up - have yet to succeed or fail.
     int mPendingConnectionAttempts = 0;
@@ -645,7 +647,7 @@ private:
     // on with every connectIt(), so a callback from a lookup a later call
     // superseded would pair its own host name with the newer port.
     int mHostLookupId = -1;
-    // Counted so that a failure can tell when a sysDisconnectionEvent handler has already dialled again
+    // Counted so that the end of a connection or attempt can tell when a trigger or handler has already dialled again
     quint64 mConnectAttempts = 0;
     int mLoopbackProcessingDepth = 0;
     std::queue<int> mCommandQueue;

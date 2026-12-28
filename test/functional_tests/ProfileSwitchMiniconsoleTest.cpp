@@ -104,6 +104,7 @@ private:
     const QString mFirstProfile = qsl("ProfileSwitchMiniconsole-First");
     const QString mSecondProfile = qsl("ProfileSwitchMiniconsole-Second");
     const QString mThirdProfile = qsl("ProfileSwitchMiniconsole-Third");
+    const QString mFourthProfile = qsl("ProfileSwitchMiniconsole-Fourth");
     const QString mMiniconsoleName = qsl("switchSpecMiniconsole");
     const QString mWrapMiniconsoleName = qsl("switchSpecWrapMiniconsole");
     QTemporaryDir mConfigDir;
@@ -901,6 +902,27 @@ private slots:
         // The end wrap alone can't show a squeeze, as scripts are told the full size again once the profile is hidden
         QCOMPARE(luaGlobalNumber(mpFirstHost, qsl("_narrowestResize")), widthBefore);
         QCOMPARE(autoWrapOf(mpFirstHost), wrapBefore);
+    }
+
+    // While the profile in front is hidden for the new one, the splitter holds no console to take a least size from
+    void test_openingAProfileInANarrowWindowLeavesTheHiddenOneItsSize()
+    {
+        switchTo(mpFirstHost);
+        const int leastWidth = mpFirstHost->mainConsoleView()->minimumSizeHint().width();
+        mudlet::self()->resize(leastWidth * 3 / 2, mudlet::self()->height());
+        QTest::qWait(300ms);
+        QVERIFY(runLua(mpFirstHost, qsl("_widthBefore = getMainWindowSize()")).isNull());
+        const int widthBefore = luaGlobalNumber(mpFirstHost, qsl("_widthBefore"));
+        QVERIFY2(widthBefore < 2 * leastWidth, "the window is too wide for the profile's least room to be counted twice");
+
+        QVERIFY(provisionProfileOnDisk(mFourthProfile));
+        QVERIFY(runLua(mpFirstHost, qsl("loadProfile('%1', true)").arg(mFourthProfile)).isNull());
+        QTRY_VERIFY_WITH_TIMEOUT(hostFor(mFourthProfile), csmConnectBudgetMs);
+        QTest::qWait(300ms);
+        QVERIFY2(hiddenProfileCaughtUp(mpFirstHost), "the hidden profile never caught up");
+
+        QVERIFY(runLua(mpFirstHost, qsl("_widthBehind = getMainWindowSize()")).isNull());
+        QCOMPARE(luaGlobalNumber(mpFirstHost, qsl("_widthBehind")), widthBefore);
     }
 };
 

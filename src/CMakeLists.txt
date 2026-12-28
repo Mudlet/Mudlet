@@ -240,6 +240,7 @@ set(mudlet_app_SRCS
     CustomLineSession.cpp
     DarkTheme.cpp
     dlgAboutDialog.cpp
+    dlgAreaProperties.cpp
     dlgActionMainArea.cpp
     dlgAliasMainArea.cpp
     dlgColorTrigger.cpp
@@ -608,6 +609,7 @@ set(mudlet_app_HDRS
     CustomLineSession.h
     DarkTheme.h
     dlgAboutDialog.h
+    dlgAreaProperties.h
     dlgActionMainArea.h
     dlgAliasMainArea.h
     dlgColorTrigger.h
@@ -1295,6 +1297,18 @@ if(USE_GUI)
   if(WIN32)
     # DwmSetWindowAttribute() in mudlet::toggleFullScreen()
     target_link_libraries(${LIB_MUDLET_APP_TARGET} PUBLIC dwmapi)
+  endif()
+  # uiDesign asks X11 whether a compositing manager runs before it makes a popup see-through; without libxcb it
+  # assumes one does
+  if(UNIX AND NOT APPLE)
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+      pkg_check_modules(XCB QUIET IMPORTED_TARGET xcb)
+    endif()
+    if(XCB_FOUND)
+      target_link_libraries(${LIB_MUDLET_APP_TARGET} PRIVATE PkgConfig::XCB)
+      target_compile_definitions(${LIB_MUDLET_APP_TARGET} PRIVATE MUDLET_HAS_XCB)
+    endif()
   endif()
 
   # qt-tags-widget is listed in mudlet_app_SRCS/HDRS, not add_subdirectory()'d, as its own
