@@ -273,6 +273,8 @@ public:
     int gameCommandsNotWritten() const { return mGameCommandsNotWritten; }
     void reportTypedCommandNotSent();
     std::tuple<QString, int, bool> getConnectionInfo() const;
+    // connectToServer() or a game's link can have dialled another game than the profile's, even one on the same host
+    bool dialledProfilesGame() const;
     void setPostingTimeout(const int);
     int getPostingTimeout() const { return mTimeOut; }
     void loopbackTest(QByteArray& data);

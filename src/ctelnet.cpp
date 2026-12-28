@@ -1609,8 +1609,13 @@ void cTelnet::announceConnection()
     mTypedCommandNotSentReported = false;
     mpHost->mLuaInterpreter.call(qsl("onConnect"), QString());
     mConnectionTimer.start();
-    mTimerLogin->start(autoLoginDelay(qsl("autoLoginUsernameDelay"), AUTO_LOGIN_USERNAME_DELAY_MS));
-    setAutoLoginPending(mpHost->hasAutoLoginCredentials());
+    if (dialledProfilesGame()) {
+        mTimerLogin->start(autoLoginDelay(qsl("autoLoginUsernameDelay"), AUTO_LOGIN_USERNAME_DELAY_MS));
+        setAutoLoginPending(mpHost->hasAutoLoginCredentials());
+    } else if (!mpHost->getLogin().isEmpty()) {
+        //: Shown when a script or a link connects a profile to a different game than its own. %1 is the address of the profile's own game and %2 its port
+        postMessage(tr("[ INFO ]  - Not logging in automatically, as this profile's login details are for %1:%2.").arg(mpHost->getUrl(), QString::number(mpHost->getPort())));
+    }
 
     emit signal_connected(mpHost);
 
@@ -1733,6 +1738,8 @@ void cTelnet::finishDisconnection()
     const quint64 attemptsBefore = mConnectAttempts;
     // The connection a reconnect is aborting, not one a handler dialled since
     const bool abortedByReconnect = reconnectOnStack() && mConnectAttempts == mAbortedAttempt;
+    // Ahead of those handlers too: a password still due would go to whatever they connect to
+    cancelLoginTimers();
 
     // A drain's deferred input was read before the connection closed, and no
     // later read will come to take it in
@@ -3090,6 +3097,12 @@ std::tuple<QString, int, bool> cTelnet::getConnectionInfo() const
     }
 
     return {mHostUrl, mHostPort, connected};
+}
+
+bool cTelnet::dialledProfilesGame() const
+{
+    const auto [url, port, connected] = getConnectionInfo();
+    return url.compare(mpHost->getUrl(), Qt::CaseInsensitive) == 0 && port == mpHost->getPort();
 }
 
 // escapes data to be send over NEW ENVIRON and MNES
@@ -5859,8 +5872,7 @@ void cTelnet::slot_tlsUpgradeResponse(const bool accepted)
             qWarning() << "cTelnet::slot_tlsUpgradeResponse() WARNING - the connection that advertised a secure port has been replaced, so there is no port to move to; discarding the user's answer.";
             return;
         }
-        // connectToServer() or a game's link can have dialled another game than the profile's, even one on the same host
-        const bool profilesOwnGame = mHostUrl.compare(mpHost->getUrl(), Qt::CaseInsensitive) == 0 && mHostPort == mpHost->getPort();
+        const bool profilesOwnGame = dialledProfilesGame();
         {
             const QScopedValueRollback redialFollows(mRedialFollows, true);
             disconnectIt();

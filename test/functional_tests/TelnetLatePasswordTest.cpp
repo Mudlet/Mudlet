@@ -489,6 +489,55 @@ private slots:
         QCOMPARE(mpServer->receivedText(), csLoginLine);
     }
 
+    // ---- The connection the login was for has gone -------------------------
+
+    void testAPasswordStillDueIsNotSentToTheNextConnection()
+    {
+        // The next login comes later than the last one's password would have
+        const ScopedAutoLoginDelays delays(csPasswordDelayMs + 500, csPasswordDelayMs);
+        Host* host = TestProfile::create(mHostname, qsl("localhost"), mPort, 20s);
+        QVERIFY(host);
+        host->setLogin(qsl("player"));
+        host->setPass(qsl("secret"));
+        QVERIFY2(waitForReceivedText(csLoginLine, 15000), "the auto-login never sent the login line");
+
+        host->mTelnet.reconnect();
+        QVERIFY2(QTest::qWaitFor(
+                         [this]() {
+                             return mpServer->receivedText().count(csPasswordLine) > 0;
+                         },
+                         10s),
+                 "the new connection was not logged in");
+        QCOMPARE(mpServer->receivedText(), csLoginLine + csLoginLine + csPasswordLine);
+    }
+
+    // The saved login is for the profile's own game, so another that a script connects to never sees it
+    void testAnotherGameIsNotSentTheSavedLogin()
+    {
+        const ScopedAutoLoginDelays delays(csUsernameDelayMs, csPasswordDelayMs);
+        PasswordPromptServerStub otherGame;
+        QVERIFY(otherGame.start());
+        Host* host = TestProfile::create(mHostname, qsl("localhost"), mPort, 20s);
+        QVERIFY(host);
+        host->setLogin(qsl("player"));
+        host->setPass(qsl("secret"));
+
+        const QString connect = qsl("connectToServer('localhost', %1, %2)");
+        QVERIFY(host->mLuaInterpreter.compileAndExecuteScript(connect.arg(QString::number(otherGame.serverPort()), qsl("false"))));
+        QVERIFY2(waitForConsoleContains(host, qsl("Not logging in automatically")), "the player was not told why they were not logged in");
+        QTest::qWait(csUsernameDelayMs + csPasswordDelayMs + 500);
+        QCOMPARE(otherGame.receivedText(), QByteArray());
+
+        // Saved to the profile, it is the profile's own game
+        QVERIFY(host->mLuaInterpreter.compileAndExecuteScript(connect.arg(QString::number(otherGame.serverPort()), qsl("true"))));
+        QVERIFY2(QTest::qWaitFor(
+                         [&otherGame]() {
+                             return otherGame.receivedText() == csLoginLine + csPasswordLine;
+                         },
+                         10s),
+                 "an address saved to the profile was not logged in to");
+    }
+
     // ---- The profile's own keychain lookup ---------------------------------
 
     // K1: Host::loadSecuredPassword()'s lookup, from its start to its late answer, against a

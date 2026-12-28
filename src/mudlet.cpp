@@ -8535,8 +8535,7 @@ Host* mudlet::loadProfile(const QString& profile_name, const bool playOnline, co
     if (pHost) {
         if (playOnline) {
             // Session-only TLS belongs to the game a link or a secure port offer last dialled, which may not be the saved one
-            const auto dialled = pHost->mTelnet.getConnectionInfo();
-            if (std::get<0>(dialled).compare(pHost->getUrl(), Qt::CaseInsensitive) != 0 || std::get<1>(dialled) != pHost->getPort()) {
+            if (!pHost->mTelnet.dialledProfilesGame()) {
                 pHost->mUseTlsThisSession = false;
             }
             pHost->mTelnet.connectIt(pHost->getUrl(), pHost->getPort());
