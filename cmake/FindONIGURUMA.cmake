@@ -1,7 +1,7 @@
 # FindONIGURUMA.cmake by:
 #                      Vadim Peretokin - vperetokin@gmail.com 2018, 2020
 #                      Florian Scheel - keneanung@googlemail.com 2019
-#                      Stephen Lyons - slysven@virginmedia.com 2020
+#                      Stephen Lyons - slysven1@pm.me 2020
 #
 # To the extent possible under law, the person(s) above who associated CC0
 # with this file have waived all copyright and related or neighboring rights

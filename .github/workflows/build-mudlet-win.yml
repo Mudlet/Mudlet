@@ -3,7 +3,8 @@
 # ccache trim and save steps below: only builds of development write
 # this shared cache, every other build restores read-only, so
 # build-mudlet-win-pr.yml has no equivalent steps at all. The same goes for
-# the profile-guided build of releases and PTBs, which a pull request never makes.
+# the profile-guided build of releases and PTBs, and the retried signing
+# steps, which a pull request never reaches.
 name: 🔨 Build Mudlet (windows)
 on:
   push:
@@ -280,11 +281,14 @@ jobs:
         if-no-files-found: error
         retention-days: 1
 
+    # SignPath's connector sometimes can't see an artifact uploaded a second earlier and rejects the
+    # submission ("no published artifact", "Invalid URL for GitHub API"), so a rejected submission gets one retry
     - name: (Windows) Sign binaries with SignPath
-      id: sign-binaries
+      id: sign-binaries-first
       if: steps.upload-unsigned-binaries.outcome == 'success'
+      continue-on-error: true
       uses: signpath/github-action-submit-signing-request@v2
-      with:
+      with: &sign-binaries-with
         api-token: ${{secrets.SIGNPATH_API_TOKEN}}
         organization-id: ${{secrets.SIGNPATH_ORGANIZATION_ID}}
         project-slug: 'mudlet'
@@ -295,8 +299,30 @@ jobs:
         output-artifact-directory: ${{github.workspace}}/signed-binaries
         wait-for-completion-timeout-in-seconds: 3600
 
+    - name: (Windows) Wait to resubmit binaries to SignPath
+      if: steps.sign-binaries-first.outcome == 'failure'
+      shell: bash
+      env:
+        SIGNING_REQUEST_ID: ${{steps.sign-binaries-first.outputs.signing-request-id}}
+      run: |
+        if [ -n "${SIGNING_REQUEST_ID}" ]; then
+          echo "::error::SignPath accepted signing request ${SIGNING_REQUEST_ID} and it failed - not resubmitting"
+          exit 1
+        fi
+        sleep 60
+
+    # A PTB that SignPath rejects twice goes on unsigned, as one whose signing fails would stop the PTB of every
+    # platform. PTBs are signed under test-signing, with a self-signed test certificate that Windows does not trust
+    # either way. A tagged release still fails here.
+    - name: (Windows) Sign binaries with SignPath (retry)
+      id: sign-binaries-retry
+      if: steps.sign-binaries-first.outcome == 'failure'
+      continue-on-error: ${{ !startsWith(github.ref, 'refs/tags/') }}
+      uses: signpath/github-action-submit-signing-request@v2
+      with: *sign-binaries-with
+
     - name: (Windows) Replace binaries with signed versions
-      if: steps.sign-binaries.outcome == 'success'
+      if: steps.sign-binaries-first.outcome == 'success' || steps.sign-binaries-retry.outcome == 'success'
       shell: msys2 {0}
       run: |
         set -o pipefail
@@ -309,11 +335,23 @@ jobs:
         echo "Replaced $(find . -type f \( -iname '*.exe' -o -iname '*.dll' \) | wc -l) binaries with signed versions."
 
     - name: (Windows) Verify binaries are signed
-      # Not gated on the signing steps, so a release that skipped them fails here instead of shipping unsigned
+      # Not gated on the signing steps, so a release that skipped them fails here instead of shipping unsigned.
+      # A PTB that SignPath rejected passes with a warning; a request it accepted and then failed stops the job.
       if: |
         startsWith(github.ref, 'refs/tags/') || github.event_name == 'schedule' || github.event.inputs.scheduled == 'true'
       shell: pwsh
+      env:
+        BINARIES_SIGNED: ${{ steps.sign-binaries-first.outcome == 'success' || steps.sign-binaries-retry.outcome == 'success' }}
+        RETRY_REQUEST_ID: ${{steps.sign-binaries-retry.outputs.signing-request-id}}
       run: |
+        if ($env:BINARIES_SIGNED -ne 'true' -and $env:RETRY_REQUEST_ID) {
+          Write-Output "::error::SignPath accepted signing request $env:RETRY_REQUEST_ID and it failed"
+          exit 1
+        }
+        if ($env:SIGNPATH_POLICY_SLUG -eq 'test-signing' -and $env:BINARIES_SIGNED -ne 'true') {
+          Write-Output "::warning::SignPath did not sign the binaries, so this PTB ships unsigned"
+          exit 0
+        }
         $packageDir = Join-Path "${{github.workspace}}" "package-CLANG64-release"
         $binaries = Get-ChildItem -Path $packageDir -Recurse -File |
           Where-Object { $_.Extension -in '.exe', '.dll' }
@@ -368,6 +406,7 @@ jobs:
         env.ARTIFACT_NAME != '' &&
         env.SIGNPATH_SIGNING_ENABLED == 'true' &&
         (startsWith(github.ref, 'refs/tags/') || github.event_name == 'schedule' || github.event.inputs.scheduled == 'true') &&
+        (steps.sign-binaries-first.outcome == 'success' || steps.sign-binaries-retry.outcome == 'success') &&
         contains(env.ARTIFACT_NAME, 'installer')
       uses: actions/upload-artifact@v7
       with:
@@ -377,10 +416,11 @@ jobs:
         retention-days: 1
 
     - name: (Windows) Sign installer with SignPath
-      id: sign-installer
+      id: sign-installer-first
       if: steps.upload-unsigned-installer.outcome == 'success'
+      continue-on-error: true
       uses: signpath/github-action-submit-signing-request@v2
-      with:
+      with: &sign-installer-with
         api-token: ${{secrets.SIGNPATH_API_TOKEN}}
         organization-id: ${{secrets.SIGNPATH_ORGANIZATION_ID}}
         project-slug: 'mudlet'
@@ -391,8 +431,39 @@ jobs:
         output-artifact-directory: ${{github.workspace}}/signed-installer
         wait-for-completion-timeout-in-seconds: 3600
 
+    - name: (Windows) Wait to resubmit installer to SignPath
+      if: steps.sign-installer-first.outcome == 'failure'
+      shell: bash
+      env:
+        SIGNING_REQUEST_ID: ${{steps.sign-installer-first.outputs.signing-request-id}}
+      run: |
+        if [ -n "${SIGNING_REQUEST_ID}" ]; then
+          echo "::error::SignPath accepted signing request ${SIGNING_REQUEST_ID} and it failed - not resubmitting"
+          exit 1
+        fi
+        sleep 60
+
+    - name: (Windows) Sign installer with SignPath (retry)
+      id: sign-installer-retry
+      if: steps.sign-installer-first.outcome == 'failure'
+      continue-on-error: ${{ !startsWith(github.ref, 'refs/tags/') }}
+      uses: signpath/github-action-submit-signing-request@v2
+      with: *sign-installer-with
+
+    - name: (Windows) Warn about an unsigned PTB installer
+      if: steps.sign-installer-retry.outcome == 'failure'
+      shell: bash
+      env:
+        RETRY_REQUEST_ID: ${{steps.sign-installer-retry.outputs.signing-request-id}}
+      run: |
+        if [ -n "${RETRY_REQUEST_ID}" ]; then
+          echo "::error::SignPath accepted signing request ${RETRY_REQUEST_ID} and it failed"
+          exit 1
+        fi
+        echo "::warning::SignPath did not sign the installer, so this PTB ships it unsigned"
+
     - name: (Windows) Replace installer with signed version
-      if: steps.sign-installer.outcome == 'success'
+      if: steps.sign-installer-first.outcome == 'success' || steps.sign-installer-retry.outcome == 'success'
       shell: msys2 {0}
       run: |
         SIGNED_DIR="${GITHUB_WORKSPACE}/signed-installer"
@@ -411,7 +482,7 @@ jobs:
         fi
 
     - name: (Windows) Update release asset to signed installer
-      if: steps.sign-installer.outcome == 'success' && env.RELEASE_ASSET_PATH
+      if: (steps.sign-installer-first.outcome == 'success' || steps.sign-installer-retry.outcome == 'success') && env.RELEASE_ASSET_PATH
       shell: msys2 {0}
       run: |
         # After signing, the signed binary lives at ARTIFACT_WINPATHORFILE.
@@ -444,7 +515,7 @@ jobs:
       # The deploy step scp'd the installer before signing existed for tag
       # builds, so overwrite it with the signed version. Non-fatal: the GitHub
       # release (primary distribution) gets the signed installer either way.
-      if: steps.sign-installer.outcome == 'success' && startsWith(github.ref, 'refs/tags/')
+      if: (steps.sign-installer-first.outcome == 'success' || steps.sign-installer-retry.outcome == 'success') && startsWith(github.ref, 'refs/tags/')
       shell: msys2 {0}
       env:
         DEPLOY_SSH_KEY: ${{secrets.UPLOAD_PRIVATEKEY}}

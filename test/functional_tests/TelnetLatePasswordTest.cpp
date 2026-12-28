@@ -37,6 +37,7 @@
 #include <QtTest/QtTest>
 #include <QtNetwork/QTcpServer>
 #include <QtNetwork/QTcpSocket>
+#include <algorithm>
 #include <chrono>
 #include <memory>
 #if defined(INCLUDE_OWN_QT6_KEYCHAIN)
@@ -199,6 +200,7 @@ private:
     PasswordPromptServerStub* mpServer = nullptr;
     const QString mHostname = qsl("Test-LatePassword");
     QString mPort; // assigned the stub's actual loopback port in init()
+    QList<QPointer<QKeychain::Job>> mHeldReads;
 
     // Long enough that the login is set on the loaded profile before the username timer reads it,
     // and that a prompt sent after the login line arrives before the password step runs.
@@ -242,6 +244,8 @@ private slots:
 
     void cleanup()
     {
+        answerHeldReads();
+        mHeldReads.clear();
         delete mpServer;
         mpServer = nullptr;
         delete mudlet::self();
@@ -623,6 +627,101 @@ private slots:
         QVERIFY2(!host->hasAutoLoginCredentials(), "the keychain refusing the password late left the password step waiting for it");
     }
 
+    // K2: a keychain that never answers - a secret service that hangs - holds the lookup until its deadline, long
+    // after the auto-login's password step, while the encrypted file it falls back to then has the password all along.
+    // No mask either: a game that never negotiates ECHO is one a late password is never typed at.
+    void testAKeychainThatNeverAnswersDoesNotHoldBackTheEncryptedFilesPassword()
+    {
+        const ScopedAutoLoginDelays delays(csUsernameDelayMs, csPasswordDelayMs);
+        Host* host = createProfileWithASavedPasswordInTheFile(qsl("secret"));
+        QVERIFY(host);
+        const auto removeFile = qScopeGuard([this]() {
+            CredentialManager::removeCredential(mHostname, qsl("character"));
+        });
+        QPointer<CredentialManager> manager = lookUpWithASilentKeychain(host);
+        QVERIFY2(!mHeldReads.isEmpty(), "the lookup never read the keychain, so this test cannot cover it");
+
+        QVERIFY2(waitForReceivedText(csLoginLine + csPasswordLine, 15000),
+                 qPrintable(qsl("the password in the encrypted file was not sent while the keychain was silent - the game has: %1").arg(QString::fromUtf8(mpServer->receivedText()))));
+        QVERIFY2(host->mSecuredPasswordPending, "the lookup answered, so this run did not keep the keychain silent");
+
+        answerHeldReads();
+        QVERIFY2(std::all_of(mHeldReads.cbegin(),
+                             mHeldReads.cend(),
+                             [](const QPointer<QKeychain::Job>& read) {
+                                 return read.isNull();
+                             }),
+                 "a keychain read outlived its answer");
+        QVERIFY2(QTest::qWaitFor(
+                         [&manager]() {
+                             return manager.isNull();
+                         },
+                         5s),
+                 "the profile kept its lookup's manager after the lookup ended");
+    }
+
+    // K3: the same silent keychain, but the game masks its password prompt, so a password that turns up later can
+    // still be typed at it. The keychain's own answer is the one that goes, as the file's copy may be older.
+    void testAMaskedPromptWaitsForTheKeychainRatherThanTheEncryptedFilesCopy()
+    {
+        const ScopedAutoLoginDelays delays(csUsernameDelayMs, csPasswordDelayMs);
+        Host* host = createProfileWithASavedPasswordInTheFile(qsl("older"));
+        QVERIFY(host);
+        const auto removeFile = qScopeGuard([this]() {
+            CredentialManager::removeCredential(mHostname, qsl("character"));
+        });
+        lookUpWithASilentKeychain(host);
+        QVERIFY2(!mHeldReads.isEmpty(), "the lookup never read the keychain, so this test cannot cover it");
+        QVERIFY2(waitForReceivedText(csLoginLine, 15000), "the auto-login never sent the login line");
+
+        mpServer->sendRaw(csPasswordPrompt + csMaskOn);
+        QVERIFY2(waitForMasking(host, true), "the client never entered password-masking mode");
+        QVERIFY2(waitForThePasswordStep(host),
+                 qPrintable(qsl("the password step did not wait for the keychain at a masked prompt - the game has: %1").arg(QString::fromUtf8(mpServer->receivedText()))));
+        QCOMPARE(mpServer->receivedText(), csLoginLine);
+
+        deliverLatePassword(host);
+        QVERIFY2(waitForReceivedText(csLoginLine + csPasswordLine), "the keychain's password was not typed at the still-masked prompt");
+    }
+
+    // K4: the file's copy went out, then the game masked - its prompt arriving after the password step, as on a slow
+    // connection - and the lookup's deadline read the same copy again. Nothing goes out twice; the keychain's later,
+    // different answer is the one kept, and the player is told why the login may have failed.
+    void testTheKeychainsLaterAnswerReplacesTheEncryptedFilesCopyWithoutASecondSend()
+    {
+        const ScopedAutoLoginDelays delays(csUsernameDelayMs, csPasswordDelayMs);
+        Host* host = createProfileWithASavedPasswordInTheFile(qsl("secret"));
+        QVERIFY(host);
+        const auto removeFile = qScopeGuard([this]() {
+            CredentialManager::removeCredential(mHostname, qsl("character"));
+        });
+        // After the password step, at about 1.8s from the connection
+        lookUpWithASilentKeychain(host, 4000);
+        QVERIFY2(!mHeldReads.isEmpty(), "the lookup never read the keychain, so this test cannot cover it");
+
+        QVERIFY2(waitForReceivedText(csLoginLine + csPasswordLine, 15000),
+                 qPrintable(qsl("the password in the encrypted file was not sent while the keychain was silent - the game has: %1").arg(QString::fromUtf8(mpServer->receivedText()))));
+        QVERIFY2(host->mSecuredPasswordPending, "the lookup reached its deadline before the password step, so this run cannot cover what follows it");
+        mpServer->sendRaw(csPasswordPrompt + csMaskOn);
+        QVERIFY2(waitForMasking(host, true), "the client never entered password-masking mode");
+
+        QVERIFY2(QTest::qWaitFor(
+                         [host]() {
+                             return !host->mSecuredPasswordPending;
+                         },
+                         5s),
+                 "the lookup never answered at its deadline");
+        QTest::qWait(500ms);
+        QCOMPARE(mpServer->receivedText(), csLoginLine + csPasswordLine);
+        QVERIFY2(!consoleContains(host, qsl("password manager answered")), "the player was told the password was replaced when it was not");
+
+        host->securedPasswordAnswered(true, qsl("newer"), QString(), false);
+        QCOMPARE(host->getPass(), qsl("newer"));
+        QVERIFY2(waitForConsoleContains(host, qsl("password manager answered")), "the player was not told the login used an older copy of the password than the keychain's");
+        QTest::qWait(500ms);
+        QCOMPARE(mpServer->receivedText(), csLoginLine + csPasswordLine);
+    }
+
 private:
     // How the profile's keychain lookup answered, which is what decides whether the auto-login
     // arms its password step for a password still on its way
@@ -665,6 +764,54 @@ private:
             return nullptr;
         }
         return host;
+    }
+
+    // A profile with a login, whose password is in the encrypted file alone
+    Host* createProfileWithASavedPasswordInTheFile(const QString& password)
+    {
+        Host* host = TestProfile::create(mHostname, qsl("localhost"), mPort, 20s);
+        if (!host) {
+            return nullptr;
+        }
+        host->setLogin(qsl("player"));
+        host->setPass(QString());
+        if (!CredentialManager::storeCredential(mHostname, qsl("character"), password)) {
+            qWarning("Could not save the password to the encrypted file");
+            return nullptr;
+        }
+        return host;
+    }
+
+    // The profile's own lookup against a keychain that never answers - a secret service that hangs. Its reads are
+    // never started, and wait in mHeldReads for answerHeldReads().
+    QPointer<CredentialManager> lookUpWithASilentKeychain(Host* host, int deadlineMs = CredentialManager::OPERATION_TIMEOUT_MS)
+    {
+        QPointer<CredentialManager> manager = new CredentialManager(host);
+        manager->mOperationTimeoutMs = deadlineMs;
+        manager->mJobStartHook = [this](QKeychain::Job* job) {
+            mHeldReads.append(job);
+            return false;
+        };
+        // MUDLET_TEST_MODE and the storage preference both keep CredentialManager off the keychain, and both are
+        // read as the lookup starts, so both go back straight after
+        qunsetenv("MUDLET_TEST_MODE");
+        mudlet::self()->setStorePasswordsSecurely(true);
+        host->lookUpSecuredPassword(manager);
+        mudlet::self()->setStorePasswordsSecurely(false);
+        qputenv("MUDLET_TEST_MODE", "1");
+        return manager;
+    }
+
+    // A lookup still waiting when the run ends keeps its reads and their parent, which the leak check counts
+    void answerHeldReads()
+    {
+        // By index: an answer can start the next read, which the hook appends
+        for (qsizetype index = 0; index < mHeldReads.size(); ++index) {
+            if (const QPointer<QKeychain::Job> read = mHeldReads.at(index)) {
+                read->emitFinishedWithError(QKeychain::EntryNotFound, qsl("synthetic: nothing stored"));
+            }
+        }
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     }
 
     // With no password in hand the password step marks one as owed, which is what the late

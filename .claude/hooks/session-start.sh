@@ -187,8 +187,10 @@ fi
 # it is the main checkout's parent - never / or above /opt/qt and /usr, whose
 # include paths would then differ with worktree depth. hash_dir off keeps each
 # worktree's build directory out of the hash of a -g build, so a shared object's
-# debug info can name a sibling's; build with CCACHE_HASHDIR=1 to step through
-# one in a debugger. Both settings are global.
+# debug info can name a sibling's. CCACHE_HASHDIR=1 gives a worktree its own
+# paths only in objects compiled while it is set: to step through one in a
+# debugger, delete its objects first, then build with it set. Both settings are
+# global.
 CHECKOUT_ROOT=""
 if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
   CHECKOUT_ROOT="$(cd "${CLAUDE_PROJECT_DIR}" && cd "$(git rev-parse --git-common-dir)/.." && pwd)" || CHECKOUT_ROOT=""

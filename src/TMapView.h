@@ -25,6 +25,7 @@
 #include <QToolButton>
 #include <QWidget>
 
+#include "AreaComboBox.h"
 #include "TMapViewsFrontend.h"
 
 class Host;
@@ -92,7 +93,7 @@ private:
     QPointer<TMap> mpMap;
     T2DMap* mp2dMap = nullptr;
 
-    QComboBox* mpAreaComboBox = nullptr;
+    AreaComboBox* mpAreaComboBox = nullptr;
     QToolButton* mpZUpButton = nullptr;
     QToolButton* mpZDownButton = nullptr;
     QWidget* mpPanelWidget = nullptr;

@@ -3,8 +3,7 @@
 
 /***************************************************************************
  *   Copyright (C) 2021 by Piotr Wilczynski - delwing@gmail.com            *
- *   Copyright (C) 2022-2023, 2025 by Stephen Lyons                        *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2022-2023, 2025 by Stephen Lyons - slysven1@pm.me       *
  *   Copyright (C) 2022 by Lecker Kebap - Leris@mudlet.org                 *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
@@ -96,10 +95,10 @@ private:
     void showBorderColour();
     void showRoomColour();
     QColor defaultSymbolColor();
-    QString getNewSymbol();
+    QString getNewSymbol() const;
     QStringList getComboBoxSymbolItems();
 
-    int getNewWeight();
+    int getNewWeight() const;
     QStringList getComboBoxWeightItems();
     void initLockAndHiddenWords();
     void emitBorderPreview();
@@ -119,6 +118,8 @@ private:
     void focusValueBox();
     TRoom* liveRoom(const int) const;
     QSet<int> liveRoomIds() const;
+    // Whether OK would change anything about the rooms
+    bool hasChanges() const;
 
     Host* mpHost = nullptr;
     uiDesign::ColourValue* mpRoomColour = nullptr;
@@ -133,11 +134,18 @@ private:
     QColor selectedSymbolColor;
     QColor mRoomColor;
     int mRoomColorNumber = -1;
+    int mOriginalRoomColorNumber = -1;
     bool mRoomColorsDiffer = false;
     bool mChangeRoomColor = false;
-    // The rooms have different names, so an empty name field leaves them all as they are
-    bool mNamesDiffer = false;
+    // What the name and symbol fields opened with: OK applies them only once they differ from it
+    QString mShownName;
+    QString mShownSymbol;
+    // What the weight and the two check boxes opened with, which only the title's changed mark goes by
+    int mShownWeight = -1;
+    Qt::CheckState mShownLockState = Qt::Unchecked;
+    Qt::CheckState mShownHiddenState = Qt::Unchecked;
     bool mSymbolColorWasChanged = false;
+    QHash<int, QColor> mOriginalSymbolColors;
     QColor selectedBorderColor;
     int mBorderThickness = 0;
     bool mBorderColorWasChanged = false;
@@ -189,6 +197,7 @@ private slots:
     void slot_userDataItemChanged(QTableWidgetItem*);
     void slot_valueBoxEdited();
     void slot_hashChanged(const QString&);
+    void slot_checkModified();
 };
 
 #endif // MUDLET_DLGROOMPROPERTIES_H

@@ -348,16 +348,12 @@ private slots:
 
         QCOMPARE(areaListOf(mpMapper), QStringList{qsl("Imported Area")});
         QVERIFY2(!mpMapper->isHidden(), "importing a map did not show the mapper");
-        // XMLimport::importPackage() cues the mapper once it has read the <map>,
-        // and readXmlMapFile() cues it again with the import's outcome. Either
-        // pair alone would satisfy the checks above, so count both.
-        QCOMPARE(loaded.count(), 2);
+        QCOMPARE(loaded.count(), 1);
         QCOMPARE(loaded.last().at(0).toBool(), true);
-        QCOMPARE(showRequested.count(), 2);
+        QCOMPARE(showRequested.count(), 1);
     }
 
-    // Only readXmlMapFile() knows the import failed, so this is the cue that
-    // XMLimport cannot stand in for.
+    // The <map> element opens fine and the import fails part way, after the map read so far could have been announced
     void test_aFailedXmlMapImportCuesTheMapperWithTheFailure()
     {
         const QString fileName = qsl("%1/broken.xml").arg(mMapDir.path());
@@ -368,14 +364,16 @@ private slots:
         writer.close();
         mpMapper->hide();
         QSignalSpy loaded(map(), &TMap::signal_mapLoaded);
+        QSignalSpy showRequested(map(), &TMap::signal_mapperShowRequested);
 
         QFile reader(fileName);
         QVERIFY(reader.open(QIODevice::ReadOnly));
         QString errMsg;
         QVERIFY2(!map()->readXmlMapFile(reader, &errMsg), "a map file with mismatched tags was imported");
 
-        QVERIFY(!loaded.isEmpty());
+        QCOMPARE(loaded.count(), 1);
         QCOMPARE(loaded.last().at(0).toBool(), false);
+        QCOMPARE(showRequested.count(), 1);
         QVERIFY2(!mpMapper->isHidden(), "a failed import did not show the mapper");
     }
 

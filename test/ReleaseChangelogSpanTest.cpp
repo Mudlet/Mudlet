@@ -24,10 +24,13 @@
 
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QTextBlock>
+#include <QTextDocument>
 
 /*
  * Covers which releases' notes the update offer shows
- * (UpdateDialog::generateChangelogDocument).
+ * (UpdateDialog::generateChangelogDocument), and how they render
+ * (dblsqd::Release::renderChangelog).
  *
  * The offer used to list the notes of the releases it could offer, which is not
  * the same set as the releases the user is about to receive: the 2026-08-07 PTB
@@ -107,6 +110,13 @@ QStringList versionsOf(const QList<dblsqd::Release>& releases)
     }
     return versions;
 }
+
+QString renderedText(const QString& markdown)
+{
+    QTextDocument document;
+    dblsqd::Release::renderChangelog(&document, markdown);
+    return document.toPlainText();
+}
 } // namespace
 
 class ReleaseChangelogSpanTest : public QObject
@@ -120,6 +130,9 @@ private slots:
     void nothingIsShownWhenNothingIsOffered();
     void releasesAreSpannedBySemVerOrder();
     void aVersionSemVerCannotReadIsSpannedByDateWithoutRepeatingItself();
+    void aTagLikeNameDoesNotHideTheNotesAfterIt();
+    void collapsedSectionsAreShownAsHeadings();
+    void anEmbeddedVideoIsLeftOut();
 };
 
 // The regression: on Linux the 08-07 build is not offerable, but 08-08 carries
@@ -199,6 +212,45 @@ void ReleaseChangelogSpanTest::aVersionSemVerCannotReadIsSpannedByDateWithoutRep
     const auto span = dblsqd::Feed::selectReleasesBetween(releases, running, releases.constFirst());
 
     QCOMPARE(versionsOf(span), QStringList{QStringLiteral("5.0-ptb-2026-08-08-7c6b5a49")});
+}
+
+// The PTB notes quoted the <DC2> marker from a pull request's title; read as an
+// HTML tag it never closed, and the dialog showed only the code spans after it
+void ReleaseChangelogSpanTest::aTagLikeNameDoesNotHideTheNotesAfterIt()
+{
+    const auto text = renderedText(QStringLiteral("\\- <DC2> marker now sends byte 0x12 [#12775](https://github.com/Mudlet/Mudlet/pull/12775)\n\n"
+                                                  "\\- Bump 3rdparty/sentry-native from `7afc374` to `f54577d`\n\n"
+                                                  "\\- Cancel in the room color picker no longer changes the color\n"));
+
+    QVERIFY2(text.contains(QStringLiteral("<DC2> marker now sends byte 0x12 #12775")), qPrintable(text));
+    QVERIFY2(text.contains(QStringLiteral("Bump 3rdparty/sentry-native from 7afc374 to f54577d")), qPrintable(text));
+    QVERIFY2(text.contains(QStringLiteral("Cancel in the room color picker no longer changes the color")), qPrintable(text));
+}
+
+void ReleaseChangelogSpanTest::collapsedSectionsAreShownAsHeadings()
+{
+    QTextDocument document;
+    dblsqd::Release::renderChangelog(&document,
+                                     QStringLiteral("<details>\n<summary>Full changelog since last release</summary>\n\n"
+                                                    "\\- A fix\n\n</details>\n"));
+
+    const auto text = document.toPlainText();
+    QVERIFY2(!text.contains(QLatin1Char('<')), qPrintable(text));
+    const auto heading = document.findBlockByNumber(0);
+    QCOMPARE(heading.text(), QStringLiteral("Full changelog since last release"));
+    QCOMPARE(heading.blockFormat().headingLevel(), 4);
+    QVERIFY2(text.contains(QStringLiteral("A fix")), qPrintable(text));
+}
+
+// The 5.0.0 notes embed a video, which the dialog cannot play
+void ReleaseChangelogSpanTest::anEmbeddedVideoIsLeftOut()
+{
+    const auto text = renderedText(QStringLiteral("Watch it:\n\n"
+                                                  "<video src=\"https://www.mudlet.org/first-experience.mp4\" controls width=\"880\"></video>\n\n"
+                                                  "\\- A fix\n"));
+
+    QVERIFY2(!text.contains(QStringLiteral("video")), qPrintable(text));
+    QVERIFY2(text.contains(QStringLiteral("A fix")), qPrintable(text));
 }
 
 #include "ReleaseChangelogSpanTest.moc"

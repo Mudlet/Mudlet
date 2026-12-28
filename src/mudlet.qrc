@@ -65,6 +65,7 @@
         <file>icons/clambermud_480x120.png</file>
         <file>icons/clessidra.jpg</file>
         <file>icons/cleftofdimensions.png</file>
+        <file>icons/console-match-case.svg</file>
         <file>icons/control-check.svg</file>
         <file>icons/control-choose-colour.svg</file>
         <file>icons/control-minus.svg</file>
@@ -146,6 +147,7 @@
         <file>icons/editor-undo.svg</file>
         <file>icons/editor-variables.svg</file>
         <file>icons/editor-variables-fill.svg</file>
+        <file>icons/efferdland_120x30.png</file>
         <file>icons/errors.png</file>
         <file>icons/export.png</file>
         <file>icons/fablerift_480x120.png</file>
@@ -188,6 +190,8 @@
         <file>icons/menu-reattach-windows.svg</file>
         <file>icons/menu-record-log.svg</file>
         <file>icons/menu-record-replay.svg</file>
+        <file>icons/menu-speech-off.svg</file>
+        <file>icons/menu-speech.svg</file>
         <file>icons/menu-timestamps.svg</file>
         <file>icons/menu-ui-tour.svg</file>
         <file>icons/menu-video-tutorials.svg</file>
@@ -267,6 +271,7 @@
         <file>icons/solid-line.png</file>
         <file>icons/stickmud_480x120.png</file>
         <file>icons/system-users.png</file>
+        <file>icons/timesofchaos_480x120.png</file>
         <file>icons/toolbar-about.svg</file>
         <file>icons/toolbar-about-update.svg</file>
         <file>icons/toolbar-more-down.svg</file>
@@ -300,6 +305,7 @@
         <file>icons/tools-report-bug.png</file>
         <file>icons/tools-wizard.png</file>
         <file>icons/utilities-file-archiver.png</file>
+        <file>icons/vampirewars_480x120.png</file>
         <file>icons/variables.png</file>
         <file>icons/view-restore.png</file>
         <file>icons/view-statistics.png</file>

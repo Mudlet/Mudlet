@@ -517,14 +517,28 @@ jobs:
           fi
           export MIN_MACOS
 
-          # Convert changelog to HTML for Sparkle's description field. Not exported:
-          # one environment variable over 128KB makes every later command fail
-          CHANGELOG_HTML=""
-          if [[ -f changelog.md ]]; then
-            CHANGELOG_HTML=$(pandoc changelog.md -f markdown -t html --no-highlight 2>/dev/null || true)
+          # Leave out the collapsed full changelog a PTB has below its own changes, as it
+          # would add well over 100KB to every update check
+          RELEASE_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${RELEASE_TAG}"
+          sed '/^<details>$/,$d' changelog.md > appcast-notes.md
+          if ! cmp -s changelog.md appcast-notes.md; then
+            printf '\n[Full release notes on GitHub](%s)\n' "${RELEASE_URL}" >> appcast-notes.md
           fi
-          if [[ -z "${CHANGELOG_HTML}" ]]; then
-            CHANGELOG_HTML="<p>See <a href='https://github.com/Mudlet/Mudlet/releases/tag/${RELEASE_TAG}'>release notes</a> for details.</p>"
+
+          # The changelog has each entry as a paragraph of its own; a list without blank
+          # lines between the entries fits far more of them in the update window
+          awk '/^$/ { blank = 1; next }
+               { entry = sub(/^\\- /, "- "); if (blank && !entry) print ""; blank = 0; print }' \
+            appcast-notes.md > appcast-list.md
+
+          # HTML, as Sparkle before 2.9 cannot show markdown. Not exported: one
+          # environment variable over 128KB makes every later command fail
+          if ! CHANGELOG_HTML=$(gh api markdown -f mode=gfm -f context="${GITHUB_REPOSITORY}" -F text=@appcast-list.md) \
+             || [[ -z "${CHANGELOG_HTML}" ]]; then
+            echo "::warning::Could not convert the release notes to HTML, so the macOS update window only links to them"
+            CHANGELOG_HTML="<p>See <a href='${RELEASE_URL}'>release notes</a> for details.</p>"
+          else
+            CHANGELOG_HTML="<style>h4, h5 { margin: 0.8em 0 0.3em; } ul { margin: 0; padding-left: 1.4em; }</style>${CHANGELOG_HTML}"
           fi
 
           CHANNEL="release"

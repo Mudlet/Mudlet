@@ -119,6 +119,7 @@
     <addaction name="dactionMuteMedia"/>
     <addaction name="dactionMuteAPI"/>
     <addaction name="dactionMuteGame"/>
+    <addaction name="dactionSilenceSpeech"/>
    </widget>
    <widget class="QMenu" name="menuHelp">
     <property name="title">
@@ -161,6 +162,7 @@
     <addaction name="dactionDisconnect"/>
     <addaction name="dactionReconnect"/>
     <addaction name="separator"/>
+    <addaction name="dactionExportToMudletWeb"/>
     <addaction name="dactionCloseProfile"/>
     <addaction name="dactionCloseApplication"/>
    </widget>
@@ -356,6 +358,14 @@
     <string>&lt;p&gt;Gather and bundle up collections of Mudlet Lua items and other resources into a module.&lt;/p&gt;</string>
    </property>
   </action>
+  <action name="dactionExportToMudletWeb">
+   <property name="text">
+    <string>Export profile…</string>
+   </property>
+   <property name="toolTip">
+    <string comment="Mudlet Web is the browser version of Mudlet.">&lt;p&gt;Save this profile - settings, triggers, aliases, scripts, packages, modules and map - into one .zip file that Mudlet on another computer, Mudlet Web or Mudlet for Android can import.&lt;/p&gt;</string>
+   </property>
+  </action>
   <action name="dactionMultiView">
    <property name="checkable">
     <bool>true</bool>
@@ -421,6 +431,20 @@
    </property>
    <property name="toolTip">
     <string>&lt;p&gt;Mutes media played by the game (MCMP, MSP).&lt;/p&gt;</string>
+   </property>
+  </action>
+  <action name="dactionSilenceSpeech">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="checked">
+    <bool>false</bool>
+   </property>
+   <property name="text">
+    <string>Silence speech</string>
+   </property>
+   <property name="toolTip">
+    <string>&lt;p&gt;Stops text-to-speech, script announcements and the reading of incoming text until this is turned off again.&lt;/p&gt;</string>
    </property>
   </action>
   <action name="dactionInputLine">

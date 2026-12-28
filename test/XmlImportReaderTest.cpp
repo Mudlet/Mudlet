@@ -63,6 +63,7 @@ const QStringList scmContainers{
         qsl("eventHandlerList"),
         qsl("mInstalledPackages"),
         qsl("HiddenVariables"),
+        qsl("LeftOutVariables"),
         qsl("Variable"),
         qsl("VariableGroup"),
         qsl("mInstalledModules"),

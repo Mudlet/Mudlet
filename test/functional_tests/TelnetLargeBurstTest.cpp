@@ -233,10 +233,15 @@ private:
     // For the tests that start after one has ended the connection
     bool connectAgain()
     {
-        if (mpHost->mTelnet.getConnectionState() == QAbstractSocket::ConnectedState) {
-            return true;
+        if (mpHost->mTelnet.getConnectionState() != QAbstractSocket::ConnectedState) {
+            return dial();
         }
-        return dial();
+        // A trigger's reconnect() can leave Mudlet's end connected before the stub has accepted it
+        return QTest::qWaitFor(
+                [this] {
+                    return mpServer->clientConnected();
+                },
+                15s);
     }
 
     // Replaces a live connection too
@@ -871,7 +876,6 @@ private slots:
         QFETCH(QString, lastText);
         QVERIFY2(connectAgain(), "could not connect to the game again");
         // The stub's welcome, 100 ms after it accepts, would complete the partial line
-        QTRY_VERIFY(mpServer->clientConnected());
         QTest::qWait(200);
         mpServer->sendRaw("READY\r\n");
         QElapsedTimer timer;

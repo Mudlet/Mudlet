@@ -1631,9 +1631,10 @@ signals:
     // consoleWrapChanged, with both colours as they are then.
     void consoleColorsChanged(const QString& profile, const QColor& foreground, const QColor& background);
     // The lag the GUI's latency box shows, paced as it is to once every 16ms, and only when the box's text, to the
-    // millisecond, would change: the network's, from a command sent to the game's reply, while the game marks its
-    // prompts with GA or EOR, otherwise none, where the box shows "<no GA>"; and how long the game's last text took
-    // to process, its triggers included. From the event loop.
+    // millisecond, would change: the network's round trip, from the operating system's figure for the connection, or where
+    // there is none - through a proxy or an app's transport - from a command sent to the game's reply while the
+    // game's prompts end with GA or EOR, otherwise none, where the box shows "<no GA>"; and how long the game's last text
+    // took to process, its triggers included. From the event loop.
     void latencyChanged(const QString& profile, std::optional<double> networkSeconds, double processingSeconds);
     // The profile began connecting to the game, as it starts or reconnects, where the GUI marks its tab as
     // connecting; connected or disconnected follows, or the profile closes. From the event loop

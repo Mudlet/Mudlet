@@ -1,7 +1,6 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
- *   Copyright (C) 2013-2022, 2025 by Stephen Lyons                        *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2013-2022, 2025 by Stephen Lyons - slysven1@pm.me       *
  *   Copyright (C) 2014-2017 by Ahmed Charles - acharles@outlook.com       *
  *   Copyright (C) 2016 by Eric Wallace - eewallace@gmail.com              *
  *   Copyright (C) 2016 by Chris Leacy - cleacy1972@gmail.com              *
@@ -334,7 +333,6 @@ int TLuaInterpreter::addAreaName(lua_State* L)
     lua_pushnumber(L, areaId);
 
     host.mpMap->announceAreaListChanged();
-    host.mpMap->mapViewsFrontend()->updateAllViews();
 
     host.mpMap->setUnsaved(__func__);
     host.mpMap->updateArea(areaId);
@@ -1379,11 +1377,10 @@ int TLuaInterpreter::deleteArea(lua_State* L)
 
     if (result && host.mpMap->mpRoomDB && host.mpMap->mpRoomDB->mapGeneration() == generation) {
         host.mpMap->announceAreaListChanged();
-        auto* viewManager = host.mpMap->mapViewsFrontend();
-        viewManager->updateAllViews();
-        viewManager->switchViewsShowingArea(deletedAreaId);
+        host.mpMap->mapViewsFrontend()->switchViewsShowingArea(deletedAreaId);
         host.mpMap->setUnsaved(__func__);
-        host.mpMap->updateArea(id);
+        // Every view, as one showing another area can lose exits into the rooms deleted
+        host.mpMap->updateArea(-1);
         host.mpMap->mMapGraphNeedsUpdate = true;
     }
     lua_pushboolean(L, result);
@@ -1694,6 +1691,9 @@ int TLuaInterpreter::setAreaParent(lua_State* L)
     }
     switch (host.mpMap->mpRoomDB->setAreaParent(areaId, parentId)) {
     case TRoomDB::AreaParentResult::Changed:
+        // The area selectors list nested areas under their parent
+        host.mpMap->announceAreaListChanged();
+        [[fallthrough]];
     case TRoomDB::AreaParentResult::Unchanged:
         lua_pushboolean(L, true);
         return 1;

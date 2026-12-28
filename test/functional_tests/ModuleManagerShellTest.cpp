@@ -104,6 +104,23 @@ private slots:
         QVERIFY2(pShell->styleSheet().contains(tokens.page.name()), qPrintable(qsl("the shell's sheet does not name the page tone %1").arg(tokens.page.name())));
     }
 
+    // As the room properties table: the field's surface and corner, a quiet header over a separator, no grid
+    void test_theTableFollowsTheDesign()
+    {
+        QTableWidget* table = mpDialog->moduleTable;
+        QVERIFY2(!table->showGrid(), "the table still draws grid lines");
+        QVERIFY2(!table->alternatingRowColors(), "the table still stripes its rows");
+        QCOMPARE(table->horizontalScrollBarPolicy(), Qt::ScrollBarAlwaysOff);
+
+        const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+        const QString sheet = shell()->styleSheet();
+        QVERIFY2(sheet.contains(qsl("QTableWidget#moduleTable { background-color: %1;").arg(tokens.field.name())), "the table is not on the field surface");
+        QVERIFY2(sheet.contains(qsl("QTableWidget#moduleTable QHeaderView::section { background: transparent; color: %1;").arg(tokens.mutedText.name())), "the header is not in the muted ink");
+        QVERIFY2(sheet.contains(qsl("border-bottom: 1px solid %1").arg(tokens.separator.name())), "the header has no separator under it");
+        QVERIFY2(sheet.contains(qsl("QTableWidget#moduleTable QHeaderView::section:!last { border-right: 1px solid %1; }").arg(tokens.separator.name())),
+                 "no line stands between the headings, so the sort chevron reads as the next column's");
+    }
+
     void test_theButtonsCarryTheirGlyphs()
     {
         for (QPushButton* pButton : {mpDialog->installButton, mpDialog->uninstallButton, mpDialog->helpButton}) {

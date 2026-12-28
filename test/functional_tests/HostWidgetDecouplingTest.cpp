@@ -813,6 +813,8 @@ mainTextSizes = table.concat({mainTextBase, mainTextStyled, mainTextAfterView, m
                 function() return createLabel("nullViewLabel2", 0, 0, 10, 10, 1) end,
                 function() return setWindow("main", "nullViewLabel", 0, 0, true) end,
                 function() return setMovie("nullViewLabel", "nullViewMovie.gif") end,
+                function() return resetMainCommandLineGeometry() end,
+                function() return getMainCommandLineGeometry() end,
             }) do
                 local ran, value, message = pcall(call)
                 results[#results + 1] = ran and (tostring(value) .. ":" .. tostring(message)) or ("raised:" .. tostring(value))
@@ -841,7 +843,9 @@ mainTextSizes = table.concat({mainTextBase, mainTextStyled, mainTextAfterView, m
                      "|true:nil"
                      "|true:nil"
                      "|nil:the profile has no main window"
-                     "|nil:the profile has no main window"));
+                     "|nil:the profile has no main window"
+                     "|nil:the profile has no main window"
+                     "|nil:nil"));
 
         // The null view's mapper and map widget go as the view takes the profile back, and the view's own map
         // widget, still drawing the map, counts for nothing while the view is detached

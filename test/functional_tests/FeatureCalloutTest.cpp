@@ -18,6 +18,7 @@
  ***************************************************************************/
 
 #include <QCheckBox>
+#include <QLabel>
 #include <QMenuBar>
 #include <QPushButton>
 #include <QtTest/QtTest>
@@ -233,6 +234,31 @@ private slots:
         QTest::mouseClick(gotItButton, Qt::LeftButton);
 
         QVERIFY2(dismissed(), "clicking \"Got it\" no longer retires the callout");
+    }
+
+    void test_aLinkInTheBodyRunsItsActionAndDismisses()
+    {
+        bool ran = false;
+        auto* callout = new TFeatureCallout(mFeatureId, mpAnchor, qsl("Title"), qsl("Turn it on in <a href=\"x\">Settings</a>."), nullptr, [&ran]() {
+            ran = true;
+        });
+        callout->showAnchored();
+        callout->slot_applicationStateChanged(Qt::ApplicationActive);
+        QLabel* link = nullptr;
+        for (auto* label : callout->findChildren<QLabel*>()) {
+            if (label->text().contains(qsl("<a "))) {
+                link = label;
+            }
+        }
+        QVERIFY(link);
+        QVERIFY2(link->textInteractionFlags().testFlag(Qt::LinksAccessibleByMouse), "the link cannot be clicked");
+        QVERIFY2(link->textInteractionFlags().testFlag(Qt::LinksAccessibleByKeyboard), "the link is not marked as keyboard accessible");
+        QPointer<TFeatureCallout> guard(callout);
+        emit link->linkActivated(qsl("x"));
+
+        QVERIFY2(ran, "following the link did not run its action");
+        QVERIFY2(dismissed(), "following the link did not retire the callout");
+        QTRY_VERIFY2(!guard || !guard->isVisible(), "the callout stayed up after its link was followed");
     }
 
     void test_pointsAtOneMenuOfAMenuBar()
