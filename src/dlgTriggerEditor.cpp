@@ -12485,7 +12485,7 @@ void dlgTriggerEditor::showModuleFolder(QWidget* pMainArea, const QString& modul
     mpSourceEditorArea->hide();
     cancelBannerUndoTimer();
     //: Shown in the editor in place of the item form when the folder of a module is selected; %1 is the module's name
-    showInfo(tr("This folder holds the items of the module \"%1\" and has no settings of its own.").arg(moduleName), !mModuleFolderAnnounced);
+    showInfo(tr("This folder holds the items of the module \"%1\" and has no settings of its own.").arg(moduleName.toHtmlEscaped()), !mModuleFolderAnnounced);
     // Once only, or arrowing past module folders would be talked over
     mModuleFolderAnnounced = mModuleFolderAnnounced || !mpHost->mIsProfileLoadingSequence;
     wireBannerCloseToHide();
