@@ -2459,22 +2459,28 @@ void TMapPainter::paintRoomExits(QPainter& painter,
                 // line ENDS at the center of the room, and the START sticks out
                 // in the appropriate direction
 
-                // Draw outline first for visibility on matching backgrounds
-                QPen outlinePen = pen;
-                outlinePen.setWidthF(exitWidth + 2.0);
-                outlinePen.setColor((mpHost->mBgColor_2.lightness() > 127) ? Qt::black : Qt::white);
-                painter.setPen(outlinePen);
-                painter.drawLine(line);
-
-                // Draw colored line on top
-                painter.setPen(pen);
-                painter.drawLine(line);
                 QLineF l0 = QLineF(line);
                 if (mLargeAreaExitArrows) {
                     l0.setLength((mRoomWidth + mRoomHeight) * 0.4);
                 } else {
                     l0.setLength(exitWidth * 5.0);
                 }
+                // The stub stops at the middle of the arrow head. A line running on to the tip would show past the narrowing head.
+                QLineF stubLine = line;
+                if (line.length() > 0.0) {
+                    stubLine.setP1(line.pointAt(l0.length() / 2.0 / line.length()));
+                }
+
+                // Draw outline first for visibility on matching backgrounds
+                QPen outlinePen = pen;
+                outlinePen.setWidthF(exitWidth + 2.0);
+                outlinePen.setColor((mpHost->mBgColor_2.lightness() > 127) ? Qt::black : Qt::white);
+                painter.setPen(outlinePen);
+                painter.drawLine(stubLine);
+
+                // Draw colored line on top
+                painter.setPen(pen);
+                painter.drawLine(stubLine);
                 const QPointF p1 = l0.p1();
                 const QPointF p2 = l0.p2();
                 const QLineF l1 = QLineF(l0);
@@ -4404,24 +4410,30 @@ std::pair<bool, QString> TMapPainter::exportArea(int areaId, const QString& file
                     areaPen.setCosmetic(mMapperUseAntiAlias);
                     areaPen.setColor(mpMap->getColor(exitRoomId));
 
-                    // Draw outline first for visibility on matching backgrounds
-                    QPen outlinePen = areaPen;
-                    outlinePen.setWidthF(exitWidth + 2.0);
-                    outlinePen.setColor((mpHost->mBgColor_2.lightness() > 127) ? Qt::black : Qt::white);
-                    painter.setPen(outlinePen);
-                    painter.drawLine(exitLine);
-
-                    // Draw colored line on top
-                    painter.setPen(areaPen);
-                    painter.drawLine(exitLine);
-
-                    // Draw arrow head (same logic as original paintRoomExits lines 2298-2333)
+                    // Arrow head along the outer end of the stub (same logic as paintRoomExits)
                     QLineF arrowLine = QLineF(exitLine);
                     if (mLargeAreaExitArrows) {
                         arrowLine.setLength((finalRoomSize * 2.0) * 0.4);
                     } else {
                         arrowLine.setLength(exitWidth * 5.0);
                     }
+                    // The stub stops at the middle of the arrow head. A line running on to the tip would show past the narrowing head.
+                    QLineF stubLine = exitLine;
+                    if (exitLine.length() > 0.0) {
+                        stubLine.setP1(exitLine.pointAt(arrowLine.length() / 2.0 / exitLine.length()));
+                    }
+
+                    // Draw outline first for visibility on matching backgrounds
+                    QPen outlinePen = areaPen;
+                    outlinePen.setWidthF(exitWidth + 2.0);
+                    outlinePen.setColor((mpHost->mBgColor_2.lightness() > 127) ? Qt::black : Qt::white);
+                    painter.setPen(outlinePen);
+                    painter.drawLine(stubLine);
+
+                    // Draw colored line on top
+                    painter.setPen(areaPen);
+                    painter.drawLine(stubLine);
+
                     const QPointF arrowTip = arrowLine.p1();
                     const QPointF arrowBase = arrowLine.p2();
                     const QLineF arrowBaseLine = QLineF(arrowLine);
