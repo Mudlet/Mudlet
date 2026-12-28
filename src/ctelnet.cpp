@@ -303,6 +303,8 @@ void cTelnet::reset()
     mAutoLoginPasswordOutstanding = false;
     mAutoLoginPasswordMaskWithdrawn = false;
     mAutoLoginPasswordOutstandingSince.invalidate();
+    mTimerLogin->stop();
+    mTimerPass->stop();
     // Stop any pending password mode timeout
     if (mTimerPasswordModeTimeout) {
         mTimerPasswordModeTimeout->stop();
@@ -1609,7 +1611,7 @@ void cTelnet::announceConnection()
     mTypedCommandNotSentReported = false;
     mpHost->mLuaInterpreter.call(qsl("onConnect"), QString());
     mConnectionTimer.start();
-    if (dialledProfilesGame()) {
+    if (savedLoginIsForThisGame()) {
         mTimerLogin->start(autoLoginDelay(qsl("autoLoginUsernameDelay"), AUTO_LOGIN_USERNAME_DELAY_MS));
         setAutoLoginPending(mpHost->hasAutoLoginCredentials());
     } else if (!mpHost->getLogin().isEmpty()) {
@@ -1738,8 +1740,6 @@ void cTelnet::finishDisconnection()
     const quint64 attemptsBefore = mConnectAttempts;
     // The connection a reconnect is aborting, not one a handler dialled since
     const bool abortedByReconnect = reconnectOnStack() && mConnectAttempts == mAbortedAttempt;
-    // Ahead of those handlers too: a password still due would go to whatever they connect to
-    cancelLoginTimers();
 
     // A drain's deferred input was read before the connection closed, and no
     // later read will come to take it in
@@ -3103,6 +3103,11 @@ bool cTelnet::dialledProfilesGame() const
 {
     const auto [url, port, connected] = getConnectionInfo();
     return url.compare(mpHost->getUrl(), Qt::CaseInsensitive) == 0 && port == mpHost->getPort();
+}
+
+bool cTelnet::savedLoginIsForThisGame() const
+{
+    return mpHost->getUrl().isEmpty() || dialledProfilesGame();
 }
 
 // escapes data to be send over NEW ENVIRON and MNES

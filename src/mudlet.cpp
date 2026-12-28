@@ -7482,7 +7482,6 @@ void mudlet::connectFromGameLink(const QString& uri)
     if (Host* pHost = mHostManager.getHost(profileName)) {
         if (pHost->mTelnet.getConnectionState() == QAbstractSocket::UnconnectedState) {
             pHost->mUseTlsThisSession = uriData->useTls;
-            // The address asked about: connectToServer() can save one the open profile is not using
             pHost->mTelnet.connectIt(uriData->host, uriData->port);
         }
     } else {

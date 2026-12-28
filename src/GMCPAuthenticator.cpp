@@ -446,12 +446,12 @@ void GMCPAuthenticator::addCommonFields(QJsonObject& payload) const
     // reported to the player by storeReconnectToken. The standard puts no obligation on a client that
     // answered true and then could not save - only on one that answered false, which must then discard a
     // token that arrives. Qt serialises a real JSON boolean, the form the standard prefers.
-    payload[qsl("token_storage")] = mpHost->mTelnet.dialledProfilesGame();
+    payload[qsl("token_storage")] = mpHost->mTelnet.savedLoginIsForThisGame();
 }
 
-bool GMCPAuthenticator::savedCredentialsOutrankToken() const
+bool GMCPAuthenticator::canAutofillCredentials() const
 {
-    return mSupportedAuthTypes.contains(qsl("password-credentials")) && mpHost->mTelnet.dialledProfilesGame() && !mpHost->getLogin().isEmpty() && !mpHost->getPass().isEmpty();
+    return mSupportedAuthTypes.contains(qsl("password-credentials")) && mpHost->mTelnet.savedLoginIsForThisGame() && !mpHost->getLogin().isEmpty() && !mpHost->getPass().isEmpty();
 }
 
 bool GMCPAuthenticator::clientDrivenOAuthAvailable() const
@@ -471,7 +471,7 @@ void GMCPAuthenticator::sendCredentials(bool interactiveHandoff)
     // Autofill stored credentials only when this is not an explicit interactive hand-off and the game
     // actually accepts password-credentials; otherwise this is the deliberate hand-off telling the game
     // to run its own sign-in screen (see selectAuthMethod).
-    if (!interactiveHandoff && savedCredentialsOutrankToken()) {
+    if (!interactiveHandoff && canAutofillCredentials()) {
         credentials[qsl("account")] = character;
         credentials[qsl("password")] = password;
         addCommonFields(credentials);
@@ -709,7 +709,7 @@ void GMCPAuthenticator::storeReconnectToken(const QString& account, QString toke
     // Nor while a saved name and password sign the player in ahead of it: the token is kept, for when
     // they are removed, but the player is already signed in automatically and the promise would be
     // repeated on every connection.
-    const bool worthAnnouncing = !mConn.reconnectingWithToken && !(secureOnly && !mpHost->mTelnet.currentlySecure()) && !savedCredentialsOutrankToken();
+    const bool worthAnnouncing = !mConn.reconnectingWithToken && !(secureOnly && !mpHost->mTelnet.currentlySecure()) && !canAutofillCredentials();
     // Which sign-in attempt this save belongs to, so its announcement is deduplicated against that
     // attempt rather than whichever is live when the write lands; see mAnnouncedSaveForAttempt.
     const auto attemptGeneration = mAuthAttemptGeneration;
@@ -1302,7 +1302,7 @@ void GMCPAuthenticator::handleAuthToken(const QString& packageMessage, const QSt
         qWarning().noquote() << "GMCP" << packageMessage << "- ignored: this connection's Char.Login.Default named no way to sign in, so no saved token could be replayed";
         return;
     }
-    if (!mpHost->mTelnet.dialledProfilesGame()) {
+    if (!mpHost->mTelnet.savedLoginIsForThisGame()) {
         qWarning().noquote() << "GMCP" << packageMessage << "- ignored: the profile keeps one saved sign-in, for its own game, and this is another";
         return;
     }
@@ -1402,8 +1402,8 @@ void GMCPAuthenticator::attemptReconnect()
 {
     mpHost->mTelnet.cancelLoginTimers();
 
-    // The saved sign-in is the profile's own game's, so another game must not be sent it
-    if (!mpHost->mTelnet.dialledProfilesGame()) {
+    // The saved sign-in is only for the profile's own game
+    if (!mpHost->mTelnet.savedLoginIsForThisGame()) {
         selectAuthMethod();
         return;
     }
@@ -1421,7 +1421,7 @@ void GMCPAuthenticator::attemptReconnect()
     // so it outranks a saved reconnect token: typed credentials name the exact character the player
     // wants to play, whereas the token names whatever account last signed in. selectAuthMethod() sends
     // them as its first rung.
-    if (savedCredentialsOutrankToken()) {
+    if (canAutofillCredentials()) {
         selectAuthMethod();
         return;
     }
@@ -1727,7 +1727,7 @@ void GMCPAuthenticator::selectAuthMethod()
     // A complete stored character name and password is the player's choice of sign-in method - they
     // typed both into this profile deliberately - so autofill it whenever the game accepts
     // password-credentials. A partial pair cannot be sent and falls through to the rungs below.
-    if (savedCredentialsOutrankToken()) {
+    if (canAutofillCredentials()) {
         sendCredentials();
         return;
     }
