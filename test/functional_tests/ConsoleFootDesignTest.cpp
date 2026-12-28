@@ -126,7 +126,7 @@ protected:
 
 private:
     int mCount = 0;
-    int mLimit = 0;
+    const int mLimit;
     std::function<void()> mGiveUp;
 };
 } // namespace
@@ -801,7 +801,6 @@ private slots:
         pConsole->setCmdLineStyleSheet(qsl("main"), inputLineSheet);
         mpHost->setProfileStyleSheet(profileSheet);
         mudlet::self()->setAppStyleSheet(appSheet);
-        TestPixels::settle();
         QTest::qWait(200);
         QVERIFY2(counter.count() < tooMany, "the foot was restyled over and over");
         QVERIFY(pConsole->mpBufferSearchBox->font() != pConsole->mpCommandLine->font());
@@ -874,7 +873,8 @@ private slots:
             QVERIFY(row.at(i - 1));
             QVERIFY(row.at(i));
             const int gap = row.at(i)->mapTo(pFoot, QPoint()).x() - (row.at(i - 1)->mapTo(pFoot, QPoint()).x() + row.at(i - 1)->width());
-            QVERIFY2(gap == uiDesign::scmConsoleFootSpacing, qPrintable(qsl("%1 stands %2 pixels after %3").arg(row.at(i)->objectName()).arg(gap).arg(row.at(i - 1)->objectName())));
+            QVERIFY2(gap == uiDesign::scmConsoleFootSpacing,
+                     qPrintable(qsl("%1 stands %2 pixels after %3").arg(row.at(i)->objectName()).arg(gap).arg(row.at(i - 1)->objectName())));
         }
     }
 
