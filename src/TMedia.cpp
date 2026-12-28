@@ -266,9 +266,11 @@ bool losesChannels(const QString& fileName)
     if (data.startsWith("OggS")) {
         verdict = vorbisLosesChannels(data);
     } else if (!data.startsWith("fLaC")) { // whose silent frames can pass for AAC ones
-        // An MP3 can have any amount of padding first. Elsewhere the limit spares reading the whole of a file in another format
-        static constexpr qint64 firstFrameLimit = 64 * 1024;
-        verdict = framesLoseChannels(data, mp3FrameAt, fileName.endsWith(qsl(".mp3"), Qt::CaseInsensitive) ? size : firstFrameLimit) || framesLoseChannels(data, aacFrameAt, firstFrameLimit);
+        // Where FFmpeg stops looking for a first frame too, unless the file's name gives the format away
+        static constexpr qint64 probeLimit = 1024 * 1024;
+        static const QStringList mp3Suffixes{qsl("mp3"), qsl("mp2"), qsl("m2a"), qsl("mpa")};
+        const QString suffix = info.suffix().toLower();
+        verdict = framesLoseChannels(data, mp3FrameAt, mp3Suffixes.contains(suffix) ? size : probeLimit) || framesLoseChannels(data, aacFrameAt, suffix == qsl("aac") ? size : probeLimit);
     }
     verdicts.insert(key, verdict);
     return verdict;

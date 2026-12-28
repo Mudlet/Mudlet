@@ -807,6 +807,7 @@ describe("Media playback effects with a generated sound file", function()
     local stereo, mono = 0, 3
     local files = {
       ["busted-drops-mp3.wav"] = mp3Frames(stereo, 40) .. mp3Frames(mono, 40),
+      ["busted-drops-padded-mp3.wav"] = string.rep("\0", 100000) .. mp3Frames(stereo, 40) .. mp3Frames(mono, 40),
       ["busted-drops.aac"] = aacFrames(2, 40) .. aacFrames(1, 40),
       ["busted-drops.ogg"] = vorbisHeader(2) .. audio .. vorbisHeader(1) .. audio,
       ["busted-two-tracks.ogg"] = vorbisHeader(2) .. vorbisHeader(1) .. audio,
@@ -821,7 +822,7 @@ describe("Media playback effects with a generated sound file", function()
       return table.concat(getLines(getLineCount() - 8, getLineCount())):find(name, 1, true) ~= nil
     end
 
-    for _, name in ipairs({"busted-drops-mp3.wav", "busted-drops.aac", "busted-drops.ogg"}) do
+    for _, name in ipairs({"busted-drops-mp3.wav", "busted-drops-padded-mp3.wav", "busted-drops.aac", "busted-drops.ogg"}) do
       assert.is_true(refused(name), name .. " was not refused")
     end
     assert.is_false(refused("busted-two-tracks.ogg"))
