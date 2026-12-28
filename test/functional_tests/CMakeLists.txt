@@ -270,6 +270,7 @@ set(EDITOR_GROUP_TEST_SOURCES
     EditorGuidanceTest.cpp
     EditorGeometryWriteGuardTest.cpp
     EditorIconScaleTest.cpp
+    EditorInputMethodSelectionTest.cpp
     EditorErrorLineLinkTest.cpp
     EditorEmptySelectionTest.cpp
     EditorItemXMLHelpersTest.cpp
