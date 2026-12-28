@@ -638,7 +638,7 @@ void TMapPainter::drawRoom(QPainter& painter,
 
         if (mBubbleMode) {
             // Expand radius by half border width so visible fill stays at original size
-            const float roomRadius = (0.5 * rSize * mRoomWidth) + borderInset;
+            const float roomRadius = (0.5 * roomRectangle.width()) + borderInset;
             const QPointF roomCenter = QPointF(rx, ry);
             QPainterPath diameterPath;
             diameterPath.addEllipse(roomCenter, roomRadius, roomRadius);
@@ -803,12 +803,10 @@ void TMapPainter::drawRoom(QPainter& painter,
     // would still get one
     if (mpHost->mMapperShowSpecialExitMarkers && mRoomWidth >= cLodPixelThreshold && specialExitDotNeeded(*pRoom, isGridMode)) {
         // Rooms are drawn one by one, so a neighbour drawn later covers whatever of the dot reaches it
-        // A round room is drawn rSize of the cell across in grid mode too, where the rectangle fills the cell, so
-        // only a square grid room has no gap around it
-        const qreal gap = (isGridMode && !mBubbleMode) ? 0.0 : qMin(mRoomWidth, mRoomHeight) * (1.0 - rSize);
-        const qreal diameter = mRoomWidth * rSize;
-        const qreal markerWidth = mBubbleMode ? diameter : roomRectangle.width();
-        const qreal markerHeight = mBubbleMode ? diameter : roomRectangle.height();
+        const qreal gap = isGridMode ? 0.0 : qMin(mRoomWidth, mRoomHeight) * (1.0 - rSize);
+        // A round room is a circle as wide as its rectangle
+        const qreal markerWidth = roomRectangle.width();
+        const qreal markerHeight = mBubbleMode ? roomRectangle.width() : roomRectangle.height();
         ExitAppearance::paintSpecialExitMarker(painter, rx, ry, markerWidth, markerHeight, gap, mBubbleMode);
     }
 }
