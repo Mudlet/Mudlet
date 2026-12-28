@@ -2362,6 +2362,9 @@ int TLuaInterpreter::getMarkdownBlock(lua_State* L)
     if (block.task != TMarkdownBlock::Task::None) {
         setString("task", block.task == TMarkdownBlock::Task::Done ? qsl("done") : qsl("open"));
     }
+    if (block.taskNumber != 0) {
+        setNumber("taskNumber", block.taskNumber);
+    }
     if (!block.language.isEmpty()) {
         setString("language", block.language);
     }

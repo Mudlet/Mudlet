@@ -2937,6 +2937,11 @@ void TTextEdit::wheelEvent(QWheelEvent* e)
     e->setAccepted(used);
 }
 
+bool TTextEdit::readOut(const int row) const
+{
+    return row < mOldScrollPos - static_cast<int>(mpBuffer->linesTrimmedTotal() - mLinesTrimmedAtOldScrollPos);
+}
+
 int TTextEdit::imageTopLine()
 {
     if (!mIsLowerPane) {
