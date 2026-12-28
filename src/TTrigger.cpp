@@ -2130,7 +2130,7 @@ bool TTrigger::match(const TUtf8Subject& subject, const QString& haystack, int l
 
         // Each matching pattern of a match-all trigger runs execute(), which renews the expiry when the script
         // returns true, but the expiry is spent only once per line, so it is renewed only once per line too
-        if (expiryBefore > 0 && mExpiryCount > expiryBefore + 1) {
+        if (expiryBefore > 0 && mExpiryCount - 1 > expiryBefore) {
             mExpiryCount = expiryBefore + 1;
         }
 
