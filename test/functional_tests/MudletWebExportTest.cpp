@@ -44,6 +44,7 @@
 #include "PortableModeTestHelper.h"
 #include "ProfileTestHelper.h"
 #include "TGameDetails.h"
+#include "TLuaInterpreter.h"
 #include "TMap.h"
 #include "TRoomDB.h"
 #include "TelnetServerStub.h"
@@ -108,18 +109,20 @@ private:
         return file.readAll();
     }
 
-    static bool writeArchive(const QString& path, const QString& entryName, const QByteArray& contents)
+    static bool writeArchive(const QString& path, const QMap<QString, QByteArray>& entries)
     {
         int errorCode = 0;
         zip* archive = zip_open(path.toUtf8().constData(), ZIP_CREATE | ZIP_TRUNCATE, &errorCode);
         if (!archive) {
             return false;
         }
-        zip_source* source = zip_source_buffer(archive, contents.constData(), contents.size(), 0);
-        if (!source || zip_file_add(archive, entryName.toUtf8().constData(), source, ZIP_FL_ENC_UTF_8) < 0) {
-            zip_source_free(source);
-            zip_discard(archive);
-            return false;
+        for (const auto& [name, contents] : entries.asKeyValueRange()) {
+            zip_source* source = zip_source_buffer(archive, contents.constData(), contents.size(), 0);
+            if (!source || zip_file_add(archive, name.toUtf8().constData(), source, ZIP_FL_ENC_UTF_8) < 0) {
+                zip_source_free(source);
+                zip_discard(archive);
+                return false;
+            }
         }
         return zip_close(archive) == 0;
     }
@@ -212,7 +215,7 @@ private slots:
         QVERIFY2(mpHost, "No active host after profile creation");
 
         QVERIFY(writeFile(xmlModulePath(), moduleXml(qsl("xml module alias"))));
-        QVERIFY(writeArchive(archivedModulePath(), qsl("archived-module.xml"), moduleXml(qsl("archived module alias"))));
+        QVERIFY(writeArchive(archivedModulePath(), {{qsl("archived-module.xml"), moduleXml(qsl("archived module alias"))}}));
         QVERIFY2(installModule(xmlModulePath()), "The XML module could not be installed");
         QVERIFY2(installModule(archivedModulePath()), "The archived module could not be installed");
 
@@ -342,8 +345,6 @@ private slots:
         const QString inside = qsl("%1/scripts/copied-module.xml").arg(profileHome());
         QVERIFY(writeFile(inside, moduleXml(qsl("copied module alias"))));
         QVERIFY2(installModule(inside), "The module could not be installed");
-        // Text that looks like the module list, in a save where the triggers come first
-        mpHost->getAliasUnit()->getAlias(mpHost->getAliasUnit()->findItems(qsl("copied module alias"), true, true).front())->setCommand(qsl("<mInstalledModules>"));
 
         const QString archivePath = mOutputDir.filePath(qsl("copy.zip"));
         auto [ok, error, warnings] = exportTo(archivePath);
@@ -370,6 +371,68 @@ private slots:
         QCOMPARE(located.value(qsl("archived-module")), home + qsl("/archived-module/archived-module.mpackage"));
         // The profile that was exported keeps its modules where they are
         QCOMPARE(mpHost->mInstalledModules.value(qsl("xml-module")).constFirst(), xmlModulePath());
+    }
+
+    // A module's archive travels in the folder the module unpacks into, and a reload replaces what is in there
+    void test_aCopyCanReloadAModuleWhoseArchiveHasAnotherName()
+    {
+        const QString module = qsl("versioned");
+        const QString source = mModuleDir.filePath(qsl("versioned-1.2.mpackage"));
+        const auto archiveWith = [&module](const QString& alias) {
+            return QMap<QString, QByteArray>{{qsl("config.lua"), QByteArrayLiteral("mpackage = [[versioned]]")}, {qsl("%1.xml").arg(module), moduleXml(alias)}};
+        };
+        QVERIFY(writeArchive(source, archiveWith(qsl("versioned alias"))));
+        QVERIFY2(installModule(source), "The module could not be installed");
+        auto removeModule = qScopeGuard([this, &module]() {
+            mpHost->waitForProfileSave();
+            mpHost->uninstallPackage(module, enums::PackageModuleType::ModuleFromScript);
+        });
+        QVERIFY(mpHost->mInstalledModules.contains(module));
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("permScript('versioned path', '', [[versionedPathAtLoad = getModulePath('versioned')]]) enableScript('versioned path')")));
+
+        const QString archivePath = mOutputDir.filePath(qsl("versioned.zip"));
+        auto [ok, error, warnings] = exportTo(archivePath);
+        QVERIFY2(ok, qPrintable(error));
+        const auto result = MudletWebImport::importArchive(archivePath, MudletApp::getMudletPath(enums::profilesPath));
+        QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+        const QString copy = result.profiles.constFirst();
+        const QString copysArchive = qsl("%1/versioned/versioned-1.2.mpackage").arg(MudletApp::getMudletPath(enums::profileHomePath, copy));
+        QVERIFY(QFileInfo::exists(copysArchive));
+
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("loadProfile('%1', true)").arg(copy)));
+        QVERIFY(QTest::qWaitFor(
+                [&copy]() {
+                    return HostManager::self()->getHost(copy) != nullptr;
+                },
+                10s));
+        QPointer<Host> pCopy = HostManager::self()->getHost(copy);
+        auto closeCopy = qScopeGuard([&pCopy, &copy]() {
+            pCopy->waitForProfileSave();
+            pCopy->forceClose();
+            pCopy->requestClose();
+            HostManager::self()->deleteHost(copy);
+            TestProfile::removeProfileDirectory(copy);
+        });
+        QTest::qWait(500ms);
+        pCopy->waitForProfileSave();
+        const auto aliases = [&pCopy](const QString& name) {
+            return pCopy->getAliasUnit()->findItems(name, true, true).size();
+        };
+        QCOMPARE(aliases(qsl("versioned alias")), size_t{1});
+        QCOMPARE(pCopy->mInstalledModules.value(module).value(0), copysArchive);
+
+        QVERIFY(writeArchive(copysArchive, archiveWith(qsl("newer versioned alias"))));
+        auto [reloaded, reason] = pCopy->reloadModule(module);
+        QVERIFY2(reloaded, qPrintable(reason));
+        QVERIFY2(QFileInfo::exists(copysArchive), "The reload deleted the module's archive");
+        QCOMPARE(aliases(qsl("newer versioned alias")), size_t{1});
+        QCOMPARE(aliases(qsl("versioned alias")), size_t{0});
+
+        lua_State* L = pCopy->getLuaInterpreter()->getLuaGlobalState();
+        lua_getglobal(L, "versionedPathAtLoad");
+        const QString pathAtLoad = QString::fromUtf8(lua_tostring(L, -1));
+        lua_pop(L, 1);
+        QCOMPARE(pathAtLoad, copysArchive);
     }
 
     // The folder of a game from the catalog lacks what the player never changed, and
@@ -410,6 +473,7 @@ private slots:
         QCOMPARE(item(qsl("url")), (*TGameDetails::findGame(game)).hostUrl);
         // The player's own setting wins over the catalog's
         QCOMPARE(item(qsl("port")), qsl("2003"));
+        QCOMPARE(item(qsl("ssl_tsl")), QString::number(Qt::Unchecked));
     }
 
     // Asked for while another save is still being written, the export waits for

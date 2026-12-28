@@ -287,13 +287,9 @@ void MudletWebExport::writeArchive(const QString& profileXmlPathFileName)
             mWarnings << tr("Module \"%1\" was left out: its name is one Mudlet Web keeps for the profile's own folders.").arg(moduleName);
             continue;
         }
-        if (const QString inProfile = included.value(sourceInfo.canonicalFilePath()); !inProfile.isEmpty()) {
-            snapshot(inProfile, sourceInfo.absoluteFilePath());
-            modulePlaces.insert(moduleName, inProfile);
-            continue;
-        }
-        snapshot(target, sourceInfo.absoluteFilePath());
-        modulePlaces.insert(moduleName, target);
+        const QString place = included.value(sourceInfo.canonicalFilePath(), target);
+        snapshot(place, sourceInfo.absoluteFilePath());
+        modulePlaces.insert(moduleName, place);
     }
     if (const auto save = blobs.find(saveName); save != blobs.end()) {
         relistModules(*save, modulePlaces);
