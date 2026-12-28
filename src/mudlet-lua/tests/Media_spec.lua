@@ -509,6 +509,17 @@ describe("Media playback effects with a generated sound file", function()
     cleanups[#cleanups + 1] = undo
   end
 
+  local function writeTemporaryMedia(files)
+    lfs.mkdir(mediaDirectory)
+    for name, contents in pairs(files) do
+      local path = mediaDirectory .. "/" .. name
+      local handle = assert(io.open(path, "wb"))
+      handle:write(contents)
+      handle:close()
+      onCleanup(function() os.remove(path) end)
+    end
+  end
+
   -- purgeMediaCache() empties the whole media directory, not just the fixtures
   -- these specs wrote, and the self-test profile persists between runs on a
   -- developer's machine. Anything else already in there is moved aside for the
@@ -745,14 +756,7 @@ describe("Media playback effects with a generated sound file", function()
       ["busted-turns-stereo.mp3"] = frames({mono}, 40) .. frames({stereo}, 40),
       ["busted-stereo-tagged.mp3"] = tagged,
     }
-    lfs.mkdir(mediaDirectory)
-    for name, contents in pairs(files) do
-      local path = mediaDirectory .. "/" .. name
-      local handle = io.open(path, "wb")
-      handle:write(contents)
-      handle:close()
-      onCleanup(function() os.remove(path) end)
-    end
+    writeTemporaryMedia(files)
     local started = {}
     collect("sysMediaStarted", started)
 
@@ -807,14 +811,7 @@ describe("Media playback effects with a generated sound file", function()
       ["busted-drops.ogg"] = vorbisPages(2) .. vorbisPages(1),
       ["busted-rises.aac"] = aacFrames(1, 40) .. aacFrames(2, 40),
     }
-    lfs.mkdir(mediaDirectory)
-    for name, contents in pairs(files) do
-      local path = mediaDirectory .. "/" .. name
-      local handle = io.open(path, "wb")
-      handle:write(contents)
-      handle:close()
-      onCleanup(function() os.remove(path) end)
-    end
+    writeTemporaryMedia(files)
     local started = {}
     collect("sysMediaStarted", started)
 

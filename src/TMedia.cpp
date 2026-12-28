@@ -47,7 +47,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <limits>
 #include <numbers>
 #include <numeric>
@@ -133,7 +132,10 @@ AudioFrame mp3FrameAt(const QByteArrayView data, const qint64 pos)
 
     const int sampleRate = sampleRates[version][rateIndex];
     const int padding = (header[2] >> 1) & 1;
-    return {(version == 3 ? 144000 * mpeg1Kbps[bitrateIndex] : 72000 * mpeg2Kbps[bitrateIndex]) / sampleRate + padding, (header[3] >> 6) == 3 ? 1 : 2, (header[1] & 0x1E) << 8 | (header[2] & 0x0C)};
+    const qint64 length = (version == 3 ? 144000 * mpeg1Kbps[bitrateIndex] : 72000 * mpeg2Kbps[bitrateIndex]) / sampleRate + padding;
+    const int channels = (header[3] >> 6) == 3 ? 1 : 2;
+    const int streamBits = (header[1] & 0x1E) << 8 | (header[2] & 0x0C);
+    return {length, channels, streamBits};
 }
 
 // The AAC frame with an ADTS header starting at pos, with a length of 0 if there is none
@@ -149,8 +151,14 @@ AudioFrame aacFrameAt(const QByteArrayView data, const qint64 pos)
     }
 
     const qint64 length = (header[3] & 3) << 11 | header[4] << 3 | header[5] >> 5;
-    const int channelConfiguration = (header[2] & 1) << 2 | header[3] >> 6;
-    return {length > 7 ? length : 0, channelConfiguration == 7 ? 8 : channelConfiguration, (header[1] & 0x0E) << 8 | (header[2] & 0xFC)};
+    if (length <= 7) {
+        return {};
+    }
+
+    const int configuration = (header[2] & 1) << 2 | header[3] >> 6;
+    const int channels = configuration == 7 ? 8 : configuration;
+    const int streamBits = (header[1] & 0x0E) << 8 | (header[2] & 0xFC);
+    return {length, channels, streamBits};
 }
 
 bool framesLoseChannels(const QByteArrayView data, AudioFrame (*frameAt)(QByteArrayView, qint64))
@@ -163,7 +171,7 @@ bool framesLoseChannels(const QByteArrayView data, AudioFrame (*frameAt)(QByteAr
         pos += 10 + ((tag[6] & 0x7F) << 21 | (tag[7] & 0x7F) << 14 | (tag[8] & 0x7F) << 7 | (tag[9] & 0x7F)) + ((tag[5] & 0x10) ? 10 : 0);
     }
 
-    // As far as FFmpeg looks for the first frame, which spares reading the whole of a file in another format
+    // Spares reading the whole of a file in another format
     const qint64 firstFrameLimit = pos + 64 * 1024;
     int mostChannels = 0;
     // Whether the last frame counted ran into one starting here
@@ -228,8 +236,8 @@ bool vorbisLosesChannels(const QByteArrayView data)
 }
 
 // Qt 6.12's FFmpeg backend builds its resampler from the first frame it plays and rebuilds it only on a seek or an
-// output change, so a mono frame after a stereo one makes swresample read a missing channel. It goes by what a file
-// holds, not by its name.
+// output change, so a mono frame after a stereo one makes swresample read a missing channel. It tells the format
+// from the content, so the file's name settles nothing.
 bool losesChannels(const QString& fileName)
 {
     static QHash<QString, bool> verdicts;
@@ -249,7 +257,12 @@ bool losesChannels(const QString& fileName)
     }
 
     const QByteArrayView data(mapped, size);
-    const bool verdict = data.startsWith("OggS") ? vorbisLosesChannels(data) : framesLoseChannels(data, mp3FrameAt) || framesLoseChannels(data, aacFrameAt);
+    bool verdict = false;
+    if (data.startsWith("OggS")) {
+        verdict = vorbisLosesChannels(data);
+    } else {
+        verdict = framesLoseChannels(data, mp3FrameAt) || framesLoseChannels(data, aacFrameAt);
+    }
     verdicts.insert(key, verdict);
     return verdict;
 }
