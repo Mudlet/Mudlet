@@ -69,6 +69,10 @@ function Geyser:base_add (window, cons)
   -- Don't allow duplication of same name in container
   if not self.windowList[window.name] then
     self.windows[#self.windows+1] = window.name
+    local stacking = rawget(self, "stacking")
+    if stacking then
+      stacking[#stacking+1] = window.name
+    end
   end
   self.windowList[window.name] = window
 
@@ -143,6 +147,13 @@ function Geyser:remove (window)
   self.windowList[window.name] = nil
   local index = table.index_of(self.windows, window.name) or 0
   table.remove(self.windows, index)
+  local stacking = rawget(self, "stacking")
+  if stacking then
+    index = table.index_of(stacking, window.name)
+    if index then
+      table.remove(stacking, index)
+    end
+  end
 end
 
 local function changeNestContainer(windowname, label)
@@ -192,7 +203,7 @@ end
 local function setContainerWindow(self, windowname)
   self.windowname = windowname
   --Iterate through windows has a given order and prevents problems with z-coordinate
-  for k,v in ipairs(self.windows) do
+  for k,v in ipairs(rawget(self, "stacking") or self.windows) do
     setMyWindow(self.windowList[v], windowname)
     setContainerWindow(self.windowList[v], windowname)
   end
