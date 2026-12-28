@@ -32,6 +32,7 @@
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPointer>
@@ -43,6 +44,7 @@
 #include <QToolButton>
 #include <QtTest/QtTest>
 
+#include <utility>
 
 #include "Host.h"
 #include "HostDialogs.h"
@@ -824,6 +826,24 @@ private slots:
         const int third = mpNotepad->addTab(qsl("Third"));
         QCoreApplication::processEvents();
         theCrossOnTabIsTheRecipes(third);
+    }
+
+    // As when a script closes the profile while the menu is open. Last, as it takes the notepad
+    void test_theNotepadCanGoWhileATabsMenuIsOpen()
+    {
+        const QPointer<dlgNotepad> pNotepad = mpNotepad;
+        QTabBar* pTabBar = pNotepad->tabWidget->tabBar();
+        bool menuWasOpen = false;
+        QTimer::singleShot(0ms, this, [this, &menuWasOpen]() {
+            menuWasOpen = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            delete std::exchange(mpNotepad, nullptr);
+        });
+
+        emit pTabBar->customContextMenuRequested(pTabBar->tabRect(0).center());
+
+        QTRY_VERIFY(!pNotepad);
+        QVERIFY2(menuWasOpen, "no menu was open as the notepad went");
+        QVERIFY(!QApplication::activePopupWidget());
     }
 };
 
