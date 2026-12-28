@@ -297,10 +297,21 @@ void Updater::showDialogManually() const
     updateDialog->show();
 }
 
-void Updater::showChangelog() const
+// The changelog does not block the main window, so it can be asked for again while one is open.
+// Parented so that it neither outlives nor keeps alive the main window once that closes.
+dblsqd::UpdateDialog* Updater::replaceChangelogDialog()
 {
-    auto changelogDialog = new dblsqd::UpdateDialog(feed.get(), dblsqd::UpdateDialog::ManualChangelog, mSettings);
-    changelogDialog->setAttribute(Qt::WA_DeleteOnClose);
+    if (mpChangelogDialog) {
+        mpChangelogDialog->close();
+    }
+    mpChangelogDialog = new dblsqd::UpdateDialog(feed.get(), dblsqd::UpdateDialog::ManualChangelog, mSettings, mudlet::self());
+    mpChangelogDialog->setAttribute(Qt::WA_DeleteOnClose);
+    return mpChangelogDialog;
+}
+
+void Updater::showChangelog()
+{
+    auto changelogDialog = replaceChangelogDialog();
     changelogDialog->setPreviousVersion(getPreviousVersion());
     changelogDialog->show();
 }
@@ -341,8 +352,7 @@ void Updater::showFullChangelog()
         return;
     }
 
-    auto changelogDialog = new dblsqd::UpdateDialog(feed.get(), dblsqd::UpdateDialog::ManualChangelog, mSettings);
-    changelogDialog->setAttribute(Qt::WA_DeleteOnClose);
+    auto changelogDialog = replaceChangelogDialog();
     auto releases = feed->getReleases();
     if (!releases.isEmpty()) {
         changelogDialog->setMinVersion(releases.constLast().getVersion());
