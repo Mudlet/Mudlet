@@ -902,6 +902,12 @@ void Host::startProfileScripts()
     hideMudletsVariables();
     mAnnouncedMainWindowInfo = mainWindowInfo();
 
+    // Before any script runs, as one may ask where a module is; and kept, so that the next save lists each where it was found
+    const QString profileHome = MudletApp::getMudletPath(enums::profileHomePath, getName());
+    for (auto [module, entry] : mInstalledModules.asKeyValueRange()) {
+        entry[0] = locateModuleFile(profileHome, module, entry[0]);
+    }
+
     //do modules here
     QMapIterator<QString, int> it(mModulePriorities);
     QMap<int, QStringList> moduleOrder;
@@ -945,11 +951,8 @@ void Host::startProfileScripts()
 
 void Host::installModulesList(const QStringList& modules)
 {
-    const QString profileHome = MudletApp::getMudletPath(enums::profileHomePath, getName());
     for (const auto& module : modules) {
-        QStringList entry = mInstalledModules[module];
-        // Kept, so that the next save lists the module where it was found
-        entry[0] = locateModuleFile(profileHome, module, entry[0]);
+        const QStringList entry = mInstalledModules[module];
         if (!installPackage(entry[0], enums::PackageModuleType::ModuleFromUI).first) {
             qWarning() << "Host::installModulesList() WARNING - failed to load module" << module;
         }
@@ -4857,7 +4860,11 @@ std::pair<bool, QString> Host::installPackage(const QString& fileName, enums::Pa
         // Nothing to move, and renaming a folder onto itself fails and would trip the check below
         if (QDir(newpath).absolutePath() != _dir.absolutePath()) {
             bool movedIntoPlace = _dir.rename(_dir.absolutePath(), newpath);
-            if (!movedIntoPlace && thing == enums::PackageModuleType::ModuleSync && moduleInfoBeforeConfig.contains(packageName)) {
+            // An imported profile keeps a module's archive in the folder the module unpacks into, so replacing
+            // that folder would delete the archive along with it
+            const bool reloadingFromAnArchiveInItsFolder =
+                    thing == enums::PackageModuleType::ModuleSync && QFileInfo(actualFileName).canonicalFilePath().startsWith(QDir(newpath).canonicalPath() + QLatin1Char('/'));
+            if (!movedIntoPlace && !reloadingFromAnArchiveInItsFolder && thing == enums::PackageModuleType::ModuleSync && moduleInfoBeforeConfig.contains(packageName)) {
                 // A sync's uninstall leaves the module's folder for the reinstall to overwrite, but a self-renamed
                 // module unpacks under its file name and last time's folder blocks its rename: the old folder
                 // would be imported, the new files left behind for good, and updates never taken up. Checked
@@ -4916,8 +4923,9 @@ std::pair<bool, QString> Host::installPackage(const QString& fileName, enums::Pa
                 discardTheFolderThisInstallMade();
                 // Only a module an older Mudlet let in under the name of a profile folder gets here with that name.
                 // Its files have always been unpacked straight into that folder, so that is where it is brought up
-                // to date - left alone, it would never take up a newer archive.
-                if (theProfileKeepsItsOwnDataIn(packageName) && !utils::unzip(actualFileName, newpath + QLatin1Char('/'), _tmpDir)) {
+                // to date - left alone, it would never take up a newer archive. The same goes for reloading a
+                // module whose archive is in its folder.
+                if ((theProfileKeepsItsOwnDataIn(packageName) || reloadingFromAnArchiveInItsFolder) && !utils::unzip(actualFileName, newpath + QLatin1Char('/'), _tmpDir)) {
                     qWarning() << "Host::installPackage() WARNING - could not unpack" << actualFileName << "over the files of" << packageName << "in" << newpath;
                 }
             }

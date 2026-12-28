@@ -341,6 +341,10 @@ MudletWebImport::Result MudletWebImport::importArchive(const QString& archivePat
         const QString home = qsl("%1/%2").arg(staging->path(), QString::number(staged++));
         const QString prefix = root.isEmpty() ? QString() : root + QLatin1Char('/');
 
+        // Desktop keeps nothing in "logs" itself, so there it is a package's or script's own folder
+        const bool fromMudletWeb = std::any_of(entries.cbegin(), entries.cend(), [&prefix](const Entry& entry) {
+            return entry.path.startsWith(prefix + qsl(".mudlet/")) || entry.path.startsWith(prefix + qsl(".mudix/"));
+        });
         QByteArray sidecar;
         int unwritten = 0;
         QHash<QString, QDateTime> modified;
@@ -358,7 +362,7 @@ MudletWebImport::Result MudletWebImport::importArchive(const QString& archivePat
                 }
                 continue;
             }
-            if (top == qsl("logs")) {
+            if (fromMudletWeb && top == qsl("logs")) {
                 path = qsl("log") + path.mid(top.size());
             }
             const QString destination = qsl("%1/%2").arg(home, path);

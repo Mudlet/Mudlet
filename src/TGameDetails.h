@@ -23,6 +23,7 @@
 
 #include <QString>
 #include <QList>
+#include <QPair>
 #include <QStringList>
 
 struct GameDetail
@@ -80,6 +81,20 @@ public:
             }
         }
         return GameDetail::OwnUi::None;
+    }
+
+    // What a profile's folder leaves to the catalog, by the name of the profile data item that would hold it
+    inline static QList<QPair<QString, QString>> profileData(const QString& name)
+    {
+        const auto it = findGame(name);
+        if (it == scmDefaultGames.constEnd()) {
+            return {};
+        }
+        return {{qsl("url"), (*it).hostUrl},
+                {qsl("port"), QString::number((*it).port)},
+                {qsl("ssl_tsl"), QString::number((*it).tlsEnabled ? Qt::Checked : Qt::Unchecked)},
+                {qsl("description"), (*it).description},
+                {qsl("website"), (*it).websiteInfo}};
     }
 
     // clang-format off
