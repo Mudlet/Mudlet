@@ -137,6 +137,12 @@ private:
     qreal firstLineMiddle() const;
     // busyOpacity: the blink pulse a busy ring is drawn at, 1 when blinking text is off
     void drawMark(QPainter& painter, const QPointF& origin, const TMarkGutter& gutter, qreal busyOpacity) const;
+    // Carries each code span's panel a little past both ends of its text. Painted, not laid out, so no character
+    // moves; called before the layout draws, so the letters either side land on top. The span's own cells the layout
+    // fills itself.
+    void drawCodeSpanEnds(QPainter& painter, const QPointF& origin, const QTextLayout& layout) const;
+    // A character's colour as the page draws it
+    QColor foregroundOf(const TChar& character) const;
     // A task item's box, standing on the baseline with its left side at foot
     void drawTaskBox(QPainter& painter, const QPointF& foot, const QColor& colour) const;
     // A summary's triangle, in the room its text leaves
@@ -147,6 +153,8 @@ private:
     TDocumentStyle mStyle;
     TMarkdownBlock::Kind mKind = TMarkdownBlock::Kind::None;
     int mQuote = 0;
+    // A sixth level heading, drawn in the style's headingMuted
+    bool mQuietHeading = false;
     // The indent of the sections the paragraph is inside
     qreal mSectionInset = 0;
     // An item's number or bullet

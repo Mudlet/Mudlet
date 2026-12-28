@@ -28,6 +28,35 @@
 
 #include <algorithm>
 
+namespace {
+
+// The least share of the text's colour, and no less than wanted, that mixed into the background reaches the ratio
+// against the surface it is drawn on. It ends at the text's own colour, so where a profile's text is dim no tint is
+// louder than the text.
+qreal shareReaching(const QColor& surface, const QColor& background, const QColor& foreground, const qreal ratio, const qreal wanted)
+{
+    for (int percent = qRound(wanted * 100); percent < 100; ++percent) {
+        if (uiDesign::contrastRatio(surface, uiDesign::blend(background, foreground, percent / 100.0)) >= ratio) {
+            return percent / 100.0;
+        }
+    }
+    return 1.0;
+}
+
+// The most of the text's colour, from wanted down to none, that mixed into the background leaves the text at the
+// ratio on the panel it makes
+qreal shareKeeping(const QColor& background, const QColor& foreground, const qreal ratio, const qreal wanted)
+{
+    for (int percent = qRound(wanted * 100); percent > 0; --percent) {
+        if (uiDesign::contrastRatio(uiDesign::blend(background, foreground, percent / 100.0), foreground) >= ratio) {
+            return percent / 100.0;
+        }
+    }
+    return 0.0;
+}
+
+} // namespace
+
 TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& proseFont, const QColor& foreground, const QColor& background)
 {
     TDocumentStyle style;
@@ -35,12 +64,21 @@ TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& prose
     style.prose = proseFont;
     style.foreground = foreground;
     style.background = background;
-    style.codePanel = uiDesign::blend(background, foreground, 0.08);
-    style.quoteBar = uiDesign::blend(background, foreground, 0.35);
+    // Strong enough to show on a black background, and weaker, down to none, where that would take code's text below what
+    // text needs
+    const qreal panelShare = shareKeeping(background, foreground, uiDesign::scmTextMinimumRatio, 0.14);
+    style.codePanel = uiDesign::blend(background, foreground, panelShare);
+    // Read on the panel too, which a code span in the heading puts behind it
+    style.headingMuted = uiDesign::blend(background, foreground, shareReaching(style.codePanel, background, foreground, uiDesign::scmTextMinimumRatio, 0.6));
+    // The 3:1 a graphic needs to be seen
+    style.quoteBar = uiDesign::blend(background, foreground, shareReaching(background, background, foreground, uiDesign::scmQuietMinimumRatio, 0.35));
     style.rule = style.quoteBar;
-    style.tableHeaderLine = style.quoteBar;
-    style.tableLine = uiDesign::blend(background, foreground, 0.15);
-    style.tableBand = uiDesign::blend(background, foreground, 0.07);
+    // Never louder than the panel, so a row's text keeps what code's does
+    style.tableBand = uiDesign::blend(background, foreground, std::min(0.08, panelShare));
+    // Against the band, which a striped row puts behind the lines
+    const qreal lineShare = shareReaching(style.tableBand, background, foreground, uiDesign::scmQuietMinimumRatio, 0.3);
+    style.tableLine = uiDesign::blend(background, foreground, lineShare);
+    style.tableHeaderLine = uiDesign::blend(background, foreground, std::min(1.0, std::max(0.6, lineShare + 0.15)));
     style.caret = uiDesign::blend(background, foreground, 0.5);
     style.markLine = uiDesign::readableOn(background, style.quoteBar, foreground, uiDesign::scmQuietMinimumRatio);
     // theme-fixed: the grid's timestamp ink and search highlight, so the two views of a console agree
@@ -55,12 +93,14 @@ TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& prose
     style.monoAdvance = QFontMetricsF(displayFont).horizontalAdvance(QChar('0'));
     style.monoCellHeight = monoMetrics.height();
     style.blankHeight = style.bodyLineHeight / 2;
+    style.headingSpaceAbove = style.bodyLineHeight / 2;
     style.taskBoxSize = std::max(6, qRound(QFontMetricsF(proseFont).capHeight()));
     style.ruleHeight = style.bodyLineHeight / 2;
     style.columnWidth = QFontMetricsF(proseFont).horizontalAdvance(QChar('0'));
     style.listIndent = 2 * proseMetrics.horizontalAdvance(QChar('0'));
     style.quoteIndent = style.listIndent;
     style.sideMargin = style.monoCellWidth / 2;
+    style.codeSpanPadding = std::max(2, style.monoCellWidth / 4);
     style.timeStampWidth = monoMetrics.horizontalAdvance(TBuffer::smTimeStampFormat);
     style.markGutterWidth = 2 * style.monoCellWidth;
     style.markColumn = style.monoCellWidth / 2;
@@ -75,7 +115,7 @@ TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& prose
     style.tableCellPadding = proseMetrics.horizontalAdvance(QChar('0'));
     style.tableRowPadding = std::max(2, style.bodyLineHeight / 6);
     style.tableMinimumColumn = 5 * style.proseAverageWidth;
-    for (int level = 1; level <= 3; ++level) {
+    for (int level = 1; level <= 6; ++level) {
         const QFontMetrics headingMetrics(style.heading(level));
         style.headingLineSpacing[level - 1] = headingMetrics.lineSpacing();
         style.headingAverageWidth[level - 1] = headingMetrics.averageCharWidth();
@@ -115,11 +155,10 @@ QColor TDocumentStyle::markColor(const TMarkdownMark& mark) const
 
 QFont TDocumentStyle::heading(const int level) const
 {
+    static constexpr qreal scale[6] = {2.0, 1.5, 1.25, 1.0, 0.875, 0.85};
     QFont font = prose;
     font.setBold(true);
-    const uiDesign::TypeStep step = level == 1 ? uiDesign::TypeStep::Display : (level == 2 ? uiDesign::TypeStep::Title : uiDesign::TypeStep::Body);
-    // The steps are sized against the application's font; the ratio between them is what carries over to the prose font
-    const qreal ratio = static_cast<qreal>(uiDesign::typeSize(step)) / uiDesign::typeSize(uiDesign::TypeStep::Body);
+    const qreal ratio = scale[std::clamp(level, 1, 6) - 1];
     // A font set in pixels has a point size of -1, which Qt would refuse
     if (prose.pixelSize() > 0) {
         font.setPixelSize(qRound(prose.pixelSize() * ratio));
