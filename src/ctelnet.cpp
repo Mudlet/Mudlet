@@ -5861,7 +5861,10 @@ void cTelnet::slot_tlsUpgradeResponse(const bool accepted)
         }
         // connectToServer() or a game's link can have dialled another game than the profile's, even one on the same host
         const bool profilesOwnGame = mHostUrl.compare(mpHost->getUrl(), Qt::CaseInsensitive) == 0 && mHostPort == mpHost->getPort();
-        disconnectIt();
+        {
+            const QScopedValueRollback redialFollows(mRedialFollows, true);
+            disconnectIt();
+        }
         mHostPort = securePort;
         if (profilesOwnGame) {
             mpHost->setPort(mHostPort);
@@ -5873,7 +5876,10 @@ void cTelnet::slot_tlsUpgradeResponse(const bool accepted)
         }
         connectIt(mHostUrl, mHostPort);
     } else {
-        disconnectIt();
+        {
+            const QScopedValueRollback redialFollows(mRedialFollows, true);
+            disconnectIt();
+        }
         mpHost->mAskTlsAvailable = false; // Don't ask next time
         reconnect();                      // A no-op (;) is desired, but read buffer does not flush
     }
