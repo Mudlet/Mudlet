@@ -3358,7 +3358,7 @@ QString dlgPackageExporter::getActualPath() const
 QString dlgPackageExporter::packageFilePath(const QString& folder, const QString& packageName)
 {
     // Not QDir::filePath(): it takes a name starting with ':' for a resource path and drops the folder
-    const QString separator = folder.endsWith(QLatin1Char('/')) || folder.endsWith(QLatin1Char('\\')) ? QString() : qsl("/");
+    const QString separator = QDir::fromNativeSeparators(folder).endsWith(QLatin1Char('/')) ? QString() : qsl("/");
     return qsl("%1%2%3.mpackage").arg(folder, separator, packageName);
 }
 
