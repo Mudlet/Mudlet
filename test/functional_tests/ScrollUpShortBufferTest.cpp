@@ -33,7 +33,6 @@
 #include "TScrollBox.h"
 #include "TTextEdit.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
@@ -61,8 +60,7 @@ private:
         if (!host) {
             return nullptr;
         }
-        QSignalSpy spy(&(host->mTelnet), &cTelnet::signal_connected);
-        if (!spy.wait(2s)) {
+        if (!TestProfile::waitForConnection(host)) {
             return nullptr;
         }
         // The panes are laid out, and so know how many rows they hold, only once

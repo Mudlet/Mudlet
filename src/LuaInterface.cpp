@@ -1,7 +1,7 @@
 /***************************************************************************
  *   Copyright (C) 2013 by Chris Mitchell                                  *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
- *   Copyright (C) 2020, 2023 by Stephen Lyons - slysven@virginmedia.com   *
+ *   Copyright (C) 2020, 2023 by Stephen Lyons - slysven1@pm.me            *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -993,6 +993,20 @@ void LuaInterface::getSavedVars()
         addSavedRootsMissingFromTheTree();
     }
     mUnreadableSavedRoots.sort();
+}
+
+// A fresh tree carries no per-variable saved/hidden flags, so isSaved(),
+// isLeftOut() and isHidden() have to answer from the bookkeeping the live unit
+// holds. savedVars has to be in place before the walk: it is what tells
+// getSavedVars() which globals to read, so an empty one reads nothing.
+void LuaInterface::getSavedVarsOf(const VarUnit& liveUnit)
+{
+    varUnit->savedVars = liveUnit.savedVars;
+    varUnit->leftOutVars = liveUnit.leftOutVars;
+    varUnit->hidden = liveUnit.hidden;
+    varUnit->hiddenByUser = liveUnit.hiddenByUser;
+    varUnit->shareHiddenTableAnchors(liveUnit);
+    getSavedVars();
 }
 
 // What a walk that stopped without naming its culprit is short of: every saved

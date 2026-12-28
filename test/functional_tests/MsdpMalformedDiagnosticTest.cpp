@@ -30,12 +30,9 @@
 #include "TConsole.h"
 #include "TMainConsole.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 /*
  * Dropping a variable whose structure markers do not balance is only worth
@@ -178,8 +175,7 @@ private:
             QTest::qFail("No active host available for the test.", __FILE__, __LINE__);
             return nullptr;
         }
-        QSignalSpy spy(&(host->mTelnet), &cTelnet::signal_connected);
-        if (!spy.wait(2s)) {
+        if (!TestProfile::waitForConnection(host)) {
             QTest::qFail("Could not connect with the host.", __FILE__, __LINE__);
             return nullptr;
         }

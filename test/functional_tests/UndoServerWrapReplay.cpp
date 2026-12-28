@@ -43,7 +43,6 @@
 #include "MudletInstanceCoordinator.h"
 #include "TMainConsole.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgConnectionProfiles.h"
 #include "mudlet.h"
 
@@ -189,8 +188,7 @@ private:
         if (!host) {
             QFAIL("No active host available.");
         }
-        QSignalSpy spy2(&(host->mTelnet), &cTelnet::signal_connected);
-        if (!spy2.wait(2s)) {
+        if (!TestProfile::waitForConnection(host)) {
             QFAIL("Could not connect with the host.");
         }
     }

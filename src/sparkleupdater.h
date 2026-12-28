@@ -45,6 +45,9 @@ public:
     // private slots:
     //     void checkForUpdates();
 
+signals:
+    void signal_updateReadyToInstall();
+
 private:
 #ifdef __OBJC__
     // for ARC tracking.

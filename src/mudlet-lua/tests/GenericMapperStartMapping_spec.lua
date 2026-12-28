@@ -78,6 +78,92 @@ describe("Tests starting the generic mapper", function()
     end)
   end)
 
+  describe("after the map window's \"Create new map\"", function()
+    local blankRoom
+
+    -- what T2DMap::slot_newMap() leaves: one unnamed room in the default area
+    before_each(function()
+      assert.is_true(table.is_empty(getRooms()), "an earlier spec left rooms on the map")
+      blankRoom = createRoomID()
+      addRoom(blankRoom)
+      resetRoomArea(blankRoom)
+      setRoomCoordinates(blankRoom, 0, 0, 0)
+      centerview(blankRoom)
+    end)
+
+    it("starts mapping as on an empty map", function()
+      assert.has_no.errors(function()
+        map.start_mapping(nil)
+      end)
+      assert.is_true(map.mapping)
+      assert.are.equal(defaultArea:lower(), getRoomAreaName(map.currentArea):lower())
+      assert.are.equal(roomName, getRoomName(map.currentRoom))
+    end)
+
+    it("replaces the blank room with the first mapped one", function()
+      map.start_mapping("genericMapperStartMappingSpec")
+      assert.are.equal(1, table.size(getRooms()))
+      assert.are.equal(roomName, getRoomName(map.currentRoom))
+      assert.are.equal(getAreaTable().genericMapperStartMappingSpec, getRoomArea(map.currentRoom))
+    end)
+
+    it("starts in the default area while the mapper still stands in the blank room", function()
+      map.set("currentRoom", blankRoom)
+      map.set("currentArea", -1)
+      assert.has_no.errors(function()
+        map.start_mapping(nil)
+      end)
+      assert.are.equal(1, table.size(getRooms()))
+      assert.are.equal(defaultArea:lower(), getRoomAreaName(map.currentArea):lower())
+      assert.are.equal(roomName, getRoomName(map.currentRoom))
+    end)
+
+    it("keeps the room once the player has named it", function()
+      setRoomName(blankRoom, "A room I made myself")
+      local ok, err = pcall(map.start_mapping, nil)
+      assert.is_false(ok)
+      assert.truthy(tostring(err):find("Not sure where you are", 1, true), tostring(err))
+      assert.is_true(roomExists(blankRoom))
+    end)
+
+    it("keeps the room once the player has given it an exit stub", function()
+      setExitStub(blankRoom, 1, true)
+      assert.is_false(pcall(map.start_mapping, nil))
+      assert.is_true(roomExists(blankRoom))
+    end)
+
+    it("keeps the room once the player has moved it into an area", function()
+      setRoomArea(blankRoom, addAreaName("genericMapperStartMappingOwn"))
+      assert.is_false(pcall(map.start_mapping, nil))
+      assert.is_true(roomExists(blankRoom))
+    end)
+
+    it("keeps the room once the player has given it a symbol", function()
+      setRoomChar(blankRoom, "X")
+      assert.is_false(pcall(map.start_mapping, nil))
+      assert.is_true(roomExists(blankRoom))
+    end)
+
+    it("keeps the room once the player has given it a special exit", function()
+      addSpecialExit(blankRoom, blankRoom, "enter portal")
+      assert.is_false(pcall(map.start_mapping, nil))
+      assert.is_true(roomExists(blankRoom))
+    end)
+
+    for what, edit in pairs({
+      ["a weight"] = function() setRoomWeight(blankRoom, 5) end,
+      ["a lock"] = function() lockRoom(blankRoom, true) end,
+      ["a border color"] = function() setRoomBorderColor(blankRoom, 255, 0, 0) end,
+      ["a border thickness"] = function() setRoomBorderThickness(blankRoom, 3) end,
+    }) do
+      it("keeps the room once the player has given it " .. what, function()
+        edit()
+        assert.is_false(pcall(map.start_mapping, nil))
+        assert.is_true(roomExists(blankRoom))
+      end)
+    end
+  end)
+
   describe("on a map that already has rooms", function()
     local areaName = "genericMapperStartMappingExisting"
     local areaId, room
@@ -104,6 +190,48 @@ describe("Tests starting the generic mapper", function()
       assert.is_falsy(map.mapping)
       assert.are.equal(savedAreas[defaultArea], getAreaTable()[defaultArea])
       assert.are.equal(1, table.size(getAreaRooms(areaId)))
+    end)
+  end)
+
+  describe("the quick start guide", function()
+    local parseHelpText
+
+    before_each(function()
+      local index = 1
+      while true do
+        local name, value = debug.getupvalue(map.show_help, index)
+        if not name or name == "parse_help_text" then
+          parseHelpText = value
+          break
+        end
+        index = index + 1
+      end
+      assert.is_function(parseHelpText)
+    end)
+
+    it("says what to do before a room has been seen", function()
+      map.set("currentName", nil)
+      map.set("currentExits", {})
+      local text = parseHelpText(map.help.quick_start)
+      assert.is_nil(text:find("()", 1, true), text)
+      local _, count = text:gsub("not seen yet %- connect and look around", "")
+      assert.are.equal(2, count, text)
+    end)
+
+    it("shows the room name and exits it has seen", function()
+      map.set("currentName", "100% pure gold")
+      map.set("currentExits", {"north", "south"})
+      local text = parseHelpText(map.help.quick_start)
+      assert.truthy(text:find("(100% pure gold)", 1, true), text)
+      assert.truthy(text:find("(north south)", 1, true), text)
+      assert.is_nil(text:find("not seen yet", 1, true), text)
+    end)
+
+    it("shows the exits of a room the mapper was placed in", function()
+      map.set("currentName", roomName)
+      map.set("currentExits", {north = 2, south = 3})
+      local text = parseHelpText(map.help.quick_start)
+      assert.truthy(text:find("(north south)", 1, true), text)
     end)
   end)
 end)

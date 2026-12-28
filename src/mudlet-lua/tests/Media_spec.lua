@@ -541,8 +541,12 @@ describe("Media playback effects with a generated sound file", function()
   -- stopSounds() and pauseSounds() change the player's state inside the call
   -- itself, so the matching event is raised before a waitForEvent() could be
   -- armed; a handler sees those as well as the asynchronous ones.
-  local function collect(eventName, into)
+  -- Given fileName, only the events whose first argument names it.
+  local function collect(eventName, into, fileName)
     local handler = registerAnonymousEventHandler(eventName, function(_, file, path, mediaType, key, tag)
+      if fileName and not contains(file, fileName) then
+        return
+      end
       into[#into + 1] = {file = file, path = path, mediaType = mediaType, key = key, tag = tag}
     end)
     onCleanup(function() killAnonymousEventHandler(handler) end)
@@ -3825,13 +3829,20 @@ describe("Media playback effects with a generated sound file", function()
     onCleanup(function() os.remove(downloaded) end)
     stopGmcpMediaAfterwards()
 
-    local done, started = {}, {}
-    collect("sysDownloadDone", done)
+    -- the profile's other downloads raise sysDownloadDone too, so count only this one's, and
+    -- name everything that finished should the count still be off
+    local done, everyDownload, started = {}, {}, {}
+    collect("sysDownloadDone", done, downloadName)
+    collect("sysDownloadDone", everyDownload)
     collect("sysMediaStarted", started)
 
     feedGmcp('Client.Media.Load {"name": "' .. downloadName .. '", "url": "' .. fixtureUrl() .. '/media"}')
     waitForCount("sysDownloadDone", done, 1)
-    assert.equals(1, #done)
+    local finished = {}
+    for _, event in ipairs(everyDownload) do
+      finished[#finished + 1] = tostring(event.file)
+    end
+    assert.equals(1, #done, "downloads finished: " .. table.concat(finished, ", "))
     assert.is_not_nil(lfs.attributes(downloaded, "mode"), "the load did not keep the file it downloaded")
 
     -- a playback would begin after the download event, and a preload raises no

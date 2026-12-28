@@ -2,7 +2,7 @@
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2014-2016, 2020-2023, 2025 by Stephen Lyons             *
- *                                               - slysven@virginmedia.com *
+ *                                                        - slysven1@pm.me *
  *   Copyright (C) 2025 by Lecker Kebap - Leris@mudlet.org                 *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
@@ -794,6 +794,11 @@ void TArea::writeJsonArea(QJsonArray& array) const
         areaObj.insert(QLatin1String("zoom2D"), static_cast<double>(mLast2DMapZoom));
     }
 
+    // Only the parent: isZone follows from it, and is worked out again on reading
+    if (zoneAreaRef > 0) {
+        areaObj.insert(QLatin1String("parentArea"), static_cast<double>(zoneAreaRef));
+    }
+
     writeJsonUserData(areaObj);
 
     QList<int> roomList{rooms.begin(), rooms.end()};
@@ -841,6 +846,8 @@ std::pair<int, QString> TArea::readJsonArea(const QJsonArray& array, const int a
     const int id = areaObj.value(QLatin1String("id")).toInt();
     const QString name{areaObj.value(QLatin1String("name")).toString()};
     gridMode = areaObj.value(QLatin1String("gridMode")).toBool();
+    // Missing in a map without nesting, and in one saved by a Mudlet that had none
+    zoneAreaRef = areaObj.value(QLatin1String("parentArea")).toInt(0);
     readJsonUserData(areaObj.value(QLatin1String("userData")).toObject());
     // An export by an older Mudlet can have the binary format's fallbacks in the user data
     const QString fallbackZoom = mUserData.take(QLatin1String("system.fallback_map2DZoom"));

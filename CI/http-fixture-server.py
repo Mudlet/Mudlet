@@ -43,6 +43,8 @@ ECHO_PATH = "/echo"
 
 MEDIA_PATH = "/media/"
 
+BINARY_ERROR_PATH = "/binary-error"
+
 REDIRECT_PATH = "/redirect/"
 
 HANGUP_PATH = "/hangup"
@@ -94,7 +96,19 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
         if self.media_requested():
             self.serve_media()
             return
+        if self.path == BINARY_ERROR_PATH:
+            self.serve_binary_error()
+            return
         super().do_GET()
+
+    def serve_binary_error(self):
+        """An error body that is not text, so a spec can check error events carry it unchanged."""
+        payload = b"a\x00b\xffc"
+        self.send_response(500)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
 
     def media_requested(self):
         return self.path.startswith(MEDIA_PATH) and self.path.endswith(".wav")
@@ -177,11 +191,14 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
         self.wfile.write(payload)
 
 
+class ThreadingServer(socketserver.ThreadingTCPServer):
+    # Qt can open a spare connection and leave it idle; served on one thread, the
+    # wait for its request line would hold up every connection queued behind it.
+    daemon_threads = True
+
+
 def main():
-    # Single-threaded on purpose: the specs issue one request at a time, and
-    # HTTP/1.0 (the default here) closes each connection, so no request can
-    # block another.
-    with socketserver.TCPServer(("127.0.0.1", 0), QuietHandler) as httpd:
+    with ThreadingServer(("127.0.0.1", 0), QuietHandler) as httpd:
         port = httpd.server_address[1]
         port_file = os.environ.get("MUDLET_TEST_HTTP_PORT_FILE")
         if port_file:

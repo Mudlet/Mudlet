@@ -4,8 +4,7 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
- *   Copyright (C) 2014-2016, 2018-2023 by Stephen Lyons                   *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2014-2016, 2018-2023 by Stephen Lyons - slysven1@pm.me  *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -78,6 +77,9 @@ class TMap : public QObject
 
     // Allows the functional test to put recording map views in place of the GUI's:
     friend class FrontendRoutingContractTest;
+    friend class MapMouseInteractionTest;
+    // Allows it to press OK while a map operation is under way:
+    friend class AreaPropertiesDialogTest;
 
 public:
     // Host settings the 2D map keeps a copy of to draw with, and those a 3D view sets itself up from
@@ -181,7 +183,10 @@ public:
     void raiseMapLoaded();
     void requestMapperShown();
     // For changes the Lua API makes to the map or to the mapper's settings:
+    // Announced once the current event has been handled, however often a script changed the areas meanwhile
     void announceAreaListChanged();
+    // For whatever selects an area by name, which may be one a still running script has just made
+    void deliverAreaListChange();
     void announceAreaRenamed(const QString& oldName, const QString& newName);
     void requestPlayerAreaShown();
     void announceDefaultAreaVisibilitySet(bool wasShown);
@@ -682,6 +687,7 @@ private:
 
     // Used to flag whether the map auto-save needs to be done after the next interval:
     bool mUnsavedMap = false;
+    bool mAreaListChangePending = false;
     quint64 mRevision = 0;
     // Used to indicate that the last map save attempt failed:
     bool mSaveError = false;

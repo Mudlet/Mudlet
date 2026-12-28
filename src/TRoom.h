@@ -4,8 +4,7 @@
 /***************************************************************************
  *   Copyright (C) 2012-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
- *   Copyright (C) 2014-2015, 2018, 2021 by Stephen Lyons                  *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2014-2015, 2018, 2021 by Stephen Lyons - slysven1@pm.me *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *

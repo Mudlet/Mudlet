@@ -35,7 +35,6 @@
 #include "TMainConsole.h"
 #include "TToolBar.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
@@ -146,8 +145,7 @@ private:
         if (!host) {
             QFAIL("No active host available for the test.");
         }
-        QSignalSpy connected(&(host->mTelnet), &cTelnet::signal_connected);
-        if (!connected.wait(2s)) {
+        if (!TestProfile::waitForConnection(host)) {
             QFAIL("Could not connect with the host.");
         }
     }

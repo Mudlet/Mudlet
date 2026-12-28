@@ -1,6 +1,6 @@
 /***************************************************************************
  *   Copyright (C) 2025 by Mike Conley - mike.conley@stickmud.com          *
- *   Copyright (C) 2026 by Stephen Lyons - slysven@virginmedia.com         *
+ *   Copyright (C) 2026 by Stephen Lyons - slysven1@pm.me                  *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -299,6 +299,14 @@ void TDetachedWindow::createMenus()
 
     gamesMenu->addSeparator();
 
+    //: This is an item in the "Games" menu in the menubar of a detached Mudlet window. Its "&" letter must differ from the other items in that menu.
+    auto exportToMudletWebAction = new QAction(tr("&Export profile…"), this);
+    //: This explains the "Export profile" item in the "Games" menu in the menubar of a detached Mudlet window. Mudlet Web is the browser version of Mudlet.
+    exportToMudletWebAction->setStatusTip(tr(
+            "Save this profile - settings, triggers, aliases, scripts, packages, modules and map - into one .zip file that Mudlet on another computer, Mudlet Web or Mudlet for Android can import."));
+    connect(exportToMudletWebAction, &QAction::triggered, this, &TDetachedWindow::slot_exportToMudletWeb);
+    gamesMenu->addAction(exportToMudletWebAction);
+
     //: This is an item in the "Games" menu in the menubar of a detached Mudlet window.
     mpMenuCloseProfileAction = new QAction(tr("&Close Profile"), this);
     //: This explains the "Close Profile" item in the "Games" menu in the menubar of a detached Mudlet window.
@@ -380,7 +388,7 @@ void TDetachedWindow::createMenus()
     //: This is an item in the "Toolbox" menu in the menubar of a detached Mudlet window. Its "&" letter must differ from the other items in that menu, "Show errors" among them.
     auto packageExporterAction = new QAction(tr("Package e&xporter"), this);
     //: This explains the "Package exporter" item in the "Toolbox" menu in the menubar of a detached Mudlet window.
-    packageExporterAction->setStatusTip(tr("Gather and bundle up collections of Mudlet Lua items and other reasources into a module."));
+    packageExporterAction->setStatusTip(tr("Gather and bundle up collections of Mudlet Lua items and other resources into a module."));
     connect(packageExporterAction, &QAction::triggered, this, &TDetachedWindow::slot_showPackageExporterDialog);
     toolboxMenu->addAction(packageExporterAction);
 
@@ -389,7 +397,7 @@ void TDetachedWindow::createMenus()
     //: This is an item in the "Toolbox" menu in the menubar of a detached Mudlet window.
     auto replayAction = new QAction(tr("Load &replay"), this);
     //: This explains the "Load replay" item in the "Toolbox" menu in the menubar of a detached Mudlet window.
-    replayAction->setStatusTip(tr("Load a previous saved game session that can be used to test Mudlet lua systems (off-line!)."));
+    replayAction->setStatusTip(tr("Load a previously saved game session that can be used to test Mudlet lua systems (off-line!)."));
     connect(replayAction, &QAction::triggered, this, &TDetachedWindow::slot_showReplayDialog);
     toolboxMenu->addAction(replayAction);
 
@@ -422,7 +430,7 @@ void TDetachedWindow::createMenus()
     //: This is an item in the "Options" menu in the menubar of a detached Mudlet window.
     mpMenuPreferencesAction = new QAction(tr("&Preferences"), this);
     //: This explains the "Preferences" item in the "Options" menu in the menubar of a detached Mudlet window.
-    mpMenuPreferencesAction->setStatusTip(tr("Configure setting for the Mudlet application globally and for the current profile."));
+    mpMenuPreferencesAction->setStatusTip(tr("Configure settings for the Mudlet application globally and for the current profile."));
     connect(mpMenuPreferencesAction, &QAction::triggered, this, &TDetachedWindow::slot_showPreferencesDialog);
     optionsMenu->addAction(mpMenuPreferencesAction);
 
@@ -461,6 +469,17 @@ void TDetachedWindow::createMenus()
     mpMenuMuteGameAction->setObjectName(qsl("menuMuteGame"));
     connect(mpMenuMuteGameAction, &QAction::triggered, this, &TDetachedWindow::slot_muteGame);
     optionsMenu->addAction(mpMenuMuteGameAction);
+
+    //: This is an item in the "Options" menu in the menubar of a detached Mudlet window.
+    mpMenuSilenceSpeechAction = new QAction(tr("Silence speech"), this);
+    //: This explains the "Silence speech" item in the "Options" menu in the menubar of a detached Mudlet window.
+    mpMenuSilenceSpeechAction->setStatusTip(tr("Stops text-to-speech, script announcements and the reading of incoming text until this is turned off again."));
+    mpMenuSilenceSpeechAction->setCheckable(true);
+    mpMenuSilenceSpeechAction->setChecked(TLuaInterpreter::speechSilenced());
+    mpMenuSilenceSpeechAction->setObjectName(qsl("menuSilenceSpeech"));
+    connect(mpMenuSilenceSpeechAction, &QAction::triggered, mudlet::self(), &mudlet::slot_toggleSpeechSilenced);
+    connect(mudlet::self(), &mudlet::signal_speechSilencedChanged, mpMenuSilenceSpeechAction, &QAction::setChecked);
+    optionsMenu->addAction(mpMenuSilenceSpeechAction);
 
     // Window menu - matches main window order (except reattach vs detach)
     //: This is the name of a menu in the menubar of a detached Mudlet window. Please do not add an "&" to the translation: it would become a keyboard shortcut for the whole window and stop one of the window's other shortcuts from working.
@@ -515,8 +534,8 @@ void TDetachedWindow::createMenus()
     auto helpMenu = menuBar()->addMenu(tr("Help"));
 
     //: This is an item in the "Help" menu in the menubar of a detached Mudlet window.
-    auto helpAction = new QAction(tr("&API Reference"), this);
-    //: This explains the "API Reference" item in the "Help" menu in the menubar of a detached Mudlet window.
+    auto helpAction = new QAction(tr("&Manual"), this);
+    //: This explains the "Manual" item in the "Help" menu in the menubar of a detached Mudlet window.
     helpAction->setStatusTip(tr("Opens the Mudlet manual in your web browser."));
     connect(helpAction, &QAction::triggered, pMudlet, &mudlet::slot_showHelpDialog);
     helpMenu->addAction(helpAction);
@@ -546,7 +565,7 @@ void TDetachedWindow::createMenus()
     //: This is an item in the "Help" menu in the menubar of a detached Mudlet window.
     auto liveHelpChatAction = new QAction(tr("&Live help chat"), this);
     //: This explains the "Live help chat" item in the "Help" menu in the menubar of a detached Mudlet window.
-    liveHelpChatAction->setStatusTip(tr("Opens a connect to an IRC server (LiberaChat) in your system web-browser."));
+    liveHelpChatAction->setStatusTip(tr("Opens a connection to an IRC server (LiberaChat) in your system web-browser."));
     connect(liveHelpChatAction, &QAction::triggered, pMudlet, &mudlet::slot_showHelpDialogIrc);
     helpMenu->addAction(liveHelpChatAction);
 
@@ -1280,6 +1299,7 @@ void TDetachedWindow::updateMenuShortcuts()
     assignShortcut(mpMenuPreferencesAction, qsl("Preferences"), QKeySequence(Qt::CTRL | Qt::Key_P));
     assignShortcut(mpMenuToggleTimeStampAction, qsl("Toggle Time Stamps"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_T));
     assignShortcut(mpMenuMuteMediaAction, qsl("Mute all media"), QKeySequence(Qt::CTRL | Qt::Key_K));
+    assignShortcut(mpMenuSilenceSpeechAction, qsl("Silence speech"), QKeySequence());
     assignShortcut(mpMenuMultiViewAction, qsl("MultiView"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_V));
 #else
     assignShortcut(mpMenuConnectAction, qsl("Play"), QKeySequence(Qt::ALT | Qt::Key_C));
@@ -1298,6 +1318,7 @@ void TDetachedWindow::updateMenuShortcuts()
     assignShortcut(mpMenuPreferencesAction, qsl("Preferences"), QKeySequence(Qt::ALT | Qt::Key_P));
     assignShortcut(mpMenuToggleTimeStampAction, qsl("Toggle Time Stamps"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_T));
     assignShortcut(mpMenuMuteMediaAction, qsl("Mute all media"), QKeySequence(Qt::ALT | Qt::Key_K));
+    assignShortcut(mpMenuSilenceSpeechAction, qsl("Silence speech"), QKeySequence());
     assignShortcut(mpMenuMultiViewAction, qsl("MultiView"), QKeySequence(Qt::ALT | Qt::Key_V));
 #endif
 }
@@ -1687,10 +1708,10 @@ void TDetachedWindow::updateDockWidgetVisibilityForProfile(const QString& profil
 #endif
 }
 
-// showNormal() would also drop a maximized state, so only the full-screen bit is flipped; changeEvent() syncs the checkmarks
+// changeEvent() syncs the checkmarks
 void TDetachedWindow::slot_toggleFullScreenView()
 {
-    setWindowState((windowState() & ~Qt::WindowActive) ^ Qt::WindowFullScreen);
+    mudlet::toggleFullScreen(this);
 }
 
 void TDetachedWindow::slot_toggleAlwaysOnTop()
@@ -3114,6 +3135,15 @@ void TDetachedWindow::slot_showPackageExporterDialog()
     });
 }
 
+void TDetachedWindow::slot_exportToMudletWeb()
+{
+    // Not through withCurrentProfileActive(): the file dialog spins an event
+    // loop, which would run the main window with this profile swapped in
+    if (Host* pHost = HostManager::self()->getHost(mCurrentProfileName); pHost && mudlet::self()) {
+        mudlet::self()->exportToMudletWeb(pHost, this);
+    }
+}
+
 void TDetachedWindow::slot_showConnectionDialog()
 {
     withCurrentProfileActive([this]() {
@@ -3389,9 +3419,9 @@ void TDetachedWindow::slot_updateShowMapActionText()
     // mudlet::slot_showMapperDialog(), which is not a plain toggle: a map dock
     // living in a detached window is closed there and shown in the main window
     // instead. So the label cannot come from where the mapper happens to be
-    // shown - it has to predict that slot's outcome: an embedded mapper is
-    // toggled in place, and otherwise only a visible main window map dock gets
-    // hidden; anything else ends with a map on screen.
+    // shown - it has to predict that slot's outcome: an embedded mapper its
+    // script has not hidden is toggled in place, and otherwise only a visible
+    // main window map dock gets hidden; anything else ends with a map on screen.
     Host* pHost = nullptr;
     auto pMudlet = mudlet::self();
     if (!mCurrentProfileName.isEmpty() && pMudlet) {
@@ -3399,7 +3429,7 @@ void TDetachedWindow::slot_updateShowMapActionText()
     }
     bool willHide = false;
     if (pHost) {
-        if (pHost->mainConsoleView() && pHost->mainConsoleView()->mpMapper) {
+        if (pHost->mainConsoleView() && pHost->mainConsoleView()->mapButtonTogglesEmbeddedMapper()) {
             willHide = pHost->mapperShown();
         } else {
             auto mainMapDock = pMudlet->getMainWindowDockWidget(qsl("map_%1").arg(mCurrentProfileName));
@@ -3426,8 +3456,16 @@ void TDetachedWindow::slot_toggleCompactInputLine()
         return;
     }
 
-    auto host = pHostManager->getHost(mCurrentProfileName);
+    QPointer<Host> host = pHostManager->getHost(mCurrentProfileName);
     if (!host) {
+        return;
+    }
+
+    // A main command line a script placed elsewhere comes back to the footer first, leaving the setting as it was
+    if (host->consoleFrontend()->resetMainCommandLineGeometry()) {
+        if (host && mpMenuCompactInputLineAction) {
+            mpMenuCompactInputLineAction->setChecked(host->getCompactInputLine());
+        }
         return;
     }
 

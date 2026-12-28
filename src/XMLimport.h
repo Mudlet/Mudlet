@@ -4,8 +4,7 @@
 /***************************************************************************
  *   Copyright (C) 2008-2012 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
- *   Copyright (C) 2016-2017, 2020, 2022 by Stephen Lyons                  *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2016-2017, 2020, 2022 by Stephen Lyons - slysven1@pm.me *
  *   Copyright (C) 2017 by Ian Adkins - ieadkins@gmail.com                 *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
@@ -113,6 +112,7 @@ private:
     int readKey(TKey*);
     void readVariable(TVar*);
     void readHiddenVariables();
+    void readLeftOutVariables();
 
     void readStringList(QStringList&, const QString&);
     void readIntegerList(QList<int>&, const QString& parentName, const QString& whatIsParent);
@@ -124,6 +124,8 @@ private:
 
     QPointer<Host> mpHost;
     QString mPackageName;
+    // Set by importFromClipboard(), whose package name is empty as a profile load's is
+    bool mFromClipboard = false;
     QStringList mItemsWithErrors;
     QStringList mItemsWithErrorNames;
     TTrigger* mpTrigger = nullptr;

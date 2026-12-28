@@ -1,8 +1,7 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014-2017 by Ahmed Charles - acharles@outlook.com       *
- *   Copyright (C) 2014-2024, 2026 by Stephen Lyons                        *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2014-2024, 2026 by Stephen Lyons - slysven1@pm.me       *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -57,6 +56,7 @@
 #include <QSaveFile>
 #include <QScopeGuard>
 #include <QSizeF>
+#include <QTimer>
 #include <QtEndian>
 #include <QXmlStreamReader>
 #include <algorithm>
@@ -139,6 +139,21 @@ int jsonInt(const QJsonValue& value)
 QFont::StyleStrategy symbolFontStyleStrategy(const bool onlySymbolFontUsed)
 {
     return static_cast<QFont::StyleStrategy>((onlySymbolFontUsed ? QFont::NoFontMerging : 0) | QFont::PreferOutline | QFont::PreferAntialias | QFont::PreferQuality);
+}
+
+// Qt 6's QFont::toString() stores an OpenType weight (Normal is 400, Light is
+// 300) and, on Qt 6.12, 19 comma-separated fields. fromString() reads that
+// weight on the old 0-99 scale when it is given only the first 10 fields, and
+// the closest old weight to 300, 400 or 700 is Black, which comes back as 900.
+// A weight above 99 is already OpenType, so the description has to be kept
+// whole. A weight still on the 0-99 scale is a Qt 5 description, or the old
+// QFont(QString) duplication of one, and only its first 10 fields are real.
+QString symbolFontDescriptionForFromString(const QStringList& fields)
+{
+    if (fields.size() >= 5 && fields.at(4).toInt() > 99) {
+        return fields.join(QLatin1Char(','));
+    }
+    return fields.mid(0, 10).join(QLatin1Char(','));
 }
 
 enum class MapFileCheckResult { ValidMap, NotAMap, ParseError };
@@ -452,6 +467,8 @@ bool TMap::setRoomCoordinates(int id, int x, int y, int z)
             // Atomically update both indices for any coordinate change.
             pA->moveRoom(id, oldZ, oldX, oldY, z, x, y);
         }
+        // The renderer culls the room's exits by these bounds, which include its custom lines' points
+        pR->calcRoomDimensions();
     }
 
     setUnsaved(__func__);
@@ -2114,12 +2131,19 @@ bool TMap::restore(QString location)
             if (mVersion >= 19) {
                 // Read the data from the file directly in version 19 or later
                 ifs >> mMapSymbolFont;
-                if ((mVersion < 21) && mMapSymbolFont.toString().split(QLatin1String(",")).size() > 15) {
-                    // We need to clean up the effects of using QFont(string)
-                    // for a format 17 or 18 below - as this fix went in before
-                    // 21 was used it only has to be used for map formats 19 and
-                    // 20:
-                    mMapSymbolFont.fromString(mMapSymbolFont.toString().split(QLatin1String(",")).mid(0, 10).join(QLatin1String(",")));
+                if (mVersion < 21) {
+                    // Formats 19 and 20 could be saved from a font built with
+                    // QFont(QString), which duplicated the tail of its
+                    // description. Shortening every long description to 10
+                    // fields also hits a healthy Qt 6 font, whose toString()
+                    // is longer than 15 fields, and turns its weight into
+                    // Black (900). Repair only a description that is still on
+                    // the old weight scale.
+                    const QString description = mMapSymbolFont.toString();
+                    const QString repaired = symbolFontDescriptionForFromString(description.split(QLatin1String(",")));
+                    if (repaired != description) {
+                        mMapSymbolFont.fromString(repaired);
+                    }
                 }
                 ifs >> mMapSymbolFontFudgeFactor;
                 ifs >> mIsOnlyMapSymbolFontToBeUsed;
@@ -2141,11 +2165,12 @@ bool TMap::restore(QString location)
                 // https://code.qt.io/cgit/qt/qtbase.git/tree/src/gui/text/qfont.cpp?h=5.15#n2070
                 // and:
                 // https://code.qt.io/cgit/qt/qtbase.git/tree/src/gui/text/qfont.cpp?h=5.15#n2128
-                // this suggests that only one or ten elements are accepted so
-                // we CAN fix past mistakes by only considering the first ten
-                // elements:
+                // A Qt 5 description, and the duplication of one, is read from
+                // its first 10 fields. A Qt 6 description carries an OpenType
+                // weight above 99 and has to be kept whole, or fromString()
+                // turns Light, Normal and Bold into Black (900):
                 const QStringList fontStrings{mUserData.take(qsl("system.fallback_mapSymbolFont")).split(QLatin1Char(','))};
-                const QString fontString{fontStrings.mid(0, 10).join(QLatin1Char(','))};
+                const QString fontString{symbolFontDescriptionForFromString(fontStrings)};
                 const QString fontFudgeFactorString = mUserData.take(qsl("system.fallback_mapSymbolFontFudgeFactor"));
                 const QString onlyUseSymbolFontString = mUserData.take(qsl("system.fallback_onlyUseMapSymbolFont"));
                 if (!fontString.isEmpty()) {
@@ -2359,6 +2384,9 @@ bool TMap::restore(QString location)
         }
 
         areasAboutToBeDeleted();
+        pNewRoomDB->dropParentsThatAreNoZone();
+        pNewRoomDB->repairAreaParents();
+        pNewRoomDB->updateAllIsZone();
         std::unique_ptr<TRoomDB> previousRoomDB = std::exchange(mpRoomDB, std::move(pNewRoomDB));
         mpRoomDB->continueGenerationOf(*previousRoomDB);
         previousRoomDB.reset();
@@ -3201,6 +3229,7 @@ bool TMap::readXmlMapFile(QFile& file, QString* errMsg)
 
     // No need to call audit() as XMLimport::importPackage() does it!
     // audit() produces the successful ending [ OK ] message...!
+    // Here, not in the import, as the import can still fail after reading the <map> element
     announceMapLoaded(success);
 
     if (!success && errMsg) {
@@ -3587,11 +3616,14 @@ void TMap::setRoomNamesShown(bool shown)
 // owns. A font picked from a font combo-box or named from Lua has neither, so
 // carry the existing strategy (and size) over instead of taking the incoming
 // font wholesale.
+// Neither offers a weight either, so the one handed over was never chosen: it
+// can be the Black (900) that earlier Qt 6 builds wrongly saved into maps.
 bool TMap::setSymbolFont(const QFont& font)
 {
     QFont wantedFont = font;
     wantedFont.setPointSize(mMapSymbolFont.pointSize());
     wantedFont.setStyleStrategy(mMapSymbolFont.styleStrategy());
+    wantedFont.setWeight(QFont::Normal);
     if (mMapSymbolFont == wantedFont) {
         return false;
     }
@@ -4088,11 +4120,13 @@ std::pair<bool, QString> TMap::readJsonMapFile(const QString& source, const bool
     // Named once every other area is in, so that the name given cannot be one a later area has
     std::vector<std::pair<int, std::unique_ptr<TArea>>> unnamedAreas;
     QSet<int> namedAreaIds;
+    bool fileHasDefaultArea = false;
     // Held back until the new map replaces the old one, as an aborted import drops nothing:
     QStringList droppedRoomWarnings;
     for (int i = 0, total = mapObj.value(QLatin1String("areas")).toArray().count(); i < total; ++i) {
         std::unique_ptr<TArea> pArea = std::make_unique<TArea>(this, pNewRoomDB.get());
         auto [id, name] = pArea->readJsonArea(mapObj.value(QLatin1String("areas")).toArray(), i, droppedRoomWarnings);
+        fileHasDefaultArea = fileHasDefaultArea || id == -1;
         ++mProgressDialogAreasCount;
         if (incrementJsonProgressDialog(false, true, 0)) {
             abort = true;
@@ -4146,6 +4180,13 @@ std::pair<bool, QString> TMap::readJsonMapFile(const QString& source, const bool
             pArea.release();
         }
     }
+    QMap<int, QString> fileAreaNames = pNewRoomDB->getAreaNamesMap();
+    if (!fileHasDefaultArea) {
+        // The new TRoomDB's placeholder, which restoreAreaNames() only puts back afterwards, so no area of the file is renamed for it
+        fileAreaNames.remove(-1);
+    }
+    // Renames all but the lowest id of areas sharing a name, as a binary map load does
+    pNewRoomDB->restoreAreaNames(fileAreaNames);
 
     // Not before the abort check above, so a cancelled import leaves the live map alone:
     mCustomEnvColors.swap(customEnvColors);
@@ -4169,6 +4210,8 @@ std::pair<bool, QString> TMap::readJsonMapFile(const QString& source, const bool
     qDebug().nospace().noquote() << "TMap::readJsonMapFile(...) INFO - parsed a file (version: " << formatVersion << ") containing " << mProgressDialogRoomsCount << " rooms.";
 
     // This is it - the point at which the new map gets activated:
+    pNewRoomDB->repairAreaParents();
+    pNewRoomDB->updateAllIsZone();
     std::unique_ptr<TRoomDB> previousRoomDB = std::exchange(mpRoomDB, std::move(pNewRoomDB));
     mpRoomDB->continueGenerationOf(*previousRoomDB);
     previousRoomDB.reset();
@@ -4370,7 +4413,17 @@ void TMap::requestMapperShown()
 
 void TMap::announceAreaListChanged()
 {
-    emit signal_areaListChanged();
+    if (std::exchange(mAreaListChangePending, true)) {
+        return;
+    }
+    QTimer::singleShot(0, this, &TMap::deliverAreaListChange);
+}
+
+void TMap::deliverAreaListChange()
+{
+    if (std::exchange(mAreaListChangePending, false)) {
+        emit signal_areaListChanged();
+    }
 }
 
 void TMap::announceAreaRenamed(const QString& oldName, const QString& newName)

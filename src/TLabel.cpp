@@ -3,7 +3,7 @@
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2016 by Ian Adkins - ieadkins@gmail.com                 *
  *   Copyright (C) 2017 by Chris Reid - WackyWormer@hotmail.com            *
- *   Copyright (C) 2020, 2023 by Stephen Lyons - slysven@virginmedia.com   *
+ *   Copyright (C) 2020, 2023 by Stephen Lyons - slysven1@pm.me            *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -26,6 +26,7 @@
 #include "TCommandLine.h"
 #include "TConsole.h"
 #include "TDockWidget.h"
+#include "TLuaInterpreter.h"
 #include "TTextEdit.h"
 #include "mudlet.h"
 #include "TMainConsole.h"
@@ -248,6 +249,11 @@ void TLabel::announceTextChange(const QString& spokenBefore)
     if (spoken.isEmpty() || spoken == spokenBefore) {
         return;
     }
+    // Not held back for the interval either, or lifting silence inside it would say this late
+    if (TLuaInterpreter::speechSilenced()) {
+        mLastAnnounced = spoken;
+        return;
+    }
     if (mpAnnouncementTimer && mpAnnouncementTimer->isActive()) {
         mAnnouncementPending = true;
         // Already heard as its name, so not repeated when the interval ends
@@ -279,6 +285,9 @@ void TLabel::announcePendingText()
 void TLabel::announce(const QString& spoken)
 {
     mLastAnnounced = spoken;
+    if (TLuaInterpreter::speechSilenced()) {
+        return;
+    }
     if (!mpAnnouncementTimer) {
         mpAnnouncementTimer = new QTimer(this);
         mpAnnouncementTimer->setSingleShot(true);

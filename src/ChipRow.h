@@ -108,6 +108,9 @@ public:
     [[nodiscard]] int indexOf(const QString& name) const;
     void focusItem(const int index);
     void beginAdd();
+    // The chips, the open field where it stands and the add button, in the order they are drawn. The row chains
+    // them to one another; where the run sits among the window's other widgets is the window's to set.
+    [[nodiscard]] QList<QWidget*> tabStops() const;
 
     void setAddWords(const QString& button, const QString& tooltip, const QString& fieldPrompt);
     // What a chip is called to a screen reader and on its cross, each %1 its name; a chip is an event until set
@@ -139,6 +142,8 @@ signals:
     void duplicateRefused(const QString& name);
     // Before the field offers anything, so suggestions that take a while to gather are gathered only then
     void fieldOpening();
+    // A chip is made at the end of the window's Tab order, so whatever placed the row's stops places them again
+    void tabStopsChanged();
 
 protected:
     void changeEvent(QEvent* pEvent) override;

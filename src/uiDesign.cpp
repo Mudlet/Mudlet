@@ -79,10 +79,16 @@
 #include <QWidget>
 
 #include <algorithm>
-#include <functional>
 #include <cmath>
+#include <functional>
 #include <tuple>
 #include <utility>
+
+#if defined(MUDLET_HAS_XCB) && QT_CONFIG(xcb)
+#include <QGuiApplication>
+#include <cstdlib>
+#include <xcb/xcb.h>
+#endif
 
 namespace uiDesign {
 
@@ -419,20 +425,69 @@ QString highlightTextOf(const QWidget* pWidget)
     return keywords.isEmpty() ? text : qsl("%1 %2").arg(text, keywords);
 }
 
+namespace {
+bool writtenWithoutSpaces(const QString& needle)
+{
+    switch (needle.at(0).script()) {
+    case QChar::Script_Han:
+    case QChar::Script_Hiragana:
+    case QChar::Script_Katakana:
+    case QChar::Script_Hangul:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// Only these alphabets reliably start a word after a space or punctuation: Arabic and Hebrew join "the",
+// "in" and the like onto the front of a word, so a short word there has to be found inside a longer one
+bool spaceSeparatedWord(const QString& needle)
+{
+    for (const QChar character : needle) {
+        switch (character.script()) {
+        case QChar::Script_Latin:
+        case QChar::Script_Greek:
+        case QChar::Script_Cyrillic:
+        case QChar::Script_Common:
+            break;
+        default:
+            return false;
+        }
+    }
+    return true;
+}
+} // namespace
+
 bool wordEnoughToSearch(const QStringList& needles)
 {
     for (const QString& needle : needles) {
-        if (needle.size() >= 2) {
+        if (needle.size() >= 2 || writtenWithoutSpaces(needle)) {
             return true;
         }
-        switch (needle.at(0).script()) {
-        case QChar::Script_Han:
-        case QChar::Script_Hiragana:
-        case QChar::Script_Katakana:
-        case QChar::Script_Hangul:
+    }
+    return false;
+}
+
+QStringList searchNeedles(const QString& query)
+{
+    const QStringList words = foldForSearch(query).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    QStringList needles;
+    for (const QString& word : words) {
+        if (word.size() >= 3 || !spaceSeparatedWord(word)) {
+            needles << word;
+        }
+    }
+    return needles.isEmpty() ? words : needles;
+}
+
+bool searchTextMatches(const QString& foldedText, const QString& needle)
+{
+    if (needle.size() >= 4 || !spaceSeparatedWord(needle)) {
+        return foldedText.contains(needle);
+    }
+    for (qsizetype from = foldedText.indexOf(needle); from >= 0; from = foldedText.indexOf(needle, from + 1)) {
+        if (from == 0 || !foldedText.at(from - 1).isLetterOrNumber()) {
             return true;
-        default:
-            break;
         }
     }
     return false;
@@ -537,11 +592,11 @@ QColor lightnessLimit(const bool darkSurface)
 }
 
 // From started towards limit in scmReadabilitySteps steps, stopping at the first that reads on every wash
-QColor walkedToReadOn(const QList<QColor>& washes, const QColor& started, const QColor& limit)
+QColor walkedToReadOn(const QList<QColor>& washes, const QColor& started, const QColor& limit, const qreal minimumRatio = scmTextMinimumRatio)
 {
-    const auto readsOnEveryWash = [&washes](const QColor& ink) {
-        return std::all_of(washes.cbegin(), washes.cend(), [&ink](const QColor& wash) {
-            return contrastRatio(ink, wash) >= scmTextMinimumRatio;
+    const auto readsOnEveryWash = [&washes, minimumRatio](const QColor& ink) {
+        return std::all_of(washes.cbegin(), washes.cend(), [&ink, minimumRatio](const QColor& wash) {
+            return contrastRatio(ink, wash) >= minimumRatio;
         });
     };
     QColor ink = started;
@@ -601,6 +656,13 @@ QColor readableOn(const QColor& background, const QColor& wanted, const QColor& 
     return fallback;
 }
 
+void setReadablePlaceholder(QPalette& palette)
+{
+    const QColor base = palette.color(QPalette::Base);
+    const QColor text = palette.color(QPalette::Text);
+    palette.setColor(QPalette::PlaceholderText, readableOn(base, blend(base, text, 0.5), text, scmQuietMinimumRatio));
+}
+
 ThemeTokens themeTokens()
 {
     // The application palette, not a widget's: a stylesheet freezes its widget's palette, and a PaletteChange is still
@@ -654,11 +716,16 @@ ThemeTokens themeTokens(const QPalette& themePalette)
     {
         const QColor limit = lightnessLimit(tokens.darkPage);
         const QColor started = blend(tokens.accent, limit, tokens.darkPage ? scmAccentTextLiftOnDark : scmAccentTextDropOnLight);
-        tokens.accentText = walkedToReadOn(
-                {blend(tokens.page, tokens.accent, scmAccentWashStrength), blend(tokens.pane, tokens.accent, scmAccentWashStrength), blend(tokens.card, tokens.accent, scmAccentWashStrength)},
-                started,
-                limit);
+        QList<QColor> washes;
+        for (const QColor& surface : {tokens.page, tokens.pane, tokens.card, tokens.field}) {
+            washes << blend(surface, tokens.accent, scmAccentWashStrength);
+        }
+        // A dropped list highlights its row with the soft wash, which over a pale accent can be the darker one
+        washes << blend(tokens.field, tokens.accent, scmSoftWashStrength);
+        tokens.accentText = walkedToReadOn(washes, started, limit);
     }
+    // Against every surface a focused control stands on or is filled with, since a frame is read against both
+    tokens.focus = walkedToReadOn({tokens.page, tokens.pane, tokens.card, tokens.field}, tokens.accent, lightnessLimit(tokens.darkPage), scmQuietMinimumRatio);
     tokens.marker = QColor::fromHslF(scmMarkerHue, scmMarkerSaturation, tokens.darkPage ? scmMarkerLightnessOnDark : scmMarkerLightnessOnLight);
     // Mixed once as colours and written out of them, so the sheet a rule carries
     // and the fill a painter reaches for cannot come apart
@@ -680,6 +747,11 @@ QColor stateColor(const qreal hue, const bool darkPage)
 QColor errorInk(const ThemeTokens& tokens)
 {
     return readableOn(tokens.separator, stateColor(scmStateHue_error, tokens.darkPage), tokens.text, scmTextMinimumRatio);
+}
+
+QColor sectionHeadingInk(const ThemeTokens& tokens, const QColor& surface)
+{
+    return readableOn(surface, stateColor(scmHeadingHue, tokens.darkPage), tokens.text, scmTextMinimumRatio);
 }
 
 QColor primaryPressedInk(const ThemeTokens& tokens)
@@ -806,7 +878,7 @@ QString sidebarStyleSheet(const QString& listName, const QString& separatorName,
            // Otherwise keyboard focus looks like selection; an event filter on the list sets scmProp_focused
            + list
            + qsl("[%1=\"true\"]::item:selected { border: %2px solid %3; border-left: %4px solid %3; padding-left: %5px; }")
-                     .arg(focusedProperty, focusRing, tokens.accent.name(), accentBar, focusedItemPadding)
+                     .arg(focusedProperty, focusRing, tokens.focus.name(), accentBar, focusedItemPadding)
            // On a rail the item is only as wide as its icon: no padding, and its own bar fraction
            + list + qsl("[%1=\"true\"]::item { padding-left: 0px; }").arg(railProperty) + list
            + qsl("[%1=\"true\"]::item:selected { background: %2; }").arg(railProperty, pillFill(barStop(metrics.railWidth, metrics.railPadding))) + separator
@@ -1096,6 +1168,8 @@ QString inputStyleSheet(const ThemeTokens& tokens, const int contentHeight, cons
         focusedTypes << fieldType + qsl(":focus");
         disabledTypes << fieldType + qsl(":disabled");
     }
+    // The focus frame's extra width comes out of the padding, so neither the box nor the words in it move
+    const int focusExtra = scmFocusBorderWidth - scmInputBorderWidth;
 
     QString rules =
             scoped(fieldTypes)
@@ -1104,27 +1178,31 @@ QString inputStyleSheet(const ThemeTokens& tokens, const int contentHeight, cons
                   " selection-background-color: %8; selection-color: %9; }")
                       .arg(tokens.field.name(), tokens.text.name(), tokens.border.name(), QString::number(scmRadiusInput))
                       .arg(QString::number(scmInputPaddingVertical), QString::number(scmInputPaddingHorizontal), QString::number(scmInputContentHeight))
-                      .arg(tokens.accent.name(), tokens.accentText.name(), QString::number(scmInputBorderWidth))
+                      .arg(tokens.accentSoft, tokens.accentText.name(), QString::number(scmInputBorderWidth))
             // Qt makes a rule's max-height the widget's maximum at every polish, as it does min-height, and caps the
             // size hint with it, which for a spin box is a few pixels taller than a field's. A multi-line field grows.
             + scoped(singleLineTypes)
             + qsl(" { min-height: %1px; max-height: %1px; }").arg(QString::number(contentHeight))
             // A frame rather than an outer ring: where the platform draws a ring of its own, two read as a fault
-            + scoped(focusedTypes) + qsl(" { border: %2px solid %1; }").arg(tokens.accent.name(), QString::number(scmInputBorderWidth)) + scoped(disabledTypes)
+            + scoped(focusedTypes)
+            + qsl(" { border: %2px solid %1; padding: %3px %4px; }")
+                      .arg(tokens.focus.name(), QString::number(scmFocusBorderWidth), QString::number(scmInputPaddingVertical - focusExtra), QString::number(scmInputPaddingHorizontal - focusExtra))
+            + scoped(disabledTypes)
             + qsl(" { color: %1; background-color: %2; border: %4px solid %3; }").arg(tokens.disabledText.name(), disabledField.name(), disabledBorder.name(), QString::number(scmInputBorderWidth))
             // The popup's QFrame bevel is out of reach of the field rules, so it is cleared and the list carries the surface; the
             // window's square corner is opened by letPopupsTakeTheFieldsCorner(). The 2px padding keeps the viewport inside
             // the arc.
             + scoped({qsl("QComboBox QFrame")}) + qsl(" { border: none; margin: 0px; padding: 0px; background: transparent; }") + scoped({qsl("QComboBox QAbstractItemView")})
-            + qsl(" { background-color: %1; color: %2; border: %6px solid %3; border-radius: %7px; padding: 2px;"
-                  " selection-background-color: %4; selection-color: %5; outline: none; }")
-                      .arg(tokens.field.name(), tokens.text.name(), tokens.border.name(), tokens.accent.name(), tokens.accentText.name(), QString::number(scmInputBorderWidth))
-                      .arg(QString::number(scmRadiusInput))
+            + qsl(" { background-color: %1; color: %2; border: %4px solid %3; border-radius: %5px; padding: 2px; outline: none; }")
+                      .arg(tokens.field.name(), tokens.text.name(), tokens.border.name(), QString::number(scmInputBorderWidth), QString::number(scmRadiusInput))
             // Both of those hold a QLineEdit of their own, which the rules above
             // would otherwise draw as a second field inside the first, and hold to a field's height inside a box held
             // taller than one
             + scoped({qsl("QComboBox QLineEdit"), qsl("QAbstractSpinBox QLineEdit")})
-            + qsl(" { background: transparent; border: none; border-radius: 0px; padding: 0px; min-height: 0px; max-height: %1px; }").arg(QString::number(QWIDGETSIZE_MAX));
+            + qsl(" { background: transparent; border: none; border-radius: 0px; padding: 0px; min-height: 0px; max-height: %1px; }").arg(QString::number(QWIDGETSIZE_MAX))
+            // Where the style drops a box's rows as menu items, they are painted from the box's ::item rule rather than the
+            // list's; one on the box itself would reach the text selection of an editable box's own field
+            + scoped({qsl("QComboBox QAbstractItemView"), qsl("QComboBox::item")}) + qsl(" { selection-background-color: %1; selection-color: %2; }").arg(tokens.accentSoft, tokens.accentText.name());
 
     if (arrowsAvailable) {
         rules += scoped({qsl("QComboBox::drop-down")})
@@ -1136,6 +1214,9 @@ QString inputStyleSheet(const ThemeTokens& tokens, const int contentHeight, cons
                  + qsl(" { subcontrol-origin: border; subcontrol-position: bottom right; width: %1px; border: none; background: transparent; }").arg(QString::number(scmInputStepperWidth))
                  + scoped({qsl("QAbstractSpinBox::up-arrow")}) + qsl(" { image: url(\"%1\"); width: %2px; height: %2px; }").arg(stepperUpArrow, QString::number(scmInputStepperArrowSize))
                  + scoped({qsl("QAbstractSpinBox::down-arrow")}) + qsl(" { image: url(\"%1\"); width: %2px; height: %2px; }").arg(stepperDownArrow, QString::number(scmInputStepperArrowSize));
+        // The drop-down is placed off the padding rectangle, which the focus frame takes in; the steppers are placed off
+        // the border rectangle and stay put
+        rules += scoped({qsl("QComboBox::drop-down:focus")}) + qsl(" { right: -%1px; }").arg(QString::number(focusExtra));
 
         const QString accentArrow = themedArrowFile(tokens.accent, false, scmInputArrowSize);
         const QString accentStepperDownArrow = themedArrowFile(tokens.accent, false, scmInputStepperArrowSize);
@@ -1544,7 +1625,7 @@ static QString choiceMarkRules(
         const QString& selector, const int radius, const QString& set, const QString& part, const QString& quietSet, const QString& quietPart, const ChoiceMarkInks& inks, const ThemeTokens& tokens)
 {
     QString rules = qsl("%1 { width: %2px; height: %2px; border: %3px solid %4; border-radius: %5px; background-color: %6; }"
-                        "%1:hover, %1:focus { border: %3px solid %7; }"
+                        "%1:hover { border: %3px solid %7; }"
                         "%1:pressed { background-color: %8; }")
                             .arg(selector, QString::number(scmChoiceIndicatorSize), QString::number(scmInputBorderWidth), inks.outline.name(), QString::number(radius), tokens.field.name())
                             .arg(tokens.accent.name(), tokens.accentSoft);
@@ -1554,6 +1635,10 @@ static QString choiceMarkRules(
     if (!part.isEmpty()) {
         rules += qsl("%1:indeterminate { border: %2px solid %3; image: url(\"%4\"); }").arg(selector, QString::number(scmInputBorderWidth), tokens.accent.name(), part);
     }
+    // After :checked and :indeterminate, or they win the tie and a focused mark keeps their hairline. The negative
+    // padding gives the frame's extra width back, so the mark and the picture inside it keep their size
+    rules += qsl("%1:focus { border: %2px solid %3; padding: -%4px; }")
+                     .arg(selector, QString::number(scmFocusBorderWidth), tokens.focus.name(), QString::number(scmFocusBorderWidth - scmInputBorderWidth));
     // Last, so it wins the specificity tie with :checked and :indeterminate
     rules += qsl("%1:disabled { border: %2px solid %3; background-color: %4; }").arg(selector, QString::number(scmInputBorderWidth), inks.disabledBorder.name(), inks.disabledFill.name());
     if (!quietSet.isEmpty()) {
@@ -1584,6 +1669,35 @@ QString itemCheckMarkStyleSheet(const QString& viewSelector, const ThemeTokens& 
 {
     const ChoiceMarkInks inks = choiceMarkInks(tokens);
     return choiceMarkRules(viewSelector + qsl("::indicator"), scmChoiceBoxRadius, inks.tick, inks.dash, inks.quietTick, inks.quietDash, inks, tokens);
+}
+
+QString tableStyleSheet(const QString& viewSelector, const ThemeTokens& tokens)
+{
+    const QString hairline = QString::number(scmInputBorderWidth);
+    QString rules = viewSelector
+                    + qsl(" { background-color: %1; color: %2; border: %3px solid %4; border-radius: %5px; selection-background-color: %6; selection-color: %7; outline: none; }")
+                              .arg(tokens.field.name(), tokens.text.name(), hairline, tokens.border.name(), QString::number(scmRadiusInput), tokens.accentSoft, tokens.accentText.name())
+                    + viewSelector + qsl(" QHeaderView { background: transparent; border: none; color: %1; }").arg(tokens.mutedText.name()) + viewSelector
+                    + qsl(" QHeaderView::section { background: transparent; color: %1; border: none; border-bottom: %2px solid %3; padding: %4px %5px; font-size: %6pt; }")
+                              .arg(tokens.mutedText.name(),
+                                   hairline,
+                                   tokens.separator.name(),
+                                   QString::number(scmInputPaddingVertical),
+                                   QString::number(scmInputPaddingHorizontal),
+                                   QString::number(typeSize(TypeStep::Caption)))
+                    // A line between the headings, or a sort chevron at a column's end reads as the next one's
+                    + viewSelector + qsl(" QHeaderView::section:!last { border-right: %1px solid %2; }").arg(hairline, tokens.separator.name());
+    const QString upArrow = themedArrowFile(tokens.mutedText, true, scmInputArrowSize);
+    const QString downArrow = themedArrowFile(tokens.mutedText, false, scmInputArrowSize);
+    if (!upArrow.isEmpty() && !downArrow.isEmpty()) {
+        // Inside the section's padding, with room kept for it in every section, or it stands at the section's edge
+        // against the next heading
+        const QString arrowPlace = qsl(" width: %1px; height: %1px; subcontrol-origin: padding; subcontrol-position: center right; position: relative; right: %2px; }")
+                                           .arg(QString::number(scmInputArrowSize), QString::number(scmInputPaddingHorizontal));
+        rules += viewSelector + qsl(" QHeaderView::section { padding-right: %1px; }").arg(QString::number(2 * scmInputPaddingHorizontal + scmInputArrowSize)) + viewSelector
+                 + qsl(" QHeaderView::up-arrow { image: url(\"%1\");").arg(upArrow) + arrowPlace + viewSelector + qsl(" QHeaderView::down-arrow { image: url(\"%1\");").arg(downArrow) + arrowPlace;
+    }
+    return rules;
 }
 
 QString treeBranchStyleSheet(const QString& viewSelector, const ThemeTokens& tokens, const QColor& surface)
@@ -1619,6 +1733,9 @@ QString buttonStyleSheet(const ThemeTokens& tokens, const int contentHeight, con
     QColor pressedSink(Qt::black);
     pressedSink.setAlphaF(scmPressedSinkStrength);
 
+    // The focus frame's extra width comes out of the padding, so the words hold still
+    const int focusExtra = scmFocusBorderWidth - scmInputBorderWidth;
+
     QString rules =
             scoped({qsl("QPushButton"), menuButton})
             + qsl(" { background-color: %1; color: %2; border: %3px solid %4; border-radius: %5px; padding: %6px %7px; min-height: %8px; }")
@@ -1627,7 +1744,9 @@ QString buttonStyleSheet(const ThemeTokens& tokens, const int contentHeight, con
             + scoped({qsl("QPushButton:hover"), menuButton + qsl(":hover")})
             + qsl(" { border: %2px solid %1; background-color: %3; }").arg(tokens.accent.name(), QString::number(scmInputBorderWidth), tokens.hoverSoft)
             + scoped({qsl("QPushButton:pressed"), menuButton + qsl(":pressed")}) + qsl(" { background-color: %1; }").arg(rgba(layered(tokens.accentWash, pressedSink)))
-            + scoped({qsl("QPushButton:focus"), menuButton + qsl(":focus")}) + qsl(" { border: %2px solid %1; }").arg(tokens.accent.name(), QString::number(scmInputBorderWidth))
+            + scoped({qsl("QPushButton:focus"), menuButton + qsl(":focus")})
+            + qsl(" { border: %2px solid %1; padding: %3px %4px; }")
+                      .arg(tokens.focus.name(), QString::number(scmFocusBorderWidth), QString::number(scmInputPaddingVertical - focusExtra), QString::number(scmButtonPaddingHorizontal - focusExtra))
             + scoped({qsl("QPushButton:disabled"), menuButton + qsl(":disabled")})
             + qsl(" { color: %1; border: %3px solid %2; background-color: transparent; }").arg(tokens.disabledText.name(), disabledBorderColour(tokens).name(), QString::number(scmInputBorderWidth));
 
@@ -1647,6 +1766,11 @@ QString buttonStyleSheet(const ThemeTokens& tokens, const int contentHeight, con
                      + qsl(" { image: url(\"%1\"); subcontrol-origin: padding; subcontrol-position: center right; right: %2px; width: %3px; height: %3px; }")
                                .arg(accentChevron, QString::number(scmButtonMenuIndicatorInset), QString::number(scmInputArrowSize));
         }
+        // The chevron and the menu half are placed off the padding rectangle, which the focus frame takes in. After the
+        // :hover rule above, to win the tie with it
+        rules += scoped({menuButton + qsl(":focus")}) + qsl(" { padding-right: %1px; }").arg(QString::number(scmButtonPaddingHorizontal + scmInputDropDownWidth - focusExtra))
+                 + scoped({qsl("QPushButton::menu-indicator:focus")}) + qsl(" { right: %1px; }").arg(QString::number(scmButtonMenuIndicatorInset - focusExtra))
+                 + scoped({menuButton + qsl("::menu-button:focus")}) + qsl(" { right: -%1px; }").arg(QString::number(focusExtra));
     }
 
     // Last, to win the specificity tie with the resting rules; its own :hover, :pressed and :disabled follow, or the
@@ -1654,7 +1778,15 @@ QString buttonStyleSheet(const ThemeTokens& tokens, const int contentHeight, con
     QColor deepenedWash = tokens.accent;
     deepenedWash.setAlphaF(scmAccentWashStrength);
     const QString primary = scoped({qsl("QPushButton[%1=\"true\"]").arg(QString::fromLatin1(scmProp_primaryButton))});
-    rules += primary + qsl(" { background-color: %1; color: %2; border: %3px solid %4; }").arg(tokens.accentSoft, tokens.accentText.name(), QString::number(scmInputBorderWidth), tokens.accent.name())
+    // With the button's own padding, or the focus rule's narrower one reaches a face that keeps its hairline
+    rules += primary
+             + qsl(" { background-color: %1; color: %2; border: %3px solid %4; padding: %5px %6px; }")
+                       .arg(tokens.accentSoft,
+                            tokens.accentText.name(),
+                            QString::number(scmInputBorderWidth),
+                            tokens.accent.name(),
+                            QString::number(scmInputPaddingVertical),
+                            QString::number(scmButtonPaddingHorizontal))
              + scoped({qsl("QPushButton[%1=\"true\"]:hover").arg(QString::fromLatin1(scmProp_primaryButton))}) + qsl(" { background-color: %1; }").arg(rgba(deepenedWash))
              + scoped({qsl("QPushButton[%1=\"true\"]:pressed").arg(QString::fromLatin1(scmProp_primaryButton))})
              + qsl(" { background-color: %1; color: %2; }").arg(rgba(layered(deepenedWash, tokens.hoverWash)), primaryPressedInk(tokens).name())
@@ -1736,7 +1868,27 @@ QString disclosureButtonStyleSheet(const QString& buttonSelector, const ThemeTok
                      .arg(QString::number(scmButtonPaddingHorizontal), buttonFaceColour(tokens).name())
            + buttonSelector + qsl(":hover { color: %1; background-color: %2; }").arg(tokens.accentText.name(), tokens.hoverSoft) + buttonSelector
            + qsl(":checked { color: %1; border: %2px solid %3; background-color: %4; }").arg(tokens.accentText.name(), QString::number(scmInputBorderWidth), tokens.accent.name(), tokens.accentSoft)
-           + buttonSelector + qsl(":focus { border-color: %1; }").arg(tokens.accent.name());
+           // The frame's extra width comes out of the padding, so the glyph and the word hold still
+           + buttonSelector
+           + qsl(":focus { border: %1px solid %2; padding: %3px %4px; }")
+                     .arg(QString::number(scmFocusBorderWidth),
+                          tokens.focus.name(),
+                          QString::number(scmDisclosurePaddingVertical - (scmFocusBorderWidth - scmInputBorderWidth)),
+                          QString::number(scmButtonPaddingHorizontal - (scmFocusBorderWidth - scmInputBorderWidth)));
+}
+
+QString iconButtonStyleSheet(const QString& buttonSelector, const ThemeTokens& tokens, const int inset)
+{
+    return buttonSelector
+           + qsl(" { border: %1px solid transparent; border-radius: %2px; background: transparent; padding: %3px; }")
+                     .arg(QString::number(scmInputBorderWidth), QString::number(scmRadiusChip), QString::number(std::max(0, inset - scmInputBorderWidth)))
+           + buttonSelector
+           + qsl(":hover { background-color: %1; }").arg(tokens.hoverSoft)
+           // The frame's extra width comes out of the padding, so the glyph holds still
+           + buttonSelector
+           + qsl(":focus { border: %1px solid %2; padding: %3px; }").arg(QString::number(scmFocusBorderWidth), tokens.focus.name(), QString::number(std::max(0, inset - scmFocusBorderWidth)))
+           // After :hover, so a switch that is on keeps its wash under the pointer; the glyph's QIcon::On ink is accentText
+           + buttonSelector + qsl(":checked { background-color: %1; }").arg(tokens.accentSoft);
 }
 
 namespace {
@@ -1870,16 +2022,20 @@ QString tabBarStyleSheet(const QString& tabWidgetSelector, const ThemeTokens& to
             // After :selected, which it would otherwise lose the tie to
             + bar
             + qsl("::tab:focus { border-bottom: %1px solid %2; padding-bottom: %3px; }")
-                      .arg(QString::number(scmTabFocusUnderlineWidth), tokens.accent.name(), QString::number(scmTabPaddingBottom - scmTabFocusUnderlineWidth))
+                      .arg(QString::number(scmTabFocusUnderlineWidth), tokens.focus.name(), QString::number(scmTabPaddingBottom - scmTabFocusUnderlineWidth))
             + bar + qsl("::tab:disabled { color: %1; }").arg(tokens.disabledText.name());
 
     // Left out if the cache cannot be written, so the tab keeps the platform's own cross
     const QString quietCross = themedGlyphFile(qsl(":/icons/editor-clear.svg"), tokens.mutedText, scmTabCloseBoxSize, scmTabCloseGlyphSize);
     const QString litCross = themedGlyphFile(qsl(":/icons/editor-clear.svg"), tokens.accentText, scmTabCloseBoxSize, scmTabCloseGlyphSize);
     if (!quietCross.isEmpty()) {
-        rules += bar + qsl("::close-button { image: url(\"%1\"); subcontrol-position: right; width: %2px; height: %2px; }").arg(quietCross, QString::number(scmTabCloseBoxSize));
+        // Washed under the pointer as a flat toolbar button is
+        rules += bar
+                 + qsl("::close-button { image: url(\"%1\"); subcontrol-position: right; width: %2px; height: %2px; border-radius: %3px; }")
+                           .arg(quietCross, QString::number(scmTabCloseBoxSize), QString::number(scmToolBarButtonRadius));
         if (!litCross.isEmpty()) {
-            rules += bar + qsl("::close-button:hover { image: url(\"%1\"); width: %2px; height: %2px; }").arg(litCross, QString::number(scmTabCloseBoxSize));
+            rules += bar + qsl("::close-button:hover { image: url(\"%1\"); width: %2px; height: %2px; background-color: %3; }").arg(litCross, QString::number(scmTabCloseBoxSize), tokens.hoverSoft);
+            rules += bar + qsl("::close-button:pressed { background-color: %1; }").arg(tokens.accentSoft);
         }
     }
     return rules;
@@ -2280,6 +2436,19 @@ bool scriptSheetTakesTheTabs(const QWidget* pScriptSheetHolder)
     return qApp->styleSheet().contains(qsl("QTabBar")) || (pScriptSheetHolder && pScriptSheetHolder->styleSheet().contains(qsl("QTabBar")));
 }
 
+bool scriptSheetTakes(const QString& className, const QWidget* pSheetTarget)
+{
+    if (qApp->styleSheet().contains(className)) {
+        return true;
+    }
+    for (const QWidget* pHolder = pSheetTarget ? pSheetTarget->parentWidget() : nullptr; pHolder; pHolder = pHolder->parentWidget()) {
+        if (pHolder->styleSheet().contains(className)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool prepareTabStrip(QTabBar* pTabBar)
 {
     if (!pTabBar) {
@@ -2327,6 +2496,10 @@ namespace {
 // field's brushes, so Window and Base are cleared; the words' ink still follows the appearance.
 void namePopupSurfaceAsNothing(QWidget* pPopup)
 {
+    // An opaque window painted with nothing shows black where nothing composites
+    if (!pPopup->testAttribute(Qt::WA_TranslucentBackground)) {
+        return;
+    }
     QPalette unpainted = pPopup->palette();
     unpainted.setBrush(QPalette::Window, Qt::transparent);
     unpainted.setBrush(QPalette::Base, Qt::transparent);
@@ -2359,14 +2532,94 @@ protected:
         return QObject::eventFilter(pWatched, pEvent);
     }
 };
+
+// Qt sizes a list dropped as menu items with the box's top padding as PM_MenuVMargin, which the focus frame thins, but its
+// updateTopBottomMargin() reads it when the popup is built or restyled, never on a focus change: a list dropped with the
+// focus would lose a row to a scroller
+void matchPopupMarginsToTheBox(QWidget* pPopup)
+{
+    // An open popup has moved the focus off the box, and keeps the margins it was sized with
+    if (!pPopup->isVisible()) {
+        QEvent styleChange(QEvent::StyleChange);
+        QCoreApplication::sendEvent(pPopup, &styleChange);
+    }
+}
+
+class PopupMarginKeeper : public QObject
+{
+public:
+    static constexpr char scmName[] = "uiDesignPopupMarginKeeper";
+
+    PopupMarginKeeper(QComboBox* pComboBox, QWidget* pPopup)
+    : QObject(pComboBox)
+    , mpPopup(pPopup)
+    {
+        setObjectName(QLatin1StringView(scmName));
+        pComboBox->installEventFilter(this);
+        pPopup->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject* pWatched, QEvent* pEvent) override
+    {
+        switch (pEvent->type()) {
+        case QEvent::FocusIn:
+        case QEvent::FocusOut:
+        // The popup's: closing hands the box its focus back while the popup still counts as visible
+        case QEvent::Hide:
+            if (mpPopup) {
+                matchPopupMarginsToTheBox(mpPopup);
+            }
+            break;
+        default:
+            break;
+        }
+        return QObject::eventFilter(pWatched, pEvent);
+    }
+
+private:
+    // ~QComboBox deletes the popup before ~QWidget's clearFocus() sends a FocusOut
+    QPointer<QWidget> mpPopup;
+};
 } // namespace
+
+bool seeThroughWindowsShow()
+{
+#if defined(MUDLET_HAS_XCB) && QT_CONFIG(xcb)
+    const auto* pX11 = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QX11Application>() : nullptr;
+    xcb_connection_t* pConnection = pX11 ? pX11->connection() : nullptr;
+    if (!pConnection) {
+        return true;
+    }
+    // A compositing manager owns the _NET_WM_CM_S<screen> selection of each screen it composites
+    const int screens = xcb_setup_roots_length(xcb_get_setup(pConnection));
+    for (int screen = 0; screen < screens; ++screen) {
+        const QByteArray name = QByteArrayLiteral("_NET_WM_CM_S") + QByteArray::number(screen);
+        xcb_intern_atom_reply_t* pAtom = xcb_intern_atom_reply(pConnection, xcb_intern_atom(pConnection, 0, static_cast<uint16_t>(name.size()), name.constData()), nullptr);
+        if (!pAtom) {
+            continue;
+        }
+        xcb_get_selection_owner_reply_t* pOwner = xcb_get_selection_owner_reply(pConnection, xcb_get_selection_owner(pConnection, pAtom->atom), nullptr);
+        std::free(pAtom);
+        const bool composited = pOwner && pOwner->owner != XCB_NONE;
+        std::free(pOwner);
+        if (composited) {
+            return true;
+        }
+    }
+    return false;
+#else
+    return true;
+#endif
+}
 
 void letPopupsTakeTheFieldsCorner(QWidget* pRoot)
 {
     if (!pRoot) {
         return;
     }
-    const auto openTheCorner = [](QComboBox* pComboBox) {
+    const bool seeThrough = seeThroughWindowsShow();
+    const auto openTheCorner = [seeThrough](QComboBox* pComboBox) {
         // view() makes the container on the first call, which is what lets this
         // run before the box has ever been dropped down
         QAbstractItemView* pList = pComboBox->view();
@@ -2378,14 +2631,19 @@ void letPopupsTakeTheFieldsCorner(QWidget* pRoot)
         if (!pPopup || pPopup == pComboBox->window()) {
             return;
         }
-        pPopup->setAttribute(Qt::WA_TranslucentBackground);
+        pPopup->setAttribute(Qt::WA_TranslucentBackground, seeThrough);
         namePopupSurfaceAsNothing(pPopup);
         if (!pPopup->findChild<QObject*>(QLatin1StringView(PopupSurfaceKeeper::scmName), Qt::FindDirectChildrenOnly)) {
             pPopup->installEventFilter(new PopupSurfaceKeeper(pPopup));
         }
+        if (!pComboBox->findChild<QObject*>(QLatin1StringView(PopupMarginKeeper::scmName), Qt::FindDirectChildrenOnly)) {
+            new PopupMarginKeeper(pComboBox, pPopup);
+        }
+        // The box may hold the focus already, with no focus change to come before it drops
+        matchPopupMarginsToTheBox(pPopup);
     };
-    const auto openTheMenusCorner = [](QMenu* pMenu) {
-        pMenu->setAttribute(Qt::WA_TranslucentBackground);
+    const auto openTheMenusCorner = [seeThrough](QMenu* pMenu) {
+        pMenu->setAttribute(Qt::WA_TranslucentBackground, seeThrough);
         namePopupSurfaceAsNothing(pMenu);
         if (!pMenu->findChild<QObject*>(QLatin1StringView(PopupSurfaceKeeper::scmName), Qt::FindDirectChildrenOnly)) {
             pMenu->installEventFilter(new PopupSurfaceKeeper(pMenu));
@@ -2583,7 +2841,7 @@ void addPaintDots(QPixmap& glyph, const QString& file, const ThemeTokens& tokens
 QPixmap identityGlyph(const QString& file, const IdentityColour& identity, const ThemeTokens& tokens)
 {
     QPixmap glyph = tintedGlyph(glyphPixmap(file), identityInk(identity, tokens));
-    const QPixmap fill = glyphFillPixmap(file);
+    const QPixmap fill = identity.filled ? glyphFillPixmap(file) : QPixmap();
     if (!fill.isNull()) {
         QPixmap washed = tintedGlyph(fill, identityFill(identity, tokens));
         QPainter painter(&washed);

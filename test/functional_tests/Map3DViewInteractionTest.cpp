@@ -63,7 +63,6 @@
 #include "TRoomDB.h"
 #include "TUiTour.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgMapper.h"
 #include "modern_glwidget.h"
 #include "mudlet.h"
@@ -79,8 +78,6 @@ extern "C" {
 }
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 namespace {
 class PaintCounter : public QObject
@@ -418,8 +415,7 @@ private slots:
 
         mpHost = TestProfile::create(mProfileName, mLocalhost, mPort);
         QVERIFY(mpHost);
-        QSignalSpy connected(&(mpHost->mTelnet), &cTelnet::signal_connected);
-        QVERIFY2(connected.wait(3s), "could not connect to the telnet stub");
+        QVERIFY2(TestProfile::waitForConnection(mpHost), "could not connect to the telnet stub");
         QVERIFY(mpHost->setExperimentEnabled(qsl("experiment.3dmap.modernmapper"), true).first);
 
         mPlayerAreaId = map()->mpRoomDB->addArea(qsl("Player Area"));

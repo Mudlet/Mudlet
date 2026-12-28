@@ -2528,6 +2528,37 @@ describe("Tests Adjustable.Container borders, persistence and menu items", funct
     return width - innerWidth, height - innerHeight
   end
 
+  -- In a compact main window the starter UI's bars and chat buttons hold the top and
+  -- bottom borders, which the exact comparisons here need to themselves, and it lays
+  -- itself out again on every resize made here. A hidden strip still counts as on its
+  -- border, since show() takes the border back, so it is let go of the border too.
+  local starterFitDock
+  local starterStripBorders = {}
+  setup(function()
+    if type(BaseUI) == "table" and type(BaseUI.fitDock) == "function" then
+      starterFitDock = BaseUI.fitDock
+      BaseUI.fitDock = function() end
+      for _, strip in ipairs({ "vitalsBar", "chatButtonRow", "chatSheet" }) do
+        local container = BaseUI[strip]
+        if container then
+          container:hide()
+          starterStripBorders[strip] = container.hiddenAttached
+          container.hiddenAttached = nil
+        end
+      end
+    end
+  end)
+
+  teardown(function()
+    if starterFitDock then
+      for strip, border in pairs(starterStripBorders) do
+        BaseUI[strip].hiddenAttached = border
+      end
+      BaseUI.fitDock = starterFitDock
+      BaseUI.fitDock()
+    end
+  end)
+
   before_each(function()
     containers = {}
     borderBefore = getBorderLeft()
@@ -3309,6 +3340,21 @@ describe("Tests Adjustable.Container borders, persistence and menu items", funct
       local ok, message = container:save(nil, blocker .. "/sub/")
       assert.is_nil(ok)
       assert.is_truthy(message:find("couldn't save settings", 1, true))
+    end)
+
+    it("writes over a corrupt save file rather than raising", function()
+      local container = make("gapSaveOverCorrupt", {x = 20, y = 30})
+      lfs.mkdir(scratchDir)
+      local corrupt = io.open(scratchDir .. "gapSaveOverCorrupt.lua", "w")
+      corrupt:write("this is not a saved layout {")
+      corrupt:close()
+
+      local ok, saved = pcall(container.save, container, "backup", scratchDir)
+      assert.is_true(ok, tostring(saved))
+      assert.is_true(saved)
+      container:move(300, 400)
+      container:load("backup", scratchDir)
+      assert.are.equal(20, container:get_x())
     end)
 
     it("keeps a slot apart from the settings saved without one", function()

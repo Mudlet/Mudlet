@@ -137,10 +137,10 @@ python3 -I CI/run-lua-specs.py --jobs 3 \
 On Windows and macOS all the processes share one desktop, where `--xvfb` on Linux
 gives each job slot an X server of its own.
 
-The HTTP server, telnet fixture, MMCP peer and fake Discord that CI starts each
-serve one client, so the spec files that talk to one run one at a time, ahead of
-the others. The runner recognises them by a fixture's variable in their text
-(`MUDLET_TEST_HTTP_PORT`, `MUDLET_TEST_TELNET_DIR`, `MUDLET_TEST_MMCP_DIR`,
+The telnet fixture, MMCP peer and fake Discord that CI starts each serve one
+client, and the HTTP specs' waits are timing-sensitive, so the spec files that talk
+to a fixture run one at a time, ahead of the others. The runner recognises them by a
+fixture's variable in their text (`MUDLET_TEST_HTTP_PORT`, `MUDLET_TEST_TELNET_DIR`, `MUDLET_TEST_MMCP_DIR`,
 `MUDLET_TEST_DISCORD_*`), so a new spec file that reads one is handled the same
 way. `--fixture-env K=V` sets a variable for those spec files alone.
 

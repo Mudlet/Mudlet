@@ -20,7 +20,6 @@
 #include <QOffscreenSurface>
 #include <QOpenGLContext>
 #include <QOpenGLFunctions>
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -33,13 +32,10 @@
 #include "TRoomDB.h"
 #include "TUiTour.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "glwidget.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 class LegacyMapPickTest : public QObject
 {
@@ -90,8 +86,7 @@ private slots:
 
         mpHost = TestProfile::create(mProfileName, mLocalhost, QString::number(mpServer->serverPort()));
         QVERIFY(mpHost);
-        QSignalSpy connected(&(mpHost->mTelnet), &cTelnet::signal_connected);
-        QVERIFY(connected.wait(3s));
+        QVERIFY(TestProfile::waitForConnection(mpHost));
 
         const int areaId = map()->mpRoomDB->addArea(qsl("Player Area"));
         QVERIFY(areaId > 0);

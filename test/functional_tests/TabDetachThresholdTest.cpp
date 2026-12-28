@@ -39,6 +39,7 @@
 
 #include <QApplication>
 #include <QMouseEvent>
+#include <QResizeEvent>
 #include <QSignalSpy>
 #include <QtTest/QtTest>
 
@@ -97,10 +98,14 @@ private slots:
         // report tabs wider than itself and a press aimed at a tab centre lands
         // beside it. Polishing is synchronous, so nothing here has to wait.
         mpTabBar->ensurePolished();
-        // Exactly the hint: the tabs are packed from the leading edge, so at
-        // this width they tile the bar, its centre is over the middle tab and
-        // the tabs at either end stand a whole tab off it
+        // Exactly the hint, the width the tabs were measured at, so no tab is
+        // given a share of spare width: they tile the bar, its centre is over
+        // the middle tab and the tabs at either end stand a whole tab off it
         mpTabBar->resize(mpTabBar->sizeHint().width(), mpTabBar->sizeHint().height());
+        // A bar never shown keeps its resize pending, and the tabs are laid
+        // out for the bar's width on that event
+        QResizeEvent resized(mpTabBar->size(), QSize());
+        QApplication::sendEvent(mpTabBar, &resized);
     }
 
     void cleanup()

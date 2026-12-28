@@ -33,6 +33,7 @@
 #include <memory>
 
 #include <QDir>
+#include <QSettings>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -130,6 +131,13 @@ private slots:
         // DialogTeardownTest for why sharing the developer's one does not work
         QVERIFY(mConfigDir.isValid());
         QVERIFY(QDir().mkpath(qsl("%1/mudlet/profiles").arg(mConfigDir.path())));
+        // Settings already on file read as a returning player, the one the migration banner is for
+        {
+            QSettings settings(qsl("%1/mudlet/Mudlet.ini").arg(mConfigDir.path()), QSettings::IniFormat);
+            settings.setValue(qsl("telnetHandlerAsked"), true);
+            settings.sync();
+            QCOMPARE(settings.status(), QSettings::NoError);
+        }
         mSavedXdg = qgetenv("XDG_CONFIG_HOME");
         qputenv("XDG_CONFIG_HOME", mConfigDir.path().toUtf8());
         // Re-reading the settings takes the dialog through the Editor page's
@@ -147,6 +155,7 @@ private slots:
         mudlet::self()->takeOwnershipOfInstanceCoordinator(std::make_unique<MudletInstanceCoordinator>(qsl("MudletInstanceCoordinator")));
         mudlet::self()->init();
         mudlet::self()->setStorePasswordsSecurely(false);
+        QVERIFY2(mudlet::self()->experiencedMudletPlayer(), "the migration banner case needs a returning player");
         deleteProfileDirectory(mProfileName);
 
         mpHost = TestProfile::create(mProfileName, mLocalhost, mPort);

@@ -4,8 +4,7 @@
 /***************************************************************************
  *   Copyright (C) 2008-2012 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
- *   Copyright (C) 2019-2020, 2022 by Stephen Lyons                        *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2019-2020, 2022 by Stephen Lyons - slysven1@pm.me       *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -37,6 +36,7 @@
 
 class ExporterTreeDelegate;
 class Host;
+class QCheckBox;
 class QCloseEvent;
 class QDropEvent;
 class QGroupBox;
@@ -297,6 +297,7 @@ private:
     QLabel* mpLabel_saveCaption = nullptr;
     QLabel* mpLabel_savePath = nullptr;
     uiDesign::ChipRow* mpChipRow_dependencies = nullptr;
+    QCheckBox* mpCheckBox_mobile = nullptr;
     QPointer<QPushButton> mpButton_startOver;
     dlgSystemMessageArea* mpNotice = nullptr;
     QString mSavePathShown;

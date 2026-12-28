@@ -28,6 +28,7 @@
 
 #include <QApplication>
 #include <QHelpEvent>
+#include <QKeyEvent>
 #include <QPainter>
 #include <QStyle>
 #include <QStyleOptionViewItem>
@@ -214,6 +215,22 @@ void VariableTreeDelegate::dotAboutToBePressed(const QModelIndex& index)
 void VariableTreeDelegate::dotPressed()
 {
     emit keptToggleRequested(mKeptWhenPressed);
+}
+
+// Handed on, Space would reach QStyledItemDelegate, which sets the box's state straight on the row without what the
+// editor does for a click on it
+bool VariableTreeDelegate::editorEvent(QEvent* pEvent, QAbstractItemModel* pModel, const QStyleOptionViewItem& option, const QModelIndex& index)
+{
+    if (pEvent->type() == QEvent::KeyPress) {
+        const int key = static_cast<QKeyEvent*>(pEvent)->key();
+        const Qt::ItemFlags flags = index.flags();
+        if ((key == Qt::Key_Space || key == Qt::Key_Select) && (flags & Qt::ItemIsUserCheckable) && (flags & Qt::ItemIsEnabled) && index.data(Qt::CheckStateRole).isValid()) {
+            dotAboutToBePressed(index);
+            dotPressed();
+            return true;
+        }
+    }
+    return EditorTreeRowDelegate::editorEvent(pEvent, pModel, option, index);
 }
 
 QString VariableTreeDelegate::displayNameFor(const QModelIndex& index) const

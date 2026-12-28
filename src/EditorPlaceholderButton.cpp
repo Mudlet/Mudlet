@@ -18,6 +18,7 @@
  ***************************************************************************/
 
 #include "EditorPlaceholderButton.h"
+#include "uiDesign.h"
 
 #include <QPainter>
 #include <QPen>
@@ -38,11 +39,12 @@ PlaceholderButton::PlaceholderButton(QWidget* pParent)
 {
 }
 
-void PlaceholderButton::setFrameColors(const QColor& resting, const QColor& active, const QColor& disabled)
+void PlaceholderButton::setFrameColors(const QColor& resting, const QColor& hovered, const QColor& disabled, const QColor& focused)
 {
     mRestingColor = resting;
-    mActiveColor = active;
+    mHoveredColor = hovered;
     mDisabledColor = disabled;
+    mFocusedColor = focused;
     update();
 }
 
@@ -65,24 +67,29 @@ void PlaceholderButton::paintEvent(QPaintEvent* event)
     painter.setRenderHint(QPainter::Antialiasing, true);
 
     QColor frameColor = mRestingColor;
+    qreal penWidth = scmFramePenWidth;
     if (!isEnabled()) {
         frameColor = mDisabledColor;
-    } else if (underMouse() || hasFocus()) {
+    } else if (hasFocus()) {
         // The frame is the only focus indicator this button has
-        frameColor = mActiveColor;
+        frameColor = mFocusedColor;
+        penWidth = scmFocusBorderWidth;
+    } else if (underMouse()) {
+        frameColor = mHoveredColor;
     }
 
     QPen pen(frameColor);
-    pen.setWidthF(scmFramePenWidth);
-    pen.setDashPattern({scmFrameDashOn, scmFrameDashOff});
+    pen.setWidthF(penWidth);
+    pen.setDashPattern({scmFrameDashOn / penWidth, scmFrameDashOff / penWidth});
     painter.setPen(pen);
     painter.setBrush(Qt::NoBrush);
     // A pen is centred on the path, so inset by half of it to keep the stroke on
-    // the widget
-    const qreal inset = scmFramePenWidth / 2.0;
+    // the widget; a wider one grows inwards on the hairline's arc
+    const qreal inset = penWidth / 2.0;
+    const qreal radius = mFrameRadius + scmFramePenWidth / 2.0 - inset;
     const QRectF frame = QRectF(rect().marginsRemoved(mFrameMargins)).adjusted(inset, inset, -inset, -inset);
     if (frame.isValid()) {
-        painter.drawRoundedRect(frame, mFrameRadius, mFrameRadius);
+        painter.drawRoundedRect(frame, radius, radius);
     }
     painter.end();
 

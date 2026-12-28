@@ -41,6 +41,9 @@ inline constexpr qreal scmTreeDotCentreDiameter = 3.0;
 inline constexpr int scmTreeMarkHitSlack = 2;
 // The dot's square, so the chevron and the dot read as one row of marks
 inline constexpr int scmTreeChevronBox = 9;
+// Between the chevron's indentation step and the dot, and answered as the chevron: without it the first pixel
+// past the step is the dot's, and a click aimed at the chevron that drifts right switches the row off
+inline constexpr int scmTreeChevronDotGap = 4;
 inline constexpr qreal scmTreeChevronArm = 2.6;
 inline constexpr qreal scmTreeChevronPenWidth = 1.4;
 // Matches scmGlyphSize in SearchResultDelegate.cpp, the panel's other list

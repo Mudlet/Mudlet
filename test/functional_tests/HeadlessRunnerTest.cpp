@@ -1422,6 +1422,46 @@ tempAlias("^bye$", [[closeProfile()]]))lua")
         QCOMPARE(readFile(recordPath), qsl("noted\nsysExitEvent\n"));
     }
 
+    // The tutorial's game runs inside Mudlet, so there is no connection or failed attempt to wait for
+    void test_theTutorialTakesInputWithNoConnectionToWaitFor()
+    {
+        const QString name = qsl("Mudlet Tutorial");
+        QString recordPath;
+        QVERIFY(writeRecordingProfile(name, qsl(R"lua(tempAlias("^note$", [[record("noted")]]))lua"), recordPath));
+        QVERIFY(writeProfileData(name, qsl("url"), qsl("localhost")) && writeProfileData(name, qsl("port"), qsl("0")));
+
+        QProcess child;
+        startChild(child, {qsl("-p"), name});
+        QVERIFY(child.waitForStarted(scmFinishTimeoutMs));
+        child.write("note\n");
+        child.closeWriteChannel();
+        QTRY_COMPARE_WITH_TIMEOUT(child.state(), QProcess::NotRunning, scmFinishTimeoutMs);
+        const QString standardError = textOf(child.readAllStandardError());
+        QVERIFY2(child.exitCode() == 0, qPrintable(qsl("exit code %1, stderr: %2").arg(child.exitCode()).arg(standardError)));
+        QCOMPARE(readFile(recordPath), qsl("noted\nsysExitEvent\n"));
+    }
+
+    // A connection a step starts is still waited for there
+    void test_theTutorialWaitsForAConnectionAStepStarts()
+    {
+        const QString name = qsl("Mudlet Tutorial");
+        QString recordPath;
+        QVERIFY(writeRecordingProfile(name, QString(), recordPath));
+        QVERIFY(writeProfileData(name, qsl("url"), qsl("localhost")) && writeProfileData(name, qsl("port"), qsl("0")));
+        RecordingGame game;
+        QVERIFY(game.start());
+
+        QProcess child;
+        startChild(child, {qsl("-p"), name, qsl("-e"), qsl("connectToServer('127.0.0.1', %1)").arg(game.port())});
+        QVERIFY(child.waitForStarted(scmFinishTimeoutMs));
+        child.write("typed ahead\n");
+        child.closeWriteChannel();
+        QTRY_COMPARE_WITH_TIMEOUT(child.state(), QProcess::NotRunning, scmFinishTimeoutMs);
+        const QString standardError = textOf(child.readAllStandardError());
+        QVERIFY2(child.exitCode() == 0, qPrintable(qsl("exit code %1, stderr: %2").arg(child.exitCode()).arg(standardError)));
+        QTRY_VERIFY_WITH_TIMEOUT(game.received().contains("typed ahead"), scmFinishTimeoutMs);
+    }
+
     // Another line's alias may run an event loop, which takes the next line; that one is still counted once
     void test_inputTakenDuringAnAliasEventLoopIsCountedOnce()
     {

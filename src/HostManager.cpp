@@ -2,7 +2,7 @@
  *   Copyright (C) 2008-2011 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2016, 2018, 2020, 2024-2026 by Stephen Lyons            *
- *                                               - slysven@virginmedia.com *
+ *                                                        - slysven1@pm.me *
  *   Copyright (C) 2025 by Lecker Kebap - Leris@mudlet.org                 *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
@@ -314,7 +314,8 @@ QStringList HostManager::defaultPackages(const QString& address, const QString& 
                                       qsl("imperian.com"),
                                       qsl("starmourn.com"),
                                       qsl("stickmud.com")}},
-        {qsl(":/packages/MedBootstrap/MedBootstrap.mpackage"), {qsl("medievia.com")}}
+        {qsl(":/packages/MedBootstrap/MedBootstrap.mpackage"), {qsl("medievia.com")}},
+        {qsl(":/packages/RetroBootstrap/RetroBootstrap.mpackage"), {qsl("retromud.org")}}
             // clang-format on
     };
 
@@ -342,7 +343,8 @@ QStringList HostManager::defaultPackages(const QString& address, const QString& 
         }
     }
 
-    if (!packages.contains(qsl(":/mudlet-mapper.xml"))) {
+    // RetroBootstrap's mapper removes generic_mapper, but only after it has greeted the player
+    if (!packages.contains(qsl(":/mudlet-mapper.xml")) && !packages.contains(qsl(":/packages/RetroBootstrap/RetroBootstrap.mpackage"))) {
         packages.append(qsl(":/packages/generic_mapper/generic_mapper.mpackage"));
     }
 
@@ -355,9 +357,11 @@ QStringList HostManager::defaultPackages(const QString& address, const QString& 
     // instead - the starter UI stands aside when one installs.
     // A Client.GUI package only arrives if the profile lets it in, and a
     // profile copied with its settings can already refuse it.
+    // Not in an app drawing a phone layout, though: it leaves out an interface
+    // that does not declare it fits a phone, and the starter UI stays for that one.
     const auto ownUi = TGameDetails::gameOwnUi(gameUrl);
     const bool ownUiArrives = ownUi == GameDetail::OwnUi::BundledLoader || (ownUi == GameDetail::OwnUi::ClientGui && serverGuiAccepted);
-    if (!ownUiArrives) {
+    if (!ownUiArrives || TLuaInterpreter::mobileLayout()) {
         packages.append(qsl(":/packages/mudlet-base-ui/mudlet-base-ui.mpackage"));
     }
 

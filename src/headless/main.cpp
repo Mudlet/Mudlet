@@ -1254,8 +1254,11 @@ int run(int argc, char* argv[])
         }
         drainStopSignals();
         stepsRun = true;
-        // --offline has no connection to wait for; one already made may still have its signal queued
-        if (!options.connect || (session->host() && session->host()->mTelnet.getConnectionState() == QAbstractSocket::ConnectedState)) {
+        // --offline and the tutorial have no connection to wait for, unless a step started one; one already made may
+        // still have its signal queued
+        const Host* pHost = session->host();
+        const auto state = pHost ? pHost->mTelnet.getConnectionState() : QAbstractSocket::UnconnectedState;
+        if (!options.connect || (pHost && pHost->runsMudletTutorial() && state == QAbstractSocket::UnconnectedState) || state == QAbstractSocket::ConnectedState) {
             everConnected = true;
         }
         startReading();

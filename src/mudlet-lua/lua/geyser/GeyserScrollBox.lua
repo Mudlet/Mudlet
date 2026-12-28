@@ -122,6 +122,10 @@ Geyser.ScrollBox.parent = Geyser.Window
 function Geyser.ScrollBox:new (cons, container)
     cons = cons or {}
     cons.type = cons.type or "scrollBox"
+    -- the console functions read "" as the main console, so it is no name for a widget
+    if cons.name == "" then
+      cons.name = nil
+    end
     local taken = mudlet.nameTakenByOtherKind(cons.name, "scrollbox", cons.windowname or (container or Geyser).windowname)
     if taken then
         printError(string.format("Geyser.ScrollBox '%s' was not created: %s", cons.name, taken), false, false)

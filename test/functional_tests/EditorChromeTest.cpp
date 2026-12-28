@@ -375,7 +375,10 @@ private:
             mpPreferences->comboBox_appearance->setCurrentIndex(appearance == enums::Appearance::dark ? enums::Appearance::light : enums::Appearance::dark);
             QCoreApplication::processEvents();
         }
+        // The dialog applies on a debounce, so wait for the apply before reading the re-themed pattern rows
+        QSignalSpy applied(mpPreferences, &dlgProfilePreferences::signal_preferencesSaved);
         mpPreferences->comboBox_appearance->setCurrentIndex(appearance);
+        QTRY_VERIFY(!applied.isEmpty());
         TestPixels::settle();
         mpEditor->grab();
     }
@@ -1398,6 +1401,9 @@ private slots:
 
     void test_theSaveProfileMenuIsOpenAtTheCorner()
     {
+        if (!uiDesign::seeThroughWindowsShow()) {
+            QSKIP("no compositing manager is running, so the menu is left opaque with square corners");
+        }
         QToolButton* pButton = saveProfileButton();
         QVERIFY2(pButton, "the Save Profile action has no button on the bar to hang a menu from");
         QMenu* pMenu = pButton->menu();
@@ -1516,6 +1522,9 @@ private slots:
 
     void test_theSearchOptionsMenuIsDrawnFromTheDesign()
     {
+        if (!uiDesign::seeThroughWindowsShow()) {
+            QSKIP("no compositing manager is running, so the menu is left opaque with square corners");
+        }
         QMenu* pMenu = searchOptionsMenu();
         QVERIFY2(pMenu, "the search options menu is not there to be read");
         const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();

@@ -17,7 +17,9 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 
+#include <QHeaderView>
 #include <QMessageBox>
+#include <QScrollBar>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QtTest/QtTest>
@@ -30,7 +32,6 @@
 #include "ProfileTestHelper.h"
 #include "TMainConsole.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgModuleManager.h"
 #include "mudlet.h"
 
@@ -67,6 +68,15 @@ private:
         for (const QString& name : mModuleNames) {
             host->mInstalledModules[name] = QStringList{qsl("%1/%2.xml").arg(MudletApp::getMudletPath(enums::profileHomePath, mpHostname), name), qsl("0")};
             host->mModulePriorities[name] = 0;
+        }
+    }
+
+    void seedOrderModules(Host* host)
+    {
+        const QList<std::pair<QString, int>> modules{{qsl("beta"), 0}, {qsl("Alpha"), 0}, {qsl("gamma"), -1}, {qsl("delta"), 2}, {qsl("Zed"), 0}};
+        for (const auto& [name, priority] : modules) {
+            host->mInstalledModules[name] = QStringList{qsl("%1/%2.xml").arg(MudletApp::getMudletPath(enums::profileHomePath, mpHostname), name), qsl("0")};
+            host->mModulePriorities[name] = priority;
         }
     }
 
@@ -318,6 +328,162 @@ private slots:
         delete manager;
     }
 
+    // Load order: priority, then name compared with case, as Host walks mModulePriorities. Names chosen so
+    // a sort without regard to case ("beta" before "Zed") or a name-only sort gives a different order.
+    void test_theTableOpensInLoadOrder()
+    {
+        auto* host = startProfile();
+        QVERIFY2(host, "Could not start the profile");
+        seedOrderModules(host);
+
+        // The order Host loads them in
+        QMap<int, QStringList> byPriority;
+        for (auto it = host->mModulePriorities.cbegin(); it != host->mModulePriorities.cend(); ++it) {
+            byPriority[it.value()] << it.key();
+        }
+        QStringList loadOrder;
+        for (const QStringList& names : std::as_const(byPriority)) {
+            loadOrder << names;
+        }
+
+        auto* manager = new dlgModuleManager(nullptr, host);
+        QCOMPARE(rowNames(manager), loadOrder);
+        QCOMPARE(rowNames(manager), QStringList({qsl("gamma"), qsl("Alpha"), qsl("Zed"), qsl("beta"), qsl("delta")}));
+        QCOMPARE(manager->moduleTable->horizontalHeader()->sortIndicatorSection(), 1);
+        QCOMPARE(manager->moduleTable->horizontalHeader()->sortIndicatorOrder(), Qt::AscendingOrder);
+        delete manager;
+    }
+
+    void test_clickingAHeadingSortsByItWithoutRegardToCase()
+    {
+        auto* host = startProfile();
+        QVERIFY2(host, "Could not start the profile");
+        seedOrderModules(host);
+
+        auto* manager = new dlgModuleManager(nullptr, host);
+        manager->show();
+        QVERIFY(QTest::qWaitForWindowExposed(manager));
+        QHeaderView* header = manager->moduleTable->horizontalHeader();
+        const auto clickHeading = [header](const int section) {
+            QTest::mouseClick(header->viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(header->sectionViewportPosition(section) + header->sectionSize(section) / 2, header->height() / 2));
+        };
+        QVERIFY2(manager->moduleTable->isSortingEnabled(), "clicking a heading does not sort the table");
+
+        clickHeading(0);
+        QCOMPARE(rowNames(manager), QStringList({qsl("Alpha"), qsl("beta"), qsl("delta"), qsl("gamma"), qsl("Zed")}));
+        clickHeading(0);
+        QCOMPARE(rowNames(manager), QStringList({qsl("Zed"), qsl("gamma"), qsl("delta"), qsl("beta"), qsl("Alpha")}));
+
+        // A rebuild keeps the order the player chose
+        manager->layoutModules();
+        QCOMPARE(rowNames(manager), QStringList({qsl("Zed"), qsl("gamma"), qsl("delta"), qsl("beta"), qsl("Alpha")}));
+
+        clickHeading(1);
+        QCOMPARE(rowNames(manager), QStringList({qsl("gamma"), qsl("Alpha"), qsl("Zed"), qsl("beta"), qsl("delta")}));
+        delete manager;
+    }
+
+    // With sorting on, Qt moves a row as soon as its sort column gets an item, so the cells
+    // set after that land in whichever row took its place
+    void test_everyRowShowsItsOwnModulesDetails()
+    {
+        auto* host = startProfile();
+        QVERIFY2(host, "Could not start the profile");
+        seedOrderModules(host);
+        host->mInstalledModules[qsl("beta")][1] = qsl("1");
+
+        auto* manager = new dlgModuleManager(nullptr, host);
+        for (const int section : {1, 0, 2, 3}) {
+            manager->moduleTable->sortByColumn(section, Qt::AscendingOrder);
+            manager->layoutModules();
+            for (int row = 0; row < manager->moduleTable->rowCount(); ++row) {
+                for (int column = 0; column < manager->moduleTable->columnCount(); ++column) {
+                    QVERIFY2(manager->moduleTable->item(row, column),
+                             qPrintable(qsl("sorted by column %1, row %2 has no cell in column %3").arg(QString::number(section), QString::number(row), QString::number(column))));
+                }
+                const QString name = manager->moduleTable->item(row, 0)->text();
+                const QString why = qsl("sorted by column %1, row %2 (%3)").arg(QString::number(section), QString::number(row), name);
+                QVERIFY2(manager->moduleTable->item(row, 3)->text().endsWith(qsl("/%1.xml").arg(name)), qPrintable(why + qsl(" shows the location ") + manager->moduleTable->item(row, 3)->text()));
+                QVERIFY2(manager->moduleTable->item(row, 1)->text().toInt() == host->mModulePriorities.value(name),
+                         qPrintable(why + qsl(" shows the priority ") + manager->moduleTable->item(row, 1)->text()));
+                QVERIFY2((manager->moduleTable->item(row, 2)->checkState() == Qt::Checked) == (name == qsl("beta")), qPrintable(why + qsl(" shows the wrong Sync state")));
+            }
+        }
+        delete manager;
+    }
+
+    // Resizing every column to its contents pushed a long location out past a scroll bar,
+    // taking the Module Location heading with it
+    void test_theLocationStaysInViewAfterARebuild()
+    {
+        auto* host = startProfile();
+        QVERIFY2(host, "Could not start the profile");
+        seedOrderModules(host);
+        host->mInstalledModules[qsl("delta")][0] = qsl("%1/%2/delta.xml").arg(MudletApp::getMudletPath(enums::profileHomePath, mpHostname), QString(300, QLatin1Char('d')));
+
+        auto* manager = new dlgModuleManager(nullptr, host);
+        manager->resize(600, 481);
+        manager->show();
+        QVERIFY(QTest::qWaitForWindowExposed(manager));
+        manager->layoutModules();
+        QCoreApplication::processEvents();
+
+        QTableWidget* table = manager->moduleTable;
+        QHeaderView* header = table->horizontalHeader();
+        int total = 0;
+        for (int section = 0; section < header->count(); ++section) {
+            total += header->sectionSize(section);
+        }
+        QVERIFY2(total <= table->viewport()->width(), qPrintable(qsl("the columns take %1px of a %2px table").arg(QString::number(total), QString::number(table->viewport()->width()))));
+        QVERIFY2(!table->horizontalScrollBar()->isVisible(), "the table scrolls sideways");
+        QVERIFY2(header->sectionViewportPosition(3) + header->sectionSize(3) <= table->viewport()->width(), "the Module Location heading is cut off");
+        QVERIFY2(header->sectionSize(3) >= table->viewport()->width() / 3, qPrintable(qsl("the location column is only %1px wide").arg(header->sectionSize(3))));
+        QCOMPARE(table->textElideMode(), Qt::ElideMiddle);
+        delete manager;
+    }
+
+    // With the sideways scroll bar gone, a long name must not push the other columns out of the table
+    void test_aLongNameLeavesTheOtherColumnsInView()
+    {
+        auto* host = startProfile();
+        QVERIFY2(host, "Could not start the profile");
+        seedOrderModules(host);
+        const QString longName = qsl("a_module_whose_name_runs_on_") + QString(100, QLatin1Char('n'));
+        host->mInstalledModules[longName] = QStringList{qsl("%1/long.xml").arg(MudletApp::getMudletPath(enums::profileHomePath, mpHostname)), qsl("0")};
+        host->mModulePriorities[longName] = 0;
+
+        auto* manager = new dlgModuleManager(nullptr, host);
+        manager->resize(900, 481);
+        manager->show();
+        QVERIFY(QTest::qWaitForWindowExposed(manager));
+        manager->layoutModules();
+        QTableWidget* table = manager->moduleTable;
+        QHeaderView* header = table->horizontalHeader();
+        QVERIFY2(table->fontMetrics().horizontalAdvance(longName) > table->viewport()->width(), "SETUP: the long name fits in the table, so it could not push anything out");
+
+        // Narrowed after the fill too, as a player can
+        for (const int width : {900, 600}) {
+            manager->resize(width, 481);
+            QCoreApplication::processEvents();
+            const int viewportWidth = table->viewport()->width();
+            for (int section = 1; section < header->count(); ++section) {
+                QVERIFY2(header->sectionViewportPosition(section) + header->sectionSize(section) <= viewportWidth,
+                         qPrintable(qsl("at %1px column %2 ends at %3px of a %4px table")
+                                            .arg(QString::number(width),
+                                                 QString::number(section),
+                                                 QString::number(header->sectionViewportPosition(section) + header->sectionSize(section)),
+                                                 QString::number(viewportWidth))));
+            }
+            QVERIFY2(header->sectionSize(3) >= viewportWidth / 4,
+                     qPrintable(qsl("at %1px the location column is only %2px wide").arg(QString::number(width), QString::number(header->sectionSize(3)))));
+        }
+
+        const auto matches = table->findItems(longName, Qt::MatchExactly);
+        QVERIFY2(!matches.isEmpty() && matches.first()->column() == 0, "the long name is not in the table");
+        QVERIFY2(matches.first()->toolTip().contains(longName), "a shortened name has no tooltip with the whole name");
+        delete manager;
+    }
+
     // An import asked for while the profile is saving still says why it failed,
     // not just in the console behind this window once the save is over
     void test_aFailedImportDuringASaveSaysWhy()
@@ -416,17 +582,13 @@ private:
         if (!host) {
             return nullptr;
         }
-        QSignalSpy connected(&(host->mTelnet), &cTelnet::signal_connected);
-        if (!connected.wait(2s)) {
+        if (!TestProfile::waitForConnection(host)) {
             return nullptr;
         }
         return mudlet::self()->getActiveHost();
     }
 
-    void deleteProfileDirectory(const QString& profileName)
-    {
-        TestProfile::removeProfileDirectory(profileName);
-    }
+    void deleteProfileDirectory(const QString& profileName) { TestProfile::removeProfileDirectory(profileName); }
 };
 
 #include "ModuleManagerListingTest.moc"

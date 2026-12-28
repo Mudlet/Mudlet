@@ -3,8 +3,7 @@
 
 /***************************************************************************
  *   Copyright (C) 2021 by Piotr Wilczynski - delwing@gmail.com            *
- *   Copyright (C) 2022-2023, 2025 by Stephen Lyons                        *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2022-2023, 2025 by Stephen Lyons - slysven1@pm.me       *
  *   Copyright (C) 2022 by Lecker Kebap - Leris@mudlet.org                 *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
@@ -31,6 +30,7 @@
 #include <optional>
 
 class Host;
+class QStyledItemDelegate;
 class TRoom;
 
 namespace uiDesign {
@@ -78,23 +78,29 @@ signals:
     // Only when an area was picked that not every room is in already
     void signal_save_area(int areaId, QSet<int> roomIds);
 
+protected:
+    bool eventFilter(QObject* pWatched, QEvent* pEvent) override;
+    void changeEvent(QEvent* pEvent) override;
+    void showEvent(QShowEvent* pEvent) override;
+
 private:
     QColor backgroundBasedColor(QColor);
-    void restyleColourRows();
+    void applyRoomPropertiesShellStyle();
+    void spaceTheSections();
+    void fitThePreviewColumn();
+    // The colour boxes, the symbol field and the border width stand one over another, so they share one width
+    void alignValueBoxes();
     bool resetOffered(const QColor& chosen) const;
     bool borderColoursDiffer() const;
     void showBorderColour();
+    void showRoomColour();
     QColor defaultSymbolColor();
-    QString getNewSymbol();
-    void initSymbolInstructions();
+    QString getNewSymbol() const;
     QStringList getComboBoxSymbolItems();
 
-    int getNewWeight();
-    void initWeightInstructions();
+    int getNewWeight() const;
     QStringList getComboBoxWeightItems();
-    void initLockInstructions();
-    void initHiddenInstructions(const int);
-    void initBorderInstructions();
+    void initLockAndHiddenWords();
     void emitBorderPreview();
     void restoreOriginalBorders();
     void initGeneral();
@@ -104,12 +110,23 @@ private:
     QMap<QString, std::optional<QString>> userDataChanges() const;
     // Says which keys typed into added rows are kept elsewhere and so will not be saved from the table
     void updateUserDataKeyWarning();
+    void showChosenValue();
+    void showValueLabel();
+    void showUserDataEmpty();
+    void fitScriptData();
+    void fitKeyColumn();
+    void focusValueBox();
     TRoom* liveRoom(const int) const;
     QSet<int> liveRoomIds() const;
+    // Whether OK would change anything about the rooms
+    bool hasChanges() const;
 
     Host* mpHost = nullptr;
+    uiDesign::ColourValue* mpRoomColour = nullptr;
     uiDesign::ColourValue* mpSymbolColour = nullptr;
     uiDesign::ColourValue* mpBorderColour = nullptr;
+    QStyledItemDelegate* mpValueDelegate = nullptr;
+    QLabel* mpUserDataEmpty = nullptr;
     QSet<int> mRoomIds;
     QHash<int, quint64> mRoomSerials;
     QHash<QString, int> mpSymbols;
@@ -117,8 +134,18 @@ private:
     QColor selectedSymbolColor;
     QColor mRoomColor;
     int mRoomColorNumber = -1;
+    int mOriginalRoomColorNumber = -1;
+    bool mRoomColorsDiffer = false;
     bool mChangeRoomColor = false;
+    // What the name and symbol fields opened with: OK applies them only once they differ from it
+    QString mShownName;
+    QString mShownSymbol;
+    // What the weight and the two check boxes opened with, which only the title's changed mark goes by
+    int mShownWeight = -1;
+    Qt::CheckState mShownLockState = Qt::Unchecked;
+    Qt::CheckState mShownHiddenState = Qt::Unchecked;
     bool mSymbolColorWasChanged = false;
+    QHash<int, QColor> mOriginalSymbolColors;
     QColor selectedBorderColor;
     int mBorderThickness = 0;
     bool mBorderColorWasChanged = false;
@@ -132,9 +159,19 @@ private:
     QString mOriginalHash;
     // The rooms' area, or std::nullopt where they are in different ones
     std::optional<int> mOriginalAreaId;
-    // The rooms' description, or std::nullopt where they do not all have the same one
-    std::optional<QString> mOriginalDescription;
-    bool mDescriptionWasEdited = false;
+    // The value box's lines as they stand, each break between them the one the value has there. Each edit is held
+    // against the box as the last one left it: two edits far apart leave no line as first shown at either end
+    QStringList mShownLines;
+    QStringList mShownBreaks;
+    // The chosen row is a JSON list or table the value box shows indented
+    bool mShownAsJson = false;
+    bool mKeyColumnFitted = false;
+    bool mSizedForShow = false;
+    bool mFittingScriptData = false;
+    // The table is given its height only once the mouse button is up: a view chooses the row under the pointer when a
+    // press is over, so rows moved during it would leave the selection on another row than the one clicked
+    bool mTablePressed = false;
+    bool mFitWhenReleased = false;
     QString multipleValuesPlaceholder = tr("(Multiple values...)");
 
 private slots:
@@ -158,7 +195,9 @@ private slots:
     void slot_addUserData();
     void slot_removeUserData();
     void slot_userDataItemChanged(QTableWidgetItem*);
+    void slot_valueBoxEdited();
     void slot_hashChanged(const QString&);
+    void slot_checkModified();
 };
 
 #endif // MUDLET_DLGROOMPROPERTIES_H
