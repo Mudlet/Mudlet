@@ -3276,6 +3276,7 @@ void TConsole::applyTimeStamps()
             // QAbstractButton::toggled one
             timeStampButton->setChecked(state);
         }
+        mudlet::self()->syncTimeStampAction();
     }
 
     // These hardly do anything now - just forces a redraw
