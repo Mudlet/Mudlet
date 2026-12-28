@@ -2726,16 +2726,7 @@ void dlgConnectionProfiles::slot_copyProfile()
 // profile's own name will not find the rest in the catalog
 void dlgConnectionProfiles::writeCatalogDetailsTheFolderLacks(const QString& profileName, const QString& catalogName)
 {
-    const auto it = TGameDetails::findGame(catalogName);
-    if (it == TGameDetails::scmDefaultGames.end()) {
-        return;
-    }
-
-    const QList<QPair<QString, QString>> details{{qsl("url"), (*it).hostUrl},
-                                                 {qsl("port"), QString::number((*it).port)},
-                                                 {qsl("ssl_tsl"), QString::number((*it).tlsEnabled ? Qt::Checked : Qt::Unchecked)},
-                                                 {qsl("description"), (*it).description},
-                                                 {qsl("website"), (*it).websiteInfo}};
+    const auto details = TGameDetails::profileData(catalogName);
     for (const auto& [item, value] : details) {
         if (!value.isEmpty() && readProfileData(profileName, item).isEmpty()) {
             writeProfileData(profileName, item, value);

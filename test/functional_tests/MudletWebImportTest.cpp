@@ -285,6 +285,18 @@ private slots:
         QCOMPARE(QDir(mRoot.path()).entryList({qsl("mudlet-web-import-*")}, QDir::Dirs | QDir::Hidden), QStringList());
     }
 
+    // Desktop's own logs are in "log", so a "logs" folder it exported is a package's or a script's
+    void test_aLogsFolderFromDesktopKeepsItsName()
+    {
+        QVERIFY(writeArchive(archivePath(), {{qsl("Arkadia/current/2026-10-04#12-00-00.xml"), save(qsl("fresh"))}, {qsl("Arkadia/logs/fights.txt"), QByteArray("won")}}));
+
+        const auto result = MudletWebImport::importArchive(archivePath(), profilesPath());
+
+        QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+        QVERIFY(QFileInfo::exists(profilesPath() + qsl("/Arkadia/logs/fights.txt")));
+        QVERIFY(!QFileInfo::exists(profilesPath() + qsl("/Arkadia/log")));
+    }
+
     void test_aFreshInstallWithoutAProfilesFolderGetsOne()
     {
         QVERIFY(QDir(profilesPath()).removeRecursively());

@@ -26,10 +26,12 @@
 
 #include <QtTest/QtTest>
 
+#include <QScopeGuard>
 #include <QSemaphore>
 #include <QTemporaryDir>
 #include <QThreadPool>
 #include <chrono>
+#include <pugixml.hpp>
 #include <zip.h>
 
 #include "AliasUnit.h"
@@ -38,8 +40,10 @@
 #include "MudletApp.h"
 #include "MudletInstanceCoordinator.h"
 #include "MudletWebExport.h"
+#include "MudletWebImport.h"
 #include "PortableModeTestHelper.h"
 #include "ProfileTestHelper.h"
+#include "TGameDetails.h"
 #include "TMap.h"
 #include "TRoomDB.h"
 #include "TelnetServerStub.h"
@@ -147,9 +151,11 @@ private:
     }
 
     // Runs the export the way the menu action does and hands back what it said
-    std::tuple<bool, QString, QStringList> exportTo(const QString& archivePath)
+    std::tuple<bool, QString, QStringList> exportTo(const QString& archivePath) { return exportTo(archivePath, mpHost); }
+
+    std::tuple<bool, QString, QStringList> exportTo(const QString& archivePath, Host* pHost)
     {
-        MudletWebExport exporter(mpHost, archivePath);
+        MudletWebExport exporter(pHost, archivePath);
         QSignalSpy finished(&exporter, &MudletWebExport::finished);
         exporter.start();
         if (finished.isEmpty() && !finished.wait(30s)) {
@@ -327,6 +333,83 @@ private slots:
         const auto entries = readArchive(archivePath);
         QCOMPARE(entries.value(mProfileName + qsl("/scripts/inside-module.xml")), readFile(path));
         QVERIFY2(!entries.contains(mProfileName + qsl("/inside-module/inside-module.xml")), "The module went in twice");
+    }
+
+    // Imported on the computer it came from, the copy must load the module files that
+    // came with it and not the original's, which are still at the paths the original lists
+    void test_aCopyImportedBesideTheOriginalUsesItsOwnModules()
+    {
+        const QString inside = qsl("%1/scripts/copied-module.xml").arg(profileHome());
+        QVERIFY(writeFile(inside, moduleXml(qsl("copied module alias"))));
+        QVERIFY2(installModule(inside), "The module could not be installed");
+        // Text that looks like the module list, in a save where the triggers come first
+        mpHost->getAliasUnit()->getAlias(mpHost->getAliasUnit()->findItems(qsl("copied module alias"), true, true).front())->setCommand(qsl("<mInstalledModules>"));
+
+        const QString archivePath = mOutputDir.filePath(qsl("copy.zip"));
+        auto [ok, error, warnings] = exportTo(archivePath);
+        QVERIFY2(ok, qPrintable(error));
+
+        QTemporaryDir imported;
+        const QString profiles = imported.filePath(qsl("profiles"));
+        const auto result = MudletWebImport::importArchive(archivePath, profiles);
+        QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+        const QString home = qsl("%1/%2").arg(profiles, result.profiles.constFirst());
+        const QStringList saves = QDir(home + qsl("/current")).entryList({qsl("*.xml")}, QDir::Files);
+        QCOMPARE(saves.size(), 1);
+
+        pugi::xml_document save;
+        QVERIFY(save.load_file(qUtf8Printable(qsl("%1/current/%2").arg(home, saves.constFirst()))));
+        const auto list = save.child("MudletPackage").child("HostPackage").child("Host").child("mInstalledModules");
+        QMap<QString, QString> located;
+        for (auto key : list.children("key")) {
+            const QString module = QString::fromUtf8(key.text().get());
+            located.insert(module, Host::locateModuleFile(home, module, QString::fromUtf8(key.next_sibling("filepath").text().get())));
+        }
+        QCOMPARE(located.value(qsl("copied-module")), home + qsl("/scripts/copied-module.xml"));
+        QCOMPARE(located.value(qsl("xml-module")), home + qsl("/xml-module/xml-module.xml"));
+        QCOMPARE(located.value(qsl("archived-module")), home + qsl("/archived-module/archived-module.mpackage"));
+        // The profile that was exported keeps its modules where they are
+        QCOMPARE(mpHost->mInstalledModules.value(qsl("xml-module")).constFirst(), xmlModulePath());
+    }
+
+    // The folder of a game from the catalog lacks what the player never changed, and
+    // nothing fills that in for a copy under another name or in Mudlet Web
+    void test_aCatalogGameTakesItsAddressAlong()
+    {
+        const QString game = qsl("Achaea");
+        QVERIFY(HostManager::self()->addHost(game, QString(), QString(), QString()));
+        auto closeGame = qScopeGuard([&game]() {
+            HostManager::self()->deleteHost(game);
+            TestProfile::removeProfileDirectory(game);
+        });
+        Host* pHost = HostManager::self()->getHost(game);
+        pHost->mLoadedOk = true;
+        QVERIFY(pHost->writeProfileData(qsl("port"), qsl("2003")).first);
+        QVERIFY(MudletApp::readProfileData(game, qsl("url")).isEmpty());
+
+        const QString archivePath = mOutputDir.filePath(qsl("catalog.zip"));
+        auto [ok, error, warnings] = exportTo(archivePath, pHost);
+        QVERIFY2(ok, qPrintable(error));
+
+        QTemporaryDir imported;
+        const QString profiles = imported.filePath(qsl("profiles"));
+        QVERIFY(QDir().mkpath(qsl("%1/%2").arg(profiles, game)));
+        const auto result = MudletWebImport::importArchive(archivePath, profiles);
+        QCOMPARE(result.profiles, QStringList{qsl("Achaea (2)")});
+        QVERIFY2(result.warnings.isEmpty(), qPrintable(result.warnings.join(qsl("; "))));
+        const auto item = [&profiles](const QString& name) {
+            QFile file(qsl("%1/Achaea (2)/%2").arg(profiles, name));
+            QString value;
+            if (file.open(QIODevice::ReadOnly)) {
+                QDataStream stream(&file);
+                stream.setVersion(QDataStream::Qt_5_12);
+                stream >> value;
+            }
+            return value;
+        };
+        QCOMPARE(item(qsl("url")), (*TGameDetails::findGame(game)).hostUrl);
+        // The player's own setting wins over the catalog's
+        QCOMPARE(item(qsl("port")), qsl("2003"));
     }
 
     // Asked for while another save is still being written, the export waits for
