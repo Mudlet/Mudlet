@@ -28,6 +28,7 @@
 #include "PortableModeTestHelper.h"
 #include "ProfileTestHelper.h"
 #include "TMainConsole.h"
+#include "TPaintPacer.h"
 #include "TTextEdit.h"
 #include "TelnetServerStub.h"
 #include "ctelnet.h"
@@ -127,8 +128,8 @@ private slots:
         QCOMPARE(pane->mDirtyLastLine, blinkingLine);
         const int rowHeight = pane->mFontHeight;
         const QRect rowsAround(0, (blinkingRow - 1) * rowHeight, pane->width(), 3 * rowHeight);
-        QVERIFY2((QRegion(rowsAround) - pane->mPendingPaintRegion).isEmpty(), "a blink tick left the rows either side of the blinking one, which its glyphs ink, showing a stale opacity");
-        QVERIFY2(!pane->mPendingPaintRegion.intersects(QRect(0, 0, pane->width(), rowHeight)), "a blink tick repainted rows far from any blinking text");
+        QVERIFY2((QRegion(rowsAround) - pane->mpPacer->mPendingPaintRegion).isEmpty(), "a blink tick left the rows either side of the blinking one, which its glyphs ink, showing a stale opacity");
+        QVERIFY2(!pane->mpPacer->mPendingPaintRegion.intersects(QRect(0, 0, pane->width(), rowHeight)), "a blink tick repainted rows far from any blinking text");
 
         // The blink phase moves on undrawn, so the cache holds a stale opacity
         PaintSwallower swallower;
@@ -190,8 +191,8 @@ private slots:
 
         QVERIFY2(tickHeldBackByThePaintPacer(pane), "no blink tick finished within a paint pace");
         QVERIFY2(!pane->mForceUpdate, "a blink tick asked for the whole pane");
-        const QRegion tickRegion = pane->mPendingPaintRegion;
-        pane->mPendingPaintRegion = QRegion();
+        const QRegion tickRegion = pane->mpPacer->mPendingPaintRegion;
+        pane->mpPacer->mPendingPaintRegion = QRegion();
         {
             QPainter painter(&onScreen);
             pane->render(&painter, tickRegion.boundingRect().topLeft(), tickRegion);
@@ -264,9 +265,9 @@ private:
     static bool tickHeldBackByThePaintPacer(TTextEdit* pane)
     {
         for (int attempt = 0; attempt < 20; ++attempt) {
-            pane->mSincePaint.restart();
+            pane->mpPacer->mSincePaint.restart();
             pane->slot_blinkStateChanged();
-            if (pane->mSincePaint.elapsed() < TTextEdit::csmPaintPaceMs) {
+            if (pane->mpPacer->mSincePaint.elapsed() < TPaintPacer::csmPaintPaceMs) {
                 return true;
             }
         }
