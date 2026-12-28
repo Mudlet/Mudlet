@@ -134,6 +134,7 @@ class dlgTriggerEditor : public QMainWindow, private Ui::trigger_editor
     friend class dlgTriggerEditorUndoRedoTest;
     friend class EditorActivateActionTest;
     friend class EditorAddItemTest;
+    friend class EditorSaveActivationTest;
     friend class EditorBannerViewSwitchTest;
     friend class EditorCaretReadingTest;
     friend class EditorChromeTest;
@@ -282,6 +283,7 @@ public:
     void fitEditorToolBarToItsLength();
     void updateEditorItemActionToolTips();
     void updateEditorActivateAction();
+    [[nodiscard]] bool savingSwitchesChosenItemOn(QTreeWidget* pTree) const;
     void setupEditorPanel();
     void setupEditorCodeHeader();
     [[nodiscard]] QString codeHeaderTitleFor(const EditorViewType view) const;
@@ -378,6 +380,7 @@ public:
     void showModuleFolder(QWidget* pMainArea, const QString& moduleName);
     void showInfo(const QString&, bool announce = true);
     void wireBannerCloseToHide();
+    void showRepairedNotice(const QString& name, const bool groupsOn);
     void children_icon_triggers(QTreeWidgetItem* pWidgetItemParent);
     void children_icon_alias(QTreeWidgetItem* pWidgetItemParent);
     void children_icon_key(QTreeWidgetItem* pWidgetItemParent);
@@ -834,6 +837,7 @@ private:
     void clearEditorNotification();
     void runScheduledCleanReset();
     void resetTrees();
+    bool openScriptUnchanged();
     void buildDeferredTrees(const bool asAtLoad);
     void autoSave();
     void setupPatternControls(const int type, dlgTriggerPatternEdit* pItem);
@@ -1191,8 +1195,8 @@ private:
     bool mCleanResetQueued = false;
     // A reset that arrived before the editor was ever shown, run on first show unless a view switch populated the trees first
     bool mCleanResetDeferred = false;
-    // A reset saves an edit nobody asked to commit, so a trigger it does not compile for stays switched on
-    bool mSavingForReset = false;
+    // The problem a close was last held open to show, so closing again closes
+    QString mCloseRefusedFor;
     // Trigger IDs whose tree row is stale; refreshed in one tree walk on the
     // next event-loop turn, or when the editor is next shown, rather than one
     // O(tree) lookup per Lua toggle.
