@@ -2269,12 +2269,13 @@ bool TMainConsole::eventFilter(QObject* watched, QEvent* event)
 }
 
 #if defined(Q_OS_WINDOWS) || defined(Q_OS_LINUX)
-// Caret mode's keyboard grab outranks the active window, so holding on to it would keep every key from the script editor
+// Caret mode's keyboard grab outranks the active window and any open menu, so holding on to it would keep every key from
+// the script editor, and taking it while a menu is open every key from that. The pane takes it back as its menu closes.
 void TMainConsole::slot_focusWindowChanged(QWindow* pFocusWindow)
 {
     if (pFocusWindow != window()->windowHandle()) {
         mUpperPane->releaseKeyboard();
-    } else if (mpHost && mpHost->caretEnabled() && window()->focusWidget() == mUpperPane) {
+    } else if (mpHost && mpHost->caretEnabled() && window()->focusWidget() == mUpperPane && !QApplication::activePopupWidget()) {
         mUpperPane->grabKeyboard();
     }
 }
