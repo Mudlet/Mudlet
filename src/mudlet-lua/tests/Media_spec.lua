@@ -751,6 +751,7 @@ describe("Media playback effects with a generated sound file", function()
       ["busted-turns-mono-last-48k.mp3"] = frames({stereo}, 40) .. frames({mono}, 1, 1),
       -- playback can start in the stereo part
       ["busted-mono-stereo-mono.mp3"] = frames({mono}, 20) .. frames({stereo}, 20) .. frames({mono}, 20),
+      ["busted-turns-mono-padded.mp3"] = string.rep("\0", 100000) .. frames({stereo}, 40) .. frames({mono}, 40),
       ["busted-wildcard-a.mp3"] = frames({stereo}, 20) .. frames({mono}, 20),
       ["busted-wildcard-b.mp3"] = frames({stereo}, 40),
       ["busted-turns-stereo.mp3"] = frames({mono}, 40) .. frames({stereo}, 40),
@@ -761,7 +762,7 @@ describe("Media playback effects with a generated sound file", function()
     collect("sysMediaStarted", started)
 
     for _, name in ipairs({"busted-turns-mono.mp3", "busted-turns-mono-48k.mp3", "busted-turns-mono-last.mp3", "busted-turns-mono-last-48k.mp3",
-                          "busted-mono-stereo-mono.mp3"}) do
+                          "busted-mono-stereo-mono.mp3", "busted-turns-mono-padded.mp3"}) do
       playSoundFile({name = name})
     end
     -- past the first second, where the mono frames would reach the resampler
@@ -796,29 +797,34 @@ describe("Media playback effects with a generated sound file", function()
       local length = 7 + #payload
       return (string.char(0xFF, 0xF1, 0x4C, channels * 64, math.floor(length / 8), length % 8 * 32 + 0x1F, 0xFC) .. payload):rep(count)
     end
-    -- the page every Ogg Vorbis stream starts with, and one of audio after it
-    local function vorbisPages(channels)
-      local header = "\1vorbis" .. string.rep("\0", 4) .. string.char(channels) .. string.rep("\0", 18)
-      local function page(flags, body)
-        return "OggS\0" .. string.char(flags) .. string.rep("\0", 20) .. string.char(1, #body) .. body
-      end
-      return page(2, header) .. page(4, string.rep("\0", 40))
+    local function oggPage(flags, body)
+      return "OggS\0" .. string.char(flags) .. string.rep("\0", 20) .. string.char(1, #body) .. body
     end
+    local function vorbisHeader(channels)
+      return oggPage(2, "\1vorbis" .. string.rep("\0", 4) .. string.char(channels) .. string.rep("\0", 18))
+    end
+    local audio = oggPage(0, string.rep("\0", 40))
     local stereo, mono = 0, 3
     local files = {
       ["busted-drops-mp3.wav"] = mp3Frames(stereo, 40) .. mp3Frames(mono, 40),
       ["busted-drops.aac"] = aacFrames(2, 40) .. aacFrames(1, 40),
-      ["busted-drops.ogg"] = vorbisPages(2) .. vorbisPages(1),
+      ["busted-drops.ogg"] = vorbisHeader(2) .. audio .. vorbisHeader(1) .. audio,
+      ["busted-two-tracks.ogg"] = vorbisHeader(2) .. vorbisHeader(1) .. audio,
       ["busted-rises.aac"] = aacFrames(1, 40) .. aacFrames(2, 40),
     }
     writeTemporaryMedia(files)
     local started = {}
     collect("sysMediaStarted", started)
 
-    for _, name in ipairs({"busted-drops-mp3.wav", "busted-drops.aac", "busted-drops.ogg"}) do
+    local function refused(name)
       playSoundFile({name = name})
-      assert.is_truthy(table.concat(getLines(getLineCount() - 8, getLineCount())):find(name, 1, true), name .. " was not refused")
+      return table.concat(getLines(getLineCount() - 8, getLineCount())):find(name, 1, true) ~= nil
     end
+
+    for _, name in ipairs({"busted-drops-mp3.wav", "busted-drops.aac", "busted-drops.ogg"}) do
+      assert.is_true(refused(name), name .. " was not refused")
+    end
+    assert.is_false(refused("busted-two-tracks.ogg"))
     pumpEvents(2000)
     assert.equals(0, #started)
 

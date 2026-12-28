@@ -161,7 +161,8 @@ AudioFrame aacFrameAt(const QByteArrayView data, const qint64 pos)
     return {length, channels, streamBits};
 }
 
-bool framesLoseChannels(const QByteArrayView data, AudioFrame (*frameAt)(QByteArrayView, qint64))
+// Gives up when the first frame isn't within firstFrameLimit of the start, or of the end of an ID3 tag there
+bool framesLoseChannels(const QByteArrayView data, AudioFrame (*frameAt)(QByteArrayView, qint64), const qint64 firstFrameLimit)
 {
     qint64 pos = 0;
 
@@ -171,13 +172,12 @@ bool framesLoseChannels(const QByteArrayView data, AudioFrame (*frameAt)(QByteAr
         pos += 10 + ((tag[6] & 0x7F) << 21 | (tag[7] & 0x7F) << 14 | (tag[8] & 0x7F) << 7 | (tag[9] & 0x7F)) + ((tag[5] & 0x10) ? 10 : 0);
     }
 
-    // Spares reading the whole of a file in another format
-    const qint64 firstFrameLimit = pos + 64 * 1024;
+    const qint64 searchEnd = pos + firstFrameLimit;
     int mostChannels = 0;
     // Whether the last frame counted ran into one starting here
     bool expected = false;
 
-    while (pos < data.size() && (mostChannels > 0 || pos < firstFrameLimit)) {
+    while (pos < data.size() && (mostChannels > 0 || pos < searchEnd)) {
         const AudioFrame frame = frameAt(data, pos);
         const AudioFrame next = frame.length > 0 ? frameAt(data, pos + frame.length) : AudioFrame{};
         const bool runsOn = next.length > 0 && next.streamBits == frame.streamBits;
@@ -211,6 +211,8 @@ bool vorbisLosesChannels(const QByteArrayView data)
     static constexpr qint64 pageHeaderSize = 27;
     static constexpr qint64 channelsOffset = 11;
     int mostChannels = 0;
+    // Tracks that play side by side have their first pages in a row; only the next part's come after other pages
+    bool partCounted = false;
     qint64 pos = 0;
 
     while ((pos = data.indexOf("OggS", pos)) != -1 && pos + pageHeaderSize <= data.size()) {
@@ -221,12 +223,15 @@ bool vorbisLosesChannels(const QByteArrayView data)
         }
 
         const QByteArrayView body = data.sliced(bodyStart);
-        if (body.size() > channelsOffset && body.startsWith("\x01vorbis")) {
+        const bool startsStream = page[5] & 2;
+        partCounted = partCounted && startsStream;
+        if (startsStream && !partCounted && body.size() > channelsOffset && body.startsWith("\x01vorbis")) {
             const int channels = static_cast<uchar>(body[channelsOffset]);
             if (channels < mostChannels) {
                 return true;
             }
             mostChannels = channels;
+            partCounted = true;
         }
 
         pos = std::accumulate(page + pageHeaderSize, page + pageHeaderSize + page[26], bodyStart);
@@ -260,8 +265,10 @@ bool losesChannels(const QString& fileName)
     bool verdict = false;
     if (data.startsWith("OggS")) {
         verdict = vorbisLosesChannels(data);
-    } else {
-        verdict = framesLoseChannels(data, mp3FrameAt) || framesLoseChannels(data, aacFrameAt);
+    } else if (!data.startsWith("fLaC")) { // whose silent frames can pass for AAC ones
+        // An MP3 can have any amount of padding first. Elsewhere the limit spares reading the whole of a file in another format
+        static constexpr qint64 firstFrameLimit = 64 * 1024;
+        verdict = framesLoseChannels(data, mp3FrameAt, fileName.endsWith(qsl(".mp3"), Qt::CaseInsensitive) ? size : firstFrameLimit) || framesLoseChannels(data, aacFrameAt, firstFrameLimit);
     }
     verdicts.insert(key, verdict);
     return verdict;
