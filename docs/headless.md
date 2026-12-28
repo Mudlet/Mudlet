@@ -73,15 +73,16 @@ before the connection is made, so what they send the game may be lost. Send it f
 
 When standard output is a terminal, the runner gives its size to the profile as the main console's
 size, as the GUI gives the main window's: the game is told it if the profile has NAWS on and the
-game asks, no wider than the profile's wrap width, and scripts see it as the main window's size.
-A resize (`SIGWINCH`) is passed on as a resize of the main window is, with a
-`sysWindowResizeEvent`. A script's `setMainWindowSize()` answers `true` but cannot resize the
-terminal, so the runner then gives the terminal's size again, with another `sysWindowResizeEvent`,
-and the game is told no other. A script that asks again from that event, to keep to its size, is
-answered `true` and nothing changes, as in the GUI when the window manager holds the window, until
-the terminal is resized or a script asks for another size. Output to a file or a pipe has no size
-to give, so it starts at the default of 90 by 25 and a script's `setMainWindowSize()` sets the size,
-which the game is told, as in the GUI. Every run on Windows is like that.
+game asks, no wider than the profile's wrap width, and scripts see it as the main window's size
+from their first line, with no `sysWindowResizeEvent` for it. A resize (`SIGWINCH`) is passed on
+as a resize of the main window is, with a `sysWindowResizeEvent`, once the profile has loaded. A
+script's `setMainWindowSize()` answers `true` but cannot resize the terminal, so the runner then
+gives the terminal's size again, with another `sysWindowResizeEvent`, and the game is told no
+other. A script that asks again from that event, to keep to its size, is answered `true` and
+nothing changes, as in the GUI when the window manager holds the window, until the terminal is
+resized or a script asks for another size. Output to a file or a pipe has no size to give, so it
+starts at the default of 90 by 25 and a script's `setMainWindowSize()` sets the size, which the
+game is told, as in the GUI. Every run on Windows is like that.
 
 ### Stopping it and what is saved
 
