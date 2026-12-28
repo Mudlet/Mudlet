@@ -35,6 +35,7 @@
 class TBuffer;
 class TCaretNavigation;
 class TConsole;
+class TDocumentSections;
 class TPaintPacer;
 class TParagraphLayout;
 class QTimer;
@@ -82,6 +83,10 @@ public:
     // How many of the display font's characters a line of plain text this wide holds
     int columnsFor(int width) const;
     const TDocumentStyle& style() const { return mStyle; }
+    // Which collapsible sections are folded: its own record, or the one it was told to share
+    TDocumentSections& sections() const { return *mpSections; }
+    // A console's two panes fold together
+    void useSectionsOf(TDocumentView& other);
 
     // The paragraph under a point of the view and the point measured from its top left; head is -1 outside the text
     struct Hit
@@ -123,6 +128,9 @@ public:
     bool lineVisible(int line) override;
     void scrollToLine(int line) override { emit rowWanted(line, -1); }
     QFont fontAt(int line, int column) override;
+    bool lineHidden(int line) const override;
+    bool nextStop(int fromLine, int fromColumn, bool forward, int& outLine, int& outColumn) const override;
+    bool activateLine(int line) override;
 
 signals:
     // After anything that may move the offset or change either height, every paint included
@@ -161,6 +169,7 @@ private:
     friend class DocumentPanesTest;
     friend class DocumentLinksTest;
     friend class DocumentMarksTest;
+    friend class DocumentSectionsTest;
     friend class DocumentSelectionTest;
     friend class DocumentTableViewTest;
     friend class DocumentViewTest;
@@ -218,15 +227,25 @@ private:
     void applyAnchor();
     // Lays the paragraph out unless a layout that still matches the buffer is cached; true when any row's height changed
     bool layOut(int head);
+    // The paragraph to lay out or draw after this one, past the rest of a folded run it is in
+    int paragraphAfter(int head) const;
     const TParagraphLayout* cachedLayout(int head) const;
     void forgetLayoutsAwayFrom(int firstRow, int lastRow);
     int estimateFor(int head) const;
     int layoutWidth() const;
     void setBlinkRegistered(bool registered);
     void markChanged(quint32 message);
+    void followSections();
+    // The column of the grid's marker on a summary row, which the page draws the triangle for: where the caret stops
+    // on a summary, clear of any link its text starts with
+    int summaryColumn(int row) const;
+    void foldChanged(qint64 summaryLineId);
+    // After a trim: rows of a section whose summary went off the top are given a height again
+    void showRowsATrimUnfolded();
     // A screen reader user whose caret is anywhere in a message that changes its mark is told the new one, or that it went
     void announceChangedMarkAtCaret(quint32 message);
-    // Says a mark's name when the caret has just come to the paragraph its message starts at
+    // Says a mark's name when the caret has just come into its message, and of a section's summary, each time the
+    // caret comes to it, that it is a button and which way it stands
     void announceCaretParagraph();
 
     QPointer<TConsole> mpConsole;
@@ -236,6 +255,10 @@ private:
     // By the line id of the paragraph's head
     std::unordered_map<qint64, std::unique_ptr<TParagraphLayout>> mLayouts;
     TDocumentTables mTables;
+    // Shared with the console's other pane, and so kept by both
+    std::shared_ptr<TDocumentSections> mpSections;
+    // sections().summariesTrimmed() when this view last gave a height back to rows a trimmed summary had hidden
+    int mSummariesTrimmedSeen = 0;
     qint64 mTrimmedSeen = 0;
     bool mRebuildPending = false;
     // The width the index's estimates and the cached layouts were made for
@@ -249,18 +272,23 @@ private:
     std::unique_ptr<TCaretNavigation> mpCaret;
     TLinkInteraction* mpLinks = nullptr;
     bool mMouseTracking = false;
+    // The line of the summary a plain press landed on, which a release on it folds or unfolds; -1 for none
+    qint64 mFoldPressLine = -1;
     // Replays a move at mDragScrollPos while a drag in the upper view is held at its top or bottom edge
     QTimer* mpDragScrollTimer = nullptr;
     QPointF mDragScrollPos;
     bool mBlinkRegistered = false;
     // The message the caret was last in, so a mark's name is said once on arriving in it
     quint32 mCaretAnnouncedMessage = 0;
+    // The tag of the summary the caret was last on, 0 when it was on none, so a summary is said on each arrival at it
+    quint32 mCaretAnnouncedSummary = 0;
     // For tests: layouts made, and of those the ones remade because the buffer changed under them; whole rebuilds;
-    // paragraphs given an estimated height
+    // paragraphs given an estimated height; paragraphs a paint looked at
     int mLaidOutCount = 0;
     int mRemadeCount = 0;
     int mRebuildCount = 0;
     mutable int mEstimateCount = 0;
+    int mVisitedCount = 0;
 };
 
 #endif // MUDLET_TDOCUMENTVIEW_H

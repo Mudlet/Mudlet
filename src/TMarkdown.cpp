@@ -340,6 +340,10 @@ TMarkdownParser::Output TMarkdownParser::make(const TMarkdownBlock::Kind kind, c
     line.block.message = mMessage;
     line.block.section = static_cast<quint8>(mSections.size());
     line.block.sectionId = mSections.isEmpty() ? 0 : mSections.constLast();
+    static_assert(std::tuple_size_v<decltype(line.block.sectionsAround)> == csmMaxSectionLevels - 1);
+    for (qsizetype level = mSections.size() - 2, around = 0; level >= 0; --level, ++around) {
+        line.block.sectionsAround[static_cast<size_t>(around)] = mSections.at(level);
+    }
     switch (kind) {
     case TMarkdownBlock::Kind::Paragraph:
     case TMarkdownBlock::Kind::Heading:
@@ -693,7 +697,9 @@ QList<TMarkdownParser::Output> TMarkdownParser::endMessage()
 TMarkdownParser::Output TMarkdownParser::summary(const Text& content, const bool given) const
 {
     // Not a disclosure triangle: the grid never folds, so the mark must not look like something to click
-    const QString marker = qsl("§ ");
+    static constexpr QStringView scmMarker = u"§ ";
+    static_assert(scmMarker.size() == csmSummaryMarkerLength);
+    const QString marker = scmMarker.toString();
     //: Shown in the main window for a collapsible section of the game's text that came with no summary of its own
     const QString prefix = given ? marker : marker + QCoreApplication::translate("TMarkdown", "Details");
     Output line = make(TMarkdownBlock::Kind::Summary, 0, prefix, content);
