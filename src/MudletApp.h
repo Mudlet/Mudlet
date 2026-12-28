@@ -266,6 +266,9 @@ public:
     static QString clientName();
     static bool release();
     static bool publicTest();
+    // The desktop entry Mudlet's windows belong to, without ".desktop": taskbars find its name and
+    // icon by this, which otherwise falls back to the executable's file name. Flatpak renames the entry.
+    static QString desktopFileName();
     static bool development();
     static void setNetworkRequestDefaults(const QUrl& url, QNetworkRequest& request);
 
