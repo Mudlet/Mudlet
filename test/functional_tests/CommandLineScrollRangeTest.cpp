@@ -440,6 +440,8 @@ private slots:
         QVERIFY(pWindow);
         QVERIFY(pCommandLine->isVisible());
         fill(pCommandLine, qsl("drag me out"));
+        // A font size left by an earlier test lays the box out again over the next passes
+        QTest::qWait(50);
         pCommandLine->selectAll();
 
         QTextCursor inTheWord(pCommandLine->document());

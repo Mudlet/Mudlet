@@ -11757,6 +11757,14 @@ void dlgTriggerEditor::changeView(EditorViewType view)
     }
     hideFolderGroup();
     const bool showTypeTree = !mFolderViewActive;
+    // Hidden while it has the keyboard, a tree has Qt pass that on as a Tab, which shows the next tree's focus frame
+    if (QTreeWidget* pNextTree = showTypeTree ? treeForView(view) : mpFolderTree; pNextTree) {
+        const QWidget* pFocus = QApplication::focusWidget();
+        if (pFocus && pFocus != pNextTree && mpWidget_itemTreesPane->isAncestorOf(pFocus) && qobject_cast<const QTreeWidget*>(pFocus)) {
+            pNextTree->setVisible(true);
+            pNextTree->setFocus(mPanelTreeFocusReason);
+        }
+    }
     mpFolderTree->setVisible(mFolderViewActive);
 
     mpActionsMainArea->setVisible(view == EditorViewType::cmActionView);

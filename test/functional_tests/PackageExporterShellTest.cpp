@@ -463,7 +463,11 @@ private slots:
         const QString packageName = qsl("exporter-shell-root");
         fieldNamed(qsl("lineEdit_packageName"))->setText(packageName);
 
-        for (const QString& root : {qsl("/"), qsl("C:/"), qsl("C:\\")}) {
+        QStringList roots{qsl("/"), qsl("C:/")};
+#if defined(Q_OS_WINDOWS)
+        roots << qsl("C:\\");
+#endif
+        for (const QString& root : std::as_const(roots)) {
             mpDialog->mPackagePath = root;
             mpDialog->slot_updateLocationPlaceholder();
             QCOMPARE(fieldNamed(qsl("lineEdit_filePath"))->placeholderText(), qsl("Export to %1%2.mpackage").arg(root, packageName));
