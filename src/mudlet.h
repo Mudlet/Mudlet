@@ -655,6 +655,8 @@ private:
     void showUiTour(const bool skipIntroStep);
     void showUiTourOnceLoggedIn(Host* pHost);
     static bool needsCustomDarkTheme();
+    void queueSystemAppearanceUpdate(Qt::ColorScheme);
+    void applyAppearance(enums::Appearance, bool dark);
     void closeHost(const QString&);
     void goingDown() { mIsGoingDown = true; }
     void endProfileLoad();
@@ -721,6 +723,8 @@ private:
     QKeySequence mKeySequencePreviousProfile;
     std::array<QKeySequence, 9> mKeySequencesSwitchToProfile;
     bool mIsGoingDown = false;
+    Qt::ColorScheme mPendingSystemColorScheme = Qt::ColorScheme::Unknown;
+    bool mSystemAppearanceUpdateQueued = false;
     // A depth, not a flag: the guarded load entry points call one another
     int mProfileLoadsInProgress = 0;
     bool mCloseRequestedDuringProfileLoad = false;

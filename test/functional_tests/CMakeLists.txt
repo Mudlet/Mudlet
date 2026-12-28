@@ -431,6 +431,7 @@ set(STARTERUI_GROUP_TEST_SOURCES
 set(SETTINGS_GROUP_TEST_SOURCES
     EditorThemePairTest.cpp
     SettingsAppearanceTest.cpp
+    SystemAppearanceTest.cpp
     SettingsBannerTest.cpp
     SettingsDeepLinkTest.cpp
     SettingsDirtyApplyTest.cpp
@@ -1015,7 +1016,9 @@ set_tests_properties(MapAreaReassignmentTest PROPERTIES TIMEOUT 300)
 
 # The settings tests build the whole preferences dialog once per test method,
 # and several of them wait out a quiet window to prove no apply happened
-set_tests_properties(SettingsBannerTest
+set_tests_properties(EditorThemePairTest
+                     SystemAppearanceTest
+                     SettingsBannerTest
                      SettingsDeepLinkTest
                      SettingsDirtyApplyTest
                      SettingsHostLifecycleTest

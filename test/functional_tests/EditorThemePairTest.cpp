@@ -25,17 +25,22 @@
  * Run with: ctest -R EditorThemePairTest -V
  */
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QLineEdit>
 #include <QScopeGuard>
+#include <QSpinBox>
+#include <QStyleHints>
 #include <QtTest/QtTest>
 
 #include "Host.h"
 #include "MudletApp.h"
 #include "PixelTestHelper.h"
 #include "ProfileSessionTestHelper.h"
+#include "SettingsTestHelper.h"
 #include "HostDialogs.h"
 #include "dlgProfilePreferences.h"
 #include "dlgTriggerEditor.h"
@@ -102,6 +107,55 @@ private:
     {
         mpPreferences->comboBox_appearance->setCurrentIndex(state);
         QCoreApplication::processEvents();
+    }
+
+    using Theme = std::pair<QString, QString>;
+
+    const Theme mLightTheme{MudletApp::scmEditorThemeNameLight, MudletApp::scmEditorThemeFileLight};
+    const Theme mDarkTheme{MudletApp::scmEditorThemeNameDark, MudletApp::scmEditorThemeFileDark};
+    const Theme mCustomTheme{mLoneThemeName, mLoneThemeFile};
+
+    void saveThemeChoices(const Theme& light, const Theme& dark)
+    {
+        mpHost->mEditorTheme = light.first;
+        mpHost->mEditorThemeFile = light.second;
+        mpHost->mEditorThemeDark = dark.first;
+        mpHost->mEditorThemeFileDark = dark.second;
+    }
+
+    void verifyThemeChoices(const Theme& light, const Theme& dark) const
+    {
+        QCOMPARE(mpHost->mEditorTheme, light.first);
+        QCOMPARE(mpHost->mEditorThemeFile, light.second);
+        QCOMPARE(mpHost->mEditorThemeDark, dark.first);
+        QCOMPARE(mpHost->mEditorThemeFileDark, dark.second);
+    }
+
+    void systemScheme(bool dark)
+    {
+        // Offscreen has no system theme source. Deliver the same notification as Cocoa
+        // and run only Mudlet's queued call so a second flip can precede auto-apply.
+        QSignalSpy appearance(mudlet::self(), &mudlet::signal_appearanceChanged);
+        QGuiApplication::styleHints()->colorSchemeChanged(dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
+        QVERIFY(appearance.isEmpty());
+        QCoreApplication::sendPostedEvents(mudlet::self(), QEvent::MetaCall);
+        QCOMPARE(appearance.size(), 1);
+        QCOMPARE(appearance.first().first().value<enums::Appearance>(), enums::systemSetting);
+        QCOMPARE(mudlet::self()->mAppearance, enums::systemSetting);
+        QCOMPARE(MudletApp::darkMode(), dark);
+    }
+
+    void openSystemPreferences(bool dark)
+    {
+        auto* pMudlet = mudlet::self();
+        pMudlet->setAppearance(enums::light);
+        pMudlet->setAppearance(enums::systemSetting);
+        QVERIFY(!MudletApp::darkMode());
+        if (dark) {
+            systemScheme(true);
+        }
+        openPreferences();
+        QCOMPARE(mpPreferences->comboBox_appearance->currentIndex(), int(enums::systemSetting));
     }
 
     QStringList themesOffered() const
@@ -202,6 +256,242 @@ private slots:
         QCOMPARE(themeBox()->currentText(), QString(MudletApp::scmEditorThemeNameLight));
         QCOMPARE(mpHost->mEditorThemeDark, QString(MudletApp::scmEditorThemeNameDark));
         QCOMPARE(mpHost->mEditorThemeFileDark, QString(MudletApp::scmEditorThemeFileDark));
+    }
+
+    void test_systemAppearancePreservesSavedThemes_data()
+    {
+        QTest::addColumn<bool>("targetDark");
+        QTest::addColumn<bool>("available");
+        QTest::newRow("saved dark") << true << true;
+        QTest::newRow("saved light") << false << true;
+        QTest::newRow("unavailable dark") << true << false;
+        QTest::newRow("unavailable light") << false << false;
+    }
+
+    void test_systemAppearancePreservesSavedThemes()
+    {
+        if (QGuiApplication::platformName() != qsl("offscreen")) {
+            QSKIP("This case delivers synthetic system notifications on offscreen");
+        }
+        QFETCH(bool, targetDark);
+        QFETCH(bool, available);
+        const Theme custom = available ? mCustomTheme : Theme{mLoneThemeName, qsl("UnavailableProbe.tmTheme")};
+        const QString path = MudletApp::getMudletPath(enums::editorWidgetThemePathFile, mLoneThemeFile);
+        QVERIFY(putLoneThemeInCache(path));
+        const auto cleanup = qScopeGuard([path]() {
+            QFile::remove(path);
+        });
+        QCOMPARE(MudletApp::editorThemeResolves(custom.second), available);
+        const Theme light = targetDark ? mLightTheme : custom;
+        const Theme dark = targetDark ? custom : mDarkTheme;
+        saveThemeChoices(light, dark);
+        openSystemPreferences(!targetDark);
+        verifyThemeChoices(light, dark);
+        QCOMPARE(themeBox()->currentText(), (targetDark ? light : dark).first);
+
+        QSignalSpy applied(mpPreferences, &dlgProfilePreferences::signal_preferencesSaved);
+        systemScheme(targetDark);
+        const QString shownImmediately = themeBox()->currentText();
+        verifyThemeChoices(light, dark);
+
+        QTest::qWait(TestSettings::scmQuietWindow);
+        verifyThemeChoices(light, dark);
+        QCOMPARE(shownImmediately, available ? custom.first : QString());
+        QVERIFY(applied.isEmpty());
+
+        auto* pUnrelated = mpPreferences->findChild<QCheckBox*>(qsl("checkBox_echoLuaErrors"));
+        QVERIFY(pUnrelated);
+        pUnrelated->setChecked(!pUnrelated->isChecked());
+        QVERIFY(TestSettings::waitForApply(applied));
+        verifyThemeChoices(light, dark);
+
+        mpPreferences->close();
+        delete mpPreferences;
+        mpPreferences = nullptr;
+        openPreferences();
+        QCOMPARE(themeBox()->currentText(), available ? custom.first : QString());
+        verifyThemeChoices(light, dark);
+    }
+
+    void test_systemRoundTripBeforeAutoApplyKeepsBothThemes()
+    {
+        if (QGuiApplication::platformName() != qsl("offscreen")) {
+            QSKIP("This case delivers synthetic system notifications on offscreen");
+        }
+        const QString path = MudletApp::getMudletPath(enums::editorWidgetThemePathFile, mLoneThemeFile);
+        QVERIFY(putLoneThemeInCache(path));
+        const auto cleanup = qScopeGuard([path]() {
+            QFile::remove(path);
+        });
+        saveThemeChoices(mLightTheme, mCustomTheme);
+        openSystemPreferences(false);
+
+        QSignalSpy applied(mpPreferences, &dlgProfilePreferences::signal_preferencesSaved);
+        systemScheme(true);
+        systemScheme(false);
+        QVERIFY(applied.isEmpty());
+        QCOMPARE(themeBox()->currentText(), mLightTheme.first);
+        verifyThemeChoices(mLightTheme, mCustomTheme);
+        QTest::qWait(TestSettings::scmQuietWindow);
+        QVERIFY(applied.isEmpty());
+        verifyThemeChoices(mLightTheme, mCustomTheme);
+    }
+
+    void test_systemChangeStoresAPendingUserChoiceForItsOriginalScheme()
+    {
+        if (QGuiApplication::platformName() != qsl("offscreen")) {
+            QSKIP("This case delivers synthetic system notifications on offscreen");
+        }
+        const QString path = MudletApp::getMudletPath(enums::editorWidgetThemePathFile, mLoneThemeFile);
+        QVERIFY(putLoneThemeInCache(path));
+        const auto cleanup = qScopeGuard([path]() {
+            QFile::remove(path);
+        });
+        saveThemeChoices(mLightTheme, mDarkTheme);
+        openSystemPreferences(false);
+
+        QSignalSpy applied(mpPreferences, &dlgProfilePreferences::signal_preferencesSaved);
+        const int chosen = themeBox()->findText(mCustomTheme.first);
+        QVERIFY(chosen >= 0);
+        themeBox()->setCurrentIndex(chosen);
+        auto* pUnrelated = mpPreferences->findChild<QCheckBox*>(qsl("checkBox_echoLuaErrors"));
+        QVERIFY(pUnrelated);
+        const bool echoErrors = !pUnrelated->isChecked();
+        pUnrelated->setChecked(echoErrors);
+        QCOMPARE(mpHost->mEditorTheme, mLightTheme.first);
+        QVERIFY(applied.isEmpty());
+
+        systemScheme(true);
+        verifyThemeChoices(mCustomTheme, mDarkTheme);
+        QCOMPARE(themeBox()->currentText(), mDarkTheme.first);
+        QVERIFY(TestSettings::waitForApply(applied));
+        QCOMPARE(mpHost->mEchoLuaErrors, echoErrors);
+        verifyThemeChoices(mCustomTheme, mDarkTheme);
+
+        systemScheme(false);
+        QCOMPARE(themeBox()->currentText(), mCustomTheme.first);
+        verifyThemeChoices(mCustomTheme, mDarkTheme);
+    }
+
+    void test_reactivationRefreshesWrapAfterASystemThemeChange()
+    {
+        if (QGuiApplication::platformName() != qsl("offscreen")) {
+            QSKIP("This case delivers synthetic system notifications on offscreen");
+        }
+        saveThemeChoices(mLightTheme, mDarkTheme);
+        openSystemPreferences(false);
+        QCOMPARE(themeBox()->currentText(), mLightTheme.first);
+        auto* pWrap = mpPreferences->findChild<QSpinBox*>(qsl("wrap_at_spinBox"));
+        QVERIFY(pWrap);
+        const int originalWrap = mpHost->mWrapAt;
+        QCOMPARE(pWrap->value(), originalWrap);
+        const auto restoreWrap = qScopeGuard([this, originalWrap]() {
+            mpHost->mWrapAt = originalWrap;
+        });
+
+        QSignalSpy applied(mpPreferences, &dlgProfilePreferences::signal_preferencesSaved);
+        systemScheme(true);
+        QCOMPARE(themeBox()->currentText(), mDarkTheme.first);
+        QVERIFY(applied.isEmpty());
+
+        const int newWrap = originalWrap == pWrap->maximum() ? originalWrap - 1 : originalWrap + 1;
+        mpHost->mWrapAt = newWrap;
+        QEvent activation(QEvent::WindowActivate);
+        QCoreApplication::sendEvent(mpPreferences, &activation);
+        QCoreApplication::processEvents();
+
+        QCOMPARE(pWrap->value(), newWrap);
+        verifyThemeChoices(mLightTheme, mDarkTheme);
+        QVERIFY(applied.isEmpty());
+        QVERIFY(!applied.wait(TestSettings::scmQuietWindow));
+        QCOMPARE(mpHost->mWrapAt, newWrap);
+    }
+
+    void test_pendingThemeSelectionUsesTheRowWhileTyping_data()
+    {
+        QTest::addColumn<bool>("systemFlip");
+        QTest::newRow("ordinary apply") << false;
+        QTest::newRow("system flip before apply") << true;
+    }
+
+    void test_pendingThemeSelectionUsesTheRowWhileTyping()
+    {
+        QFETCH(bool, systemFlip);
+        if (systemFlip && QGuiApplication::platformName() != qsl("offscreen")) {
+            QSKIP("This case delivers synthetic system notifications on offscreen");
+        }
+        const QString path = MudletApp::getMudletPath(enums::editorWidgetThemePathFile, mLoneThemeFile);
+        QVERIFY(putLoneThemeInCache(path));
+        const auto cleanup = qScopeGuard([path]() {
+            QFile::remove(path);
+        });
+        saveThemeChoices(mLightTheme, mDarkTheme);
+        if (systemFlip) {
+            openSystemPreferences(false);
+        } else {
+            TestPixels::setAppearanceAndWait(enums::light);
+            openPreferences();
+        }
+        mpPreferences->setTab(qsl("editor"));
+        auto* pThemeBox = themeBox();
+        auto* pSearch = pThemeBox->lineEdit();
+        QVERIFY(pSearch);
+        pSearch->setFocus();
+
+        QSignalSpy applied(mpPreferences, &dlgProfilePreferences::signal_preferencesSaved);
+        const int chosen = pThemeBox->findText(mCustomTheme.first);
+        QVERIFY(chosen >= 0);
+        pThemeBox->setCurrentIndex(chosen);
+        pSearch->selectAll();
+        QTest::keyClicks(pSearch, qsl("Sol"));
+        QCOMPARE(pThemeBox->currentIndex(), chosen);
+        QCOMPARE(pThemeBox->currentText(), qsl("Sol"));
+        QCOMPARE(pThemeBox->itemText(chosen), mCustomTheme.first);
+        QCOMPARE(pThemeBox->itemData(chosen).toString(), mCustomTheme.second);
+        verifyThemeChoices(mLightTheme, mDarkTheme);
+        QVERIFY(applied.isEmpty());
+
+        if (systemFlip) {
+            systemScheme(true);
+            verifyThemeChoices(mCustomTheme, mDarkTheme);
+            QCOMPARE(pThemeBox->currentText(), mDarkTheme.first);
+        }
+
+        QVERIFY(TestSettings::waitForApply(applied));
+        verifyThemeChoices(mCustomTheme, mDarkTheme);
+    }
+
+    void test_unacceptedThemeSearchDoesNotCreateACounterpart()
+    {
+        if (QGuiApplication::platformName() != qsl("offscreen")) {
+            QSKIP("This case delivers synthetic system notifications on offscreen");
+        }
+        const QString path = MudletApp::getMudletPath(enums::editorWidgetThemePathFile, mLoneThemeFile);
+        QVERIFY(putLoneThemeInCache(path));
+        const auto cleanup = qScopeGuard([path]() {
+            QFile::remove(path);
+        });
+        saveThemeChoices(mCustomTheme, {});
+        openSystemPreferences(false);
+        mpPreferences->setTab(qsl("editor"));
+        auto* pThemeBox = themeBox();
+        auto* pSearch = pThemeBox->lineEdit();
+        QVERIFY(pSearch);
+        pSearch->setFocus();
+        const int chosen = pThemeBox->currentIndex();
+        QVERIFY(chosen >= 0);
+        QCOMPARE(pThemeBox->itemText(chosen), mCustomTheme.first);
+
+        QSignalSpy applied(mpPreferences, &dlgProfilePreferences::signal_preferencesSaved);
+        pSearch->selectAll();
+        QTest::keyClicks(pSearch, mLightTheme.first);
+        QCOMPARE(pThemeBox->currentIndex(), chosen);
+        QCOMPARE(pThemeBox->currentText(), mLightTheme.first);
+        systemScheme(true);
+        verifyThemeChoices(mCustomTheme, {});
+        QCOMPARE(pThemeBox->currentText(), mCustomTheme.first);
+        QVERIFY(applied.isEmpty());
+        QVERIFY(!applied.wait(TestSettings::scmQuietWindow));
     }
 
     void test_aThemeWithNoCounterpartIsLeftAlone()
