@@ -136,6 +136,9 @@ public:
     // The main console's foot and find bar in the input line's colours, the debug console's find bar in the application's. Run again
     // when a script's sheet changes: one that names QToolButton or QLineEdit takes those controls from the design
     void applyFootStyle();
+    // Does nothing unless the input line's font changed since the last run: a script's sheet can hold the search field
+    // to a font of its own, and styling the foot sends the input line another font change
+    void applyFootStyleForFont();
     // Whether a wheel turn that way is the console's: never with scrolling disabled; always while scrolled back, so it
     // keeps the wheel until back at its bottom; otherwise only up, with lines above the screen. False lets it go on to the parent
     bool usesWheel(bool up);
@@ -418,6 +421,8 @@ private:
     // MainConsole only: the narrowest the field shows its clear cross at, with room beside it for the Aa switch and four
     // typed characters
     int mSearchWidthForClearCross = 0;
+    // MainConsole only: the input line's font applyFootStyle() last ran with
+    QFont mFootFont;
     bool& mScrollingEnabled;
     bool mF3SearchEnabled = false;
     QPointer<QShortcut> mpSearchNextShortcut;
