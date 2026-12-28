@@ -7956,7 +7956,9 @@ void mudlet::synchronizeToolBarVisibility(bool visible)
 
 void mudlet::slot_showTabContextMenu(const QPoint& position)
 {
-    QMenu contextMenu(this);
+    // On the heap: a script can destroy this window while the menu is open
+    auto* contextMenu = new QMenu(this);
+    contextMenu->setAttribute(Qt::WA_DeleteOnClose);
 
     // Find which tab was right-clicked
     int tabIndex = -1;
@@ -7974,18 +7976,18 @@ void mudlet::slot_showTabContextMenu(const QPoint& position)
         const QString profileName = mpTabBar->tabData(tabIndex).toString();
 
         //: This is an item in the context menu shown when right-clicking a tab in Mudlet's main window. %1 is the name of the profile.
-        QAction* detachTabAction = new QAction(tr("Detach Tab \"%1\"").arg(addonLabel(profileName)), &contextMenu);
+        QAction* detachTabAction = new QAction(tr("Detach Tab \"%1\"").arg(addonLabel(profileName)), contextMenu);
         detachTabAction->setIcon(QIcon(":/icons/window-new.png"));
         connect(detachTabAction, &QAction::triggered, this, [this, tabIndex]() {
             detachTab(tabIndex, std::nullopt);
         });
 
-        contextMenu.addAction(detachTabAction);
-        contextMenu.addSeparator();
+        contextMenu->addAction(detachTabAction);
+        contextMenu->addSeparator();
     }
 
     //: Toggle action in the tab bar context menu to show/hide the main toolbar
-    QAction* toggleToolbarAction = new QAction(tr("Main Toolbar"), &contextMenu);
+    QAction* toggleToolbarAction = new QAction(tr("Main Toolbar"), contextMenu);
     toggleToolbarAction->setCheckable(true);
     toggleToolbarAction->setChecked(mpMainToolBar->isVisible());
     if (mpMainToolBar->isVisible() && !canHideToolBar()) {
@@ -7993,21 +7995,21 @@ void mudlet::slot_showTabContextMenu(const QPoint& position)
     }
     connect(toggleToolbarAction, &QAction::triggered, this, &mudlet::slot_toolbarToggleActionTriggered);
 
-    contextMenu.addAction(toggleToolbarAction);
+    contextMenu->addAction(toggleToolbarAction);
 
     // Add connection indicator toggle
-    QAction* connectionIndicatorToggleAction = new QAction(tr("Show Connection Indicators on Tabs"), &contextMenu);
+    QAction* connectionIndicatorToggleAction = new QAction(tr("Show Connection Indicators on Tabs"), contextMenu);
     connectionIndicatorToggleAction->setCheckable(true);
     connectionIndicatorToggleAction->setChecked(showTabConnectionIndicators());
     connect(connectionIndicatorToggleAction, &QAction::triggered, this, [this](bool checked) {
         setShowTabConnectionIndicators(checked);
     });
-    contextMenu.addAction(connectionIndicatorToggleAction);
+    contextMenu->addAction(connectionIndicatorToggleAction);
 
-    contextMenu.addSeparator();
+    contextMenu->addSeparator();
 
     // Show the context menu at the global position
-    contextMenu.exec(mpTabBar->mapToGlobal(position));
+    contextMenu->popup(mpTabBar->mapToGlobal(position));
 }
 
 void mudlet::slot_replayStarted()
