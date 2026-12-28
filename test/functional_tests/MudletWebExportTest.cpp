@@ -379,7 +379,8 @@ private slots:
         const QString module = qsl("versioned");
         const QString source = mModuleDir.filePath(qsl("versioned-1.2.mpackage"));
         const auto archiveWith = [&module](const QString& alias) {
-            return QMap<QString, QByteArray>{{qsl("config.lua"), QByteArrayLiteral("mpackage = [[versioned]]")}, {qsl("%1.xml").arg(module), moduleXml(alias)}};
+            return QMap<QString, QByteArray>{
+                    {qsl("config.lua"), QByteArrayLiteral("mpackage = [[versioned]]")}, {qsl("settings.lua"), QByteArrayLiteral("shipped")}, {qsl("%1.xml").arg(module), moduleXml(alias)}};
         };
         QVERIFY(writeArchive(source, archiveWith(qsl("versioned alias"))));
         QVERIFY2(installModule(source), "The module could not be installed");
@@ -388,6 +389,7 @@ private slots:
             mpHost->uninstallPackage(module, enums::PackageModuleType::ModuleFromScript);
         });
         QVERIFY(mpHost->mInstalledModules.contains(module));
+        QVERIFY(writeFile(qsl("%1/versioned/settings.lua").arg(profileHome()), QByteArrayLiteral("the player's")));
         QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("permScript('versioned path', '', [[versionedPathAtLoad = getModulePath('versioned')]]) enableScript('versioned path')")));
 
         const QString archivePath = mOutputDir.filePath(qsl("versioned.zip"));
@@ -420,6 +422,8 @@ private slots:
         };
         QCOMPARE(aliases(qsl("versioned alias")), size_t{1});
         QCOMPARE(pCopy->mInstalledModules.value(module).value(0), copysArchive);
+        // Opening a profile leaves what the module has changed in its folder alone
+        QCOMPARE(readFile(QFileInfo(copysArchive).absolutePath() + qsl("/settings.lua")), QByteArrayLiteral("the player's"));
 
         QVERIFY(writeArchive(copysArchive, archiveWith(qsl("newer versioned alias"))));
         auto [reloaded, reason] = pCopy->reloadModule(module);

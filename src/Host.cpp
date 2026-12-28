@@ -4862,8 +4862,9 @@ std::pair<bool, QString> Host::installPackage(const QString& fileName, enums::Pa
             bool movedIntoPlace = _dir.rename(_dir.absolutePath(), newpath);
             // An imported profile keeps a module's archive in the folder the module unpacks into, so replacing
             // that folder would delete the archive along with it
-            const bool theArchiveIsInTheModulesFolder = QFileInfo(actualFileName).canonicalFilePath().startsWith(QDir(newpath).canonicalPath() + QLatin1Char('/'));
-            if (!movedIntoPlace && !theArchiveIsInTheModulesFolder && thing == enums::PackageModuleType::ModuleSync && moduleInfoBeforeConfig.contains(packageName)) {
+            const bool reloadingFromAnArchiveInItsFolder =
+                    thing == enums::PackageModuleType::ModuleSync && QFileInfo(actualFileName).canonicalFilePath().startsWith(QDir(newpath).canonicalPath() + QLatin1Char('/'));
+            if (!movedIntoPlace && !reloadingFromAnArchiveInItsFolder && thing == enums::PackageModuleType::ModuleSync && moduleInfoBeforeConfig.contains(packageName)) {
                 // A sync's uninstall leaves the module's folder for the reinstall to overwrite, but a self-renamed
                 // module unpacks under its file name and last time's folder blocks its rename: the old folder
                 // would be imported, the new files left behind for good, and updates never taken up. Checked
@@ -4922,9 +4923,9 @@ std::pair<bool, QString> Host::installPackage(const QString& fileName, enums::Pa
                 discardTheFolderThisInstallMade();
                 // Only a module an older Mudlet let in under the name of a profile folder gets here with that name.
                 // Its files have always been unpacked straight into that folder, so that is where it is brought up
-                // to date - left alone, it would never take up a newer archive. The same goes for a module whose
-                // archive is in its folder.
-                if ((theProfileKeepsItsOwnDataIn(packageName) || theArchiveIsInTheModulesFolder) && !utils::unzip(actualFileName, newpath + QLatin1Char('/'), _tmpDir)) {
+                // to date - left alone, it would never take up a newer archive. The same goes for reloading a
+                // module whose archive is in its folder.
+                if ((theProfileKeepsItsOwnDataIn(packageName) || reloadingFromAnArchiveInItsFolder) && !utils::unzip(actualFileName, newpath + QLatin1Char('/'), _tmpDir)) {
                     qWarning() << "Host::installPackage() WARNING - could not unpack" << actualFileName << "over the files of" << packageName << "in" << newpath;
                 }
             }
