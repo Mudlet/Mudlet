@@ -26,6 +26,7 @@
 #include <QPainter>
 #include <QPalette>
 #include <QUrl>
+#include <QtMath>
 
 namespace {
 constexpr int scmPaddingVertical = 10;
@@ -88,7 +89,8 @@ QSize AboutLinkButton::sizeHint() const
     nameFont.setBold(true);
     const QFontMetrics nameMetrics(nameFont);
     const QFontMetrics theHostMetrics(hostFont(font()));
-    const int words = std::max(nameMetrics.horizontalAdvance(text()), theHostMetrics.horizontalAdvance(mHost));
+    // Rounded up: elidedText() measures the unrounded advance, and cuts off at a width rounded down from it
+    const int words = qCeil(std::max(QFontMetricsF(nameFont).horizontalAdvance(text()), QFontMetricsF(hostFont(font())).horizontalAdvance(mHost)));
     const int height = 2 * scmPaddingVertical + nameMetrics.height() + theHostMetrics.height();
     return {2 * scmPaddingHorizontal + scmGlyphSize + scmGlyphGap + words, height};
 }

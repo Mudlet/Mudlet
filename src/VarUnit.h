@@ -44,7 +44,7 @@ public:
     VarUnit();
     ~VarUnit();
     QStringList shortVarName(TVar*);
-    QString shortVarPath(TVar*);
+    static QString shortVarPath(TVar*);
     bool varExists(TVar*);
     bool shouldSave(TVar*);
     void addVariable(TVar*);

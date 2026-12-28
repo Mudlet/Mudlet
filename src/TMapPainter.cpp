@@ -638,7 +638,7 @@ void TMapPainter::drawRoom(QPainter& painter,
 
         if (mBubbleMode) {
             // Expand radius by half border width so visible fill stays at original size
-            const float roomRadius = (0.5 * rSize * mRoomWidth) + borderInset;
+            const float roomRadius = (0.5 * roomRectangle.width()) + borderInset;
             const QPointF roomCenter = QPointF(rx, ry);
             QPainterPath diameterPath;
             diameterPath.addEllipse(roomCenter, roomRadius, roomRadius);
@@ -803,12 +803,10 @@ void TMapPainter::drawRoom(QPainter& painter,
     // would still get one
     if (mpHost->mMapperShowSpecialExitMarkers && mRoomWidth >= cLodPixelThreshold && specialExitDotNeeded(*pRoom, isGridMode)) {
         // Rooms are drawn one by one, so a neighbour drawn later covers whatever of the dot reaches it
-        // A round room is drawn rSize of the cell across in grid mode too, where the rectangle fills the cell, so
-        // only a square grid room has no gap around it
-        const qreal gap = (isGridMode && !mBubbleMode) ? 0.0 : qMin(mRoomWidth, mRoomHeight) * (1.0 - rSize);
-        const qreal diameter = mRoomWidth * rSize;
-        const qreal markerWidth = mBubbleMode ? diameter : roomRectangle.width();
-        const qreal markerHeight = mBubbleMode ? diameter : roomRectangle.height();
+        const qreal gap = isGridMode ? 0.0 : qMin(mRoomWidth, mRoomHeight) * (1.0 - rSize);
+        // A round room is a circle as wide as its rectangle
+        const qreal markerWidth = roomRectangle.width();
+        const qreal markerHeight = mBubbleMode ? roomRectangle.width() : roomRectangle.height();
         ExitAppearance::paintSpecialExitMarker(painter, rx, ry, markerWidth, markerHeight, gap, mBubbleMode);
     }
 }
@@ -1713,6 +1711,59 @@ static void drawExitPath(QPainter& painter, const QVector<QPointF>& path)
     }
 }
 
+// Dotted, with an arrowhead on its longest leg that a two-way line drawn over it leaves showing
+static void drawOneWayExitPath(QPainter& painter, const QVector<QPointF>& path, const qreal exitWidth, const bool cosmeticArrow)
+{
+    QLineF l0;
+    for (qsizetype i = 1; i < path.size(); ++i) {
+        const QLineF leg(path.at(i - 1), path.at(i));
+        if (leg.length() > l0.length()) {
+            l0 = leg;
+        }
+    }
+    QLineF k0 = l0;
+    k0.setLength((l0.length() - exitWidth * 5.0) / 2.0);
+    const qreal dx = k0.dx();
+    const qreal dy = k0.dy();
+    painter.save();
+    QPen arrowPen = painter.pen();
+    QPen oneWayLinePen = painter.pen();
+    QBrush brush = painter.brush();
+
+    oneWayLinePen.setStyle(Qt::DotLine);
+    oneWayLinePen.setCapStyle(Qt::SquareCap);
+    painter.setPen(oneWayLinePen);
+    drawExitPath(painter, path);
+
+    l0.setLength(exitWidth * 5.0);
+    const QPointF _p1 = l0.p2();
+    const QPointF _p2 = l0.p1();
+    const QLineF l1 = QLineF(l0);
+    const qreal w1 = l1.angle() - 90.0;
+    QLineF l2;
+    l2.setP1(_p2);
+    l2.setAngle(w1);
+    l2.setLength(exitWidth * 2.0);
+    const QPointF _p3 = l2.p2();
+    l2.setAngle(l2.angle() + 180.0);
+    const QPointF _p4 = l2.p2();
+    QPolygonF poly;
+    poly.append(_p1);
+    poly.append(_p3);
+    poly.append(_p4);
+    arrowPen.setCosmetic(cosmeticArrow);
+    arrowPen.setStyle(Qt::SolidLine);
+    arrowPen.setJoinStyle(Qt::RoundJoin);
+    arrowPen.setCapStyle(Qt::RoundCap);
+    brush.setColor(ExitAppearance::oneWayArrowColor());
+    brush.setStyle(Qt::SolidPattern);
+    painter.setPen(arrowPen);
+    painter.setBrush(brush);
+    painter.drawPolygon(poly.translated(dx, dy));
+
+    painter.restore();
+}
+
 QVector<QPointF> TMapPainter::exitLinePath(const TRoom& room, const ExitToPaint& exit, const QPointF& from, const QPointF& to, bool* leavesByStub) const
 {
     if (leavesByStub) {
@@ -1786,7 +1837,7 @@ QLineF TMapPainter::drawLoopExit(QPainter& painter, const QPointF& centre, const
     return QLineF(centre, ringCentre);
 }
 
-void TMapPainter::paintExitStubs(QPainter& painter, const QList<int>& roomsToPaint, const std::function<bool(const TRoom*)>& exitsReachWidget)
+void TMapPainter::paintExitStubs(QPainter& painter, const QList<int>& roomsToPaint, const QSizeF& mapSize, const std::function<bool(const TRoom*)>& exitsReachWidget)
 {
     // Gathered by pen and drawn together: one call each for the lines and the dots
     struct StubBatch
@@ -1858,7 +1909,7 @@ void TMapPainter::paintExitStubs(QPainter& painter, const QList<int>& roomsToPai
     const QSize stampSize = QSizeF(std::ceil((2.0 * dotRx + 2.0) * scale) + 1.0, std::ceil((2.0 * dotRy + 2.0) * scale) + 1.0).toSize();
     // The map's own area on the device, which in a window lies wherever the window has it: a dot outside cannot
     // show, and its position may not even fit an int
-    const QRectF mapOnDevice = toDevice.mapRect(QRectF(0.0, 0.0, width(), height())).adjusted(-stampSize.width(), -stampSize.height(), 0.0, 0.0);
+    const QRectF mapOnDevice = toDevice.mapRect(QRectF(QPointF(0.0, 0.0), mapSize)).adjusted(-stampSize.width(), -stampSize.height(), 0.0, 0.0);
     const auto offDevice = [&](const QPointF& corner) {
         return !std::isfinite(corner.x()) || !std::isfinite(corner.y()) || !mapOnDevice.contains(corner);
     };
@@ -2017,7 +2068,7 @@ void TMapPainter::paintRoomExits(QPainter& painter,
     // Every room with custom lines on this level, wherever it is; roomsToPaint holds them all, and the
     // loop below paints those that are not hidden and whose lines reach the widget.
     const QSet<int>& customLineRooms = pArea->getCustomLineRoomsForZ(zLevel);
-    paintExitStubs(painter, roomsToPaint, exitsReachWidget);
+    paintExitStubs(painter, roomsToPaint, QSizeF(widgetWidth, widgetHeight), exitsReachWidget);
 
     for (const int _id : std::as_const(roomsToPaint)) {
         TRoom* room = mpMap->mpRoomDB->getRoom(_id);
@@ -2369,55 +2420,7 @@ void TMapPainter::paintRoomExits(QPainter& painter,
                     // never actually took effect.
                     drawExitPath(painter, path);
                 } else {
-                    // one way non-area exit - draw arrow, on the longest leg of a bent line
-                    QLineF l0;
-                    for (qsizetype i = 1; i < path.size(); ++i) {
-                        const QLineF leg(path.at(i - 1), path.at(i));
-                        if (leg.length() > l0.length()) {
-                            l0 = leg;
-                        }
-                    }
-                    QLineF k0 = l0;
-                    k0.setLength((l0.length() - exitWidth * 5.0) / 2.0);
-                    const qreal dx = k0.dx();
-                    const qreal dy = k0.dy();
-                    painter.save();
-                    QPen arrowPen = painter.pen();
-                    QPen oneWayLinePen = painter.pen();
-                    QBrush brush = painter.brush();
-
-                    oneWayLinePen.setStyle(Qt::DotLine);
-                    oneWayLinePen.setCapStyle(Qt::SquareCap);
-                    painter.setPen(oneWayLinePen);
-                    drawExitPath(painter, path);
-
-                    l0.setLength(exitWidth * 5.0);
-                    const QPointF _p1 = l0.p2();
-                    const QPointF _p2 = l0.p1();
-                    const QLineF l1 = QLineF(l0);
-                    const qreal w1 = l1.angle() - 90.0;
-                    QLineF l2;
-                    l2.setP1(_p2);
-                    l2.setAngle(w1);
-                    l2.setLength(exitWidth * 2.0);
-                    const QPointF _p3 = l2.p2();
-                    l2.setAngle(l2.angle() + 180.0);
-                    const QPointF _p4 = l2.p2();
-                    QPolygonF poly;
-                    poly.append(_p1);
-                    poly.append(_p3);
-                    poly.append(_p4);
-                    arrowPen.setCosmetic(mMapperUseAntiAlias);
-                    arrowPen.setStyle(Qt::SolidLine);
-                    arrowPen.setJoinStyle(Qt::RoundJoin);
-                    arrowPen.setCapStyle(Qt::RoundCap);
-                    brush.setColor(ExitAppearance::oneWayArrowColor());
-                    brush.setStyle(Qt::SolidPattern);
-                    painter.setPen(arrowPen);
-                    painter.setBrush(brush);
-                    painter.drawPolygon(poly.translated(dx, dy));
-
-                    painter.restore();
+                    drawOneWayExitPath(painter, path, exitWidth, mMapperUseAntiAlias);
                 }
 
             } else if (areaExit) {
@@ -2459,22 +2462,28 @@ void TMapPainter::paintRoomExits(QPainter& painter,
                 // line ENDS at the center of the room, and the START sticks out
                 // in the appropriate direction
 
-                // Draw outline first for visibility on matching backgrounds
-                QPen outlinePen = pen;
-                outlinePen.setWidthF(exitWidth + 2.0);
-                outlinePen.setColor((mpHost->mBgColor_2.lightness() > 127) ? Qt::black : Qt::white);
-                painter.setPen(outlinePen);
-                painter.drawLine(line);
-
-                // Draw colored line on top
-                painter.setPen(pen);
-                painter.drawLine(line);
                 QLineF l0 = QLineF(line);
                 if (mLargeAreaExitArrows) {
                     l0.setLength((mRoomWidth + mRoomHeight) * 0.4);
                 } else {
                     l0.setLength(exitWidth * 5.0);
                 }
+                // The stub stops at the middle of the arrow head. A line running on to the tip would show past the narrowing head.
+                QLineF stubLine = line;
+                if (line.length() > 0.0) {
+                    stubLine.setP1(line.pointAt(l0.length() / 2.0 / line.length()));
+                }
+
+                // Draw outline first for visibility on matching backgrounds
+                QPen outlinePen = pen;
+                outlinePen.setWidthF(exitWidth + 2.0);
+                outlinePen.setColor((mpHost->mBgColor_2.lightness() > 127) ? Qt::black : Qt::white);
+                painter.setPen(outlinePen);
+                painter.drawLine(stubLine);
+
+                // Draw colored line on top
+                painter.setPen(pen);
+                painter.drawLine(stubLine);
                 const QPointF p1 = l0.p1();
                 const QPointF p2 = l0.p2();
                 const QLineF l1 = QLineF(l0);
@@ -4070,6 +4079,12 @@ std::pair<bool, QString> TMapPainter::exportArea(int areaId, const QString& file
         // Since we can't easily override those methods, we'll create a custom export-specific exit drawing
 
         // Draw exits using similar logic to paintRoomExits but with export-specific coordinates
+        painter.setPen(pen);
+        paintExitStubs(painter, pArea->getRoomsForZ(exportZLevel).values(), QSizeF(imageWidth, imageHeight), [&](const TRoom* pRoom) {
+            const float roomX = pRoom->x() * mRoomWidth + mRX;
+            const float roomY = pRoom->y() * -1 * mRoomHeight + mRY;
+            return !(roomX < 0 || roomY < 0 || roomX > imageWidth || roomY > imageHeight);
+        });
         QSetIterator<int> itRoom2(pArea->getRoomsForZ(exportZLevel));
         while (itRoom2.hasNext()) {
             const int roomId = itRoom2.next();
@@ -4378,15 +4393,11 @@ std::pair<bool, QString> TMapPainter::exportArea(int areaId, const QString& file
                             }
                         }
                     }
+                    // Also for a line left out: the door drawn below takes its width from this pen
+                    painter.setPen(pen);
                     if (oneWay) {
-                        // Draw one-way exit with dashed line
-                        QPen oneWayPen = pen;
-                        oneWayPen.setStyle(Qt::DashLine);
-                        painter.setPen(oneWayPen);
-                        drawExitPath(painter, path);
+                        drawOneWayExitPath(painter, path, exitWidth, mMapperUseAntiAlias);
                     } else {
-                        // Also for a line left out: the door drawn below takes its width from this pen
-                        painter.setPen(pen);
                         // A straight custom line covers only a straight exit line; a bent one only the custom line of its way back does
                         const bool drawnByCustomLine = path.size() > 2 ? exitRoom->z() == exportZLevel && returnExitHasCustomLine(*room, exit)
                                                                        : customLineRunsStraightTo(*room, *exitRoom) || (exitRoom->z() == exportZLevel && customLineRunsStraightTo(*exitRoom, *room));
@@ -4404,24 +4415,30 @@ std::pair<bool, QString> TMapPainter::exportArea(int areaId, const QString& file
                     areaPen.setCosmetic(mMapperUseAntiAlias);
                     areaPen.setColor(mpMap->getColor(exitRoomId));
 
-                    // Draw outline first for visibility on matching backgrounds
-                    QPen outlinePen = areaPen;
-                    outlinePen.setWidthF(exitWidth + 2.0);
-                    outlinePen.setColor((mpHost->mBgColor_2.lightness() > 127) ? Qt::black : Qt::white);
-                    painter.setPen(outlinePen);
-                    painter.drawLine(exitLine);
-
-                    // Draw colored line on top
-                    painter.setPen(areaPen);
-                    painter.drawLine(exitLine);
-
-                    // Draw arrow head (same logic as original paintRoomExits lines 2298-2333)
+                    // Arrow head along the outer end of the stub (same logic as paintRoomExits)
                     QLineF arrowLine = QLineF(exitLine);
                     if (mLargeAreaExitArrows) {
                         arrowLine.setLength((finalRoomSize * 2.0) * 0.4);
                     } else {
                         arrowLine.setLength(exitWidth * 5.0);
                     }
+                    // The stub stops at the middle of the arrow head. A line running on to the tip would show past the narrowing head.
+                    QLineF stubLine = exitLine;
+                    if (exitLine.length() > 0.0) {
+                        stubLine.setP1(exitLine.pointAt(arrowLine.length() / 2.0 / exitLine.length()));
+                    }
+
+                    // Draw outline first for visibility on matching backgrounds
+                    QPen outlinePen = areaPen;
+                    outlinePen.setWidthF(exitWidth + 2.0);
+                    outlinePen.setColor((mpHost->mBgColor_2.lightness() > 127) ? Qt::black : Qt::white);
+                    painter.setPen(outlinePen);
+                    painter.drawLine(stubLine);
+
+                    // Draw colored line on top
+                    painter.setPen(areaPen);
+                    painter.drawLine(stubLine);
+
                     const QPointF arrowTip = arrowLine.p1();
                     const QPointF arrowBase = arrowLine.p2();
                     const QLineF arrowBaseLine = QLineF(arrowLine);

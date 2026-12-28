@@ -565,8 +565,9 @@ Nothing moves for the wider frame. Each rule takes the extra pixel back out of
 its padding - the fields', the buttons', the disclosure button's, the
 segments', and those of the window rules that pad a control of their own: the
 settings search field and its back buttons, the editor's search field, the
-About dialog's page buttons and its third-party toggle. Where the padding is
-nothing it goes below it: a chip's `padding: -1px` keeps the frame width its
+About dialog's page buttons and its third-party toggle, and the package
+exporter's drop zone. Where the padding is nothing it goes below it: a chip's
+`padding: -1px` keeps the frame width its
 layout is placed inside, and a mark's keeps the box and the 13px picture in it
 their size. The editor's crosses that empty a field (`editorCrossStyleSheet()`)
 have no hairline at rest, only `scmEditorCrossInset` of padding, and the frame
@@ -588,6 +589,26 @@ carries the button's padding so the focus rule's narrower one does not reach
 it. And a settings chevron row's arrow is a
 background image placed against the padding rectangle, which a stylesheet
 cannot offset, so its frame stays 1px, in the focus colour.
+
+A list or a tree on `itemRowStyleSheet()` frames the row the keyboard is on
+(`::item:focus`). Border and padding together keep their width on every side,
+the frame taking the transparent gutter's place on the leading one, and a
+chosen row's accent bar is painted over the frame's leading edge. A view whose
+own sheet pads `::item` - the editor's search results - keeps that padding,
+which outranks the rule, and its delegate lays the row out from its rectangle. Every click
+gives a view the keyboard too, and a frame left by each would read as a second
+selection, so it shows only while the keyboard drives the view:
+`showRowFocusFromKeyboard()`, called once where the view is built, sets
+`uiKeyboardFocus` on it when the keyboard arrives with a Tab, Shift+Tab or
+shortcut reason or a key is pressed while it holds the keyboard - a shortcut's
+`ShortcutOverride` counts, as the shortcut takes the key press itself - other
+than a modifier or the Windows key, and clears it on any press on its
+viewport and when code hands it the keyboard for no reason given
+(`Qt::OtherFocusReason`), since that mostly follows a click. Code acting on a
+shortcut says so: the script editor's next and previous section and its
+Ctrl+number views pass `Qt::ShortcutFocusReason`, a view reached by a click on
+the sidebar does not, and a paste opens the view of what was pasted with the
+shortcut's reason only when the tree it was pasted from showed the frame.
 
 ### A colour is shown apart from the buttons that change it
 
@@ -1194,7 +1215,8 @@ inward at both ends until the bar is pinched to nothing.
 `EditorTreeDelegate::paint()` fills the rectangle itself, over the pill the style
 has just drawn - the full height of the row, so the two ends are square, where
 the sidebar's is clipped by its own pill and rounds off. The transparent
-`border-left` stays on every row, never coloured, because it is what holds the
+`border-left` stays on every row, coloured only where the keyboard's focus
+frame takes its place, because it is what holds the
 gutter the bar stands in - the row's padding gives back what it takes, so nothing
 steps sideways when a row is chosen and the delegate's dot, chevron and mark stay
 where they were.
@@ -2607,6 +2629,11 @@ disclosure button and the two splitters it opened are hidden with their contents
 so the package's details are always on show rather than behind a button most readers never
 pressed.
 
+Tab walks the window as it is laid out - the top row, the tree, the form and then the foot -
+since `updateTabOrder()` chains the shell's own layouts rather than the `.ui` file's creation
+order, and again whenever the chip row rebuilds. The window opens in `lineEdit_packageName`,
+not at the head of the chain.
+
 | Name | What it is |
 | --- | --- |
 | `widget_newOrExistingPackageName` | The row across the top of the window, holding two controls and nothing else: `exporterStartOverButton` and then `packageList`, whose first entry starts the form off from a package that is already installed. The button stands at the leading edge and the picker at the trailing one, with a stretch between them, both over the column of fields they act on. `lineEdit_packageName` is no longer here - it is the first field of `exporterDetailsColumn`, so every field the reader fills in is read in one place - and `label_or` is hidden, since two controls side by side already say it. The row's sheet still carries `inputStyleSheet()` for the picker and `buttonStyleSheet()` for the button, and no rule of its own for the name |
@@ -2623,7 +2650,7 @@ pressed.
 | `pushButton_removeIcon` | ...and the cross that takes that picture off again, `editor-clear.svg` at the field's own height, with its words on its accessible name and its tooltip. On show only while there is a picture to take off |
 | `exporterDependencies` | The packages this one needs, as a `uiDesign::ChipRow` offering the installed ones - and the modules as well while a module is being made. It is a view over `comboBox_dependencies`, which is what the export writes into the package and stays the one record of what it needs; that box, `DependencyList` and the two buttons beside them are hidden but alive and connected, since `PackageExporterDialogTest` and `PackageExporterTest` drive them by name |
 | `exporterDescriptionHint`, `exporterAssetsHint`, `exporterAssetsDropHint` | The captions beside Description, Files and Add files |
-| `listWidget_addedFiles` | The files shipped with the package, drawn as a zone they are dropped on: the field tone, a 1px **dashed** hairline and `scmRadiusInput`. The one rule on this form that is not the input recipe's, and written in the column's own sheet for that reason - a dashed edge is the whole of what says a box takes a drop, and the recipe draws one solid hairline for every field. Its height is `fitAssetsList()`: every file plus one empty line, which is where the next drop lands and what says the list would take another, and the room for it comes off `textEdit_description` above - the two of them are the only rows of this column that flex, so what they hold between them is all there is to share. The description keeps four lines of its own font whatever the list wants; once it is down to those the list stops growing and scrolls instead. The zone is never shorter than two lines, so an empty one still reads as somewhere to drop something. Measured off the rows and the edges rather than written down: a row's height is `sizeHintForRow(0)`, and the stylesheet's dashed edge is read as the difference between the control and its viewport, since `frameWidth()` does not answer for a styled border. `widget_assets` is `QSizePolicy::Fixed` vertically for the same rule - the `.ui` file let it grow, which took a share of the column's spare room and let the zone grow without the description giving anything up |
+| `listWidget_addedFiles` | The files shipped with the package, drawn as a zone they are dropped on: the field tone, a 1px **dashed** hairline and `scmRadiusInput`, and while it holds focus the focus frame, dashed as well, its extra pixel out of the 1px padding the zone keeps at rest. An empty list draws no current row, so that frame is all that says a Tab landed on it. The one control on this form that is not the input recipe's, and written in the column's own sheet for that reason - a dashed edge is the whole of what says a box takes a drop, and the recipe draws one solid hairline for every field. Its height is `fitAssetsList()`: every file plus one empty line, which is where the next drop lands and what says the list would take another, and the room for it comes off `textEdit_description` above - the two of them are the only rows of this column that flex, so what they hold between them is all there is to share. The description keeps four lines of its own font whatever the list wants; once it is down to those the list stops growing and scrolls instead. The zone is never shorter than two lines, so an empty one still reads as somewhere to drop something. Measured off the rows and the edges rather than written down: a row's height is `sizeHintForRow(0)`, and the stylesheet's dashed edge is read as the difference between the control and its viewport, since `frameWidth()` does not answer for a styled border. `widget_assets` is `QSizePolicy::Fixed` vertically for the same rule - the `.ui` file let it grow, which took a share of the column's spare room and let the zone grow without the description giving anything up |
 | `exporterAssetsEmpty` | ...and the prompt over that zone while it is empty, laid on the list's own viewport and taken away the moment a file arrives, in `readableOn(field, disabledText, text, scmTextMinimumRatio)` |
 | `exporterFoot` | The row across the foot, on the page with a 1px `separator` on its top edge |
 | `exporterSaveCaption`, `exporterSavePath` | "Saves to" and the path the package is written to, at `fixedPitchFont()` a shade smaller and elided from its leading end to the room the row leaves it, with the whole of it on the tooltip. `lineEdit_filePath` keeps its placeholder and is hidden |
@@ -2754,6 +2781,7 @@ The editor's forms add these, which its tests reach it by:
 | `editorSegmentSide` | Which end of that pair it is, `first` or `last`, and so which corners it rounds |
 | `editorChipSystem` | A chip holding an event Mudlet raises itself, read in the quiet ink |
 | `editorListening` | The key binding field while it waits for a keystroke |
+| `uiKeyboardFocus` | Shared, not this window's: on each of the trees, as on the package exporter's tree and the package manager's list, while the keyboard rather than a click is driving it, set by `showRowFocusFromKeyboard()` - see "Keyboard focus is a frame of its own colour" |
 
 ## 4. Search over a widget tree
 
@@ -3109,15 +3137,25 @@ accent does not. Then, in both appearances - the light one with the pale blue
 set on the application, since the offscreen platform's own accent is already
 deep - the keyboard focus goes to the editor's name field, a pattern's type
 list, a check box unticked and ticked, both matching mode segments, an event
-chip, the find bar's field and one of its glyph buttons, and a push button on a
-page. Each takes a `StyleChange` while it holds
+chip, the find bar's field and one of its glyph buttons, a push button on a
+page, the trigger tree's chosen row and a search result's row. Each takes a `StyleChange` while it holds
 the focus, so a box that differs from the resting one is laid out again, and
 then the grab is measured: the frame along the middle of its top edge has to be
 `tokens.focus`, `scmFocusBorderWidth` deep and wider than the hairline, at 3:1
 on what is outside it and on the fill inside it; the control, the frame and the
 nearest control beside it have to be where they were; and no pixel inside the
 frame may change but a field's caret. The push button's frame is held against
-the page round it alone, since its face is none of the four surfaces.
+the page round it alone, since its face is none of the four surfaces, and the
+chosen row's against the pane alone, since its wash is not one either. A click on
+a tree's row leaves no frame on it, nor does the keyboard handed to the tree from
+code, a click on the sidebar or the Windows key, while a key pressed in it, the
+next section and Ctrl+1 - from another view, or its own with the tree holding the
+keyboard - bring it back; the row inks the editor gave the tree survive the
+frame's style passes. An alias pasted from the trigger tree opens the aliases
+with the frame when the keyboard was driving the trigger tree, and without it
+after a click there. The package
+exporter's and package manager's shell tests check that Tab frames their view's
+current row, that a click does not, and that their row inks survive both.
 
 **Adding a surface to the design language means adding it to both**: its files
 to `scannedFiles()` in the scan, and its window to the walk in the audit.

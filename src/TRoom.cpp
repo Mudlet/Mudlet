@@ -690,23 +690,29 @@ bool TRoom::setExitLock(int exit, bool state)
 }
 
 // For a normal exit that has just been taken away: what a stub can carry, its
-// door and lock, stays if a stub is left in its place, as the map audit has it
+// door and lock, stays if a stub is left in its place, as the map audit has it.
+// A special exit of the same name shares the door, weight and custom line.
 void TRoom::removeExitExtras(const int direction)
 {
     const QString exitKey{dirCodeToShortString(direction)};
+    const bool sharedWithSpecialExit = mSpecialExits.contains(exitKey);
     bool changed = false;
     if (!exitStubs.contains(direction)) {
-        changed |= doors.remove(exitKey) > 0;
         changed |= exitLocks.removeAll(direction) > 0;
+        if (!sharedWithSpecialExit) {
+            changed |= doors.remove(exitKey) > 0;
+        }
     }
-    changed |= exitWeights.remove(exitKey) > 0;
-    const bool lineRemoved = customLines.remove(exitKey) > 0;
-    customLinesColor.remove(exitKey);
-    customLinesStyle.remove(exitKey);
-    customLinesArrow.remove(exitKey);
-    if (lineRemoved) {
-        calcRoomDimensions();
-        changed = true;
+    if (!sharedWithSpecialExit) {
+        changed |= exitWeights.remove(exitKey) > 0;
+        const bool lineRemoved = customLines.remove(exitKey) > 0;
+        customLinesColor.remove(exitKey);
+        customLinesStyle.remove(exitKey);
+        customLinesArrow.remove(exitKey);
+        if (lineRemoved) {
+            calcRoomDimensions();
+            changed = true;
+        }
     }
     if (changed) {
         mpRoomDB->mpMap->mMapGraphNeedsUpdate = true;

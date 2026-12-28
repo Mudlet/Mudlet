@@ -4491,11 +4491,7 @@ bool mudlet::loadWindowLayout()
             }
             mRestoringLayout = false;
             // Before mIsLoadingLayout drops, so a handler run from here is still refused a nested load or a save
-            for (const auto& [context, callback] : std::exchange(mCallsAfterLayoutRestore, {})) {
-                if (context) {
-                    callback();
-                }
-            }
+            runCallsAfterDockLayout();
             mIsLoadingLayout = false;
 
             return rv;
@@ -4504,9 +4500,25 @@ bool mudlet::loadWindowLayout()
     return false;
 }
 
-void mudlet::callAfterLayoutRestore(QObject* context, std::function<void()> callback)
+void mudlet::callAfterDockLayout(QObject* context, std::function<void()> callback)
 {
-    mCallsAfterLayoutRestore.append({context, std::move(callback)});
+    if (mCallsAfterDockLayout.isEmpty()) {
+        // Nothing says when Qt has finished a layout it began itself, but it does so before the event loop runs again
+        QMetaObject::invokeMethod(this, &mudlet::runCallsAfterDockLayout, Qt::QueuedConnection);
+    }
+    mCallsAfterDockLayout.append({context, std::move(callback)});
+}
+
+void mudlet::runCallsAfterDockLayout()
+{
+    if (mRestoringLayout) {
+        return;
+    }
+    for (const auto& [context, callback] : std::exchange(mCallsAfterDockLayout, {})) {
+        if (context) {
+            callback();
+        }
+    }
 }
 
 void mudlet::commitLayoutUpdates(bool flush)
@@ -4710,6 +4722,13 @@ void mudlet::showEvent(QShowEvent* event)
             }
         });
     }
+}
+
+void mudlet::resizeEvent(QResizeEvent* event)
+{
+    QMainWindow::resizeEvent(event);
+    // Qt lays out the docks before it delivers this
+    runCallsAfterDockLayout();
 }
 
 void mudlet::hideEvent(QHideEvent* event)
@@ -4955,6 +4974,23 @@ void mudlet::closeEvent(QCloseEvent* event)
     if (modalDialogBlocksClose()) {
         qWarning() << "mudlet::closeEvent(...) WARNING - not closing while a modal dialog is open.";
         event->ignore();
+        return;
+    }
+
+    bool mapOperationRunning = false;
+    for (auto pHost : mHostManager) {
+        if (pHost->mpMap->mapOperationInProgress()) {
+            pHost->mpMap->requestMapOperationAbort();
+            mapOperationRunning = true;
+        }
+    }
+    // The operation's own event loop delivered this close, and its next turn
+    // would delete the window with the profile the operation is still using
+    if (mapOperationRunning) {
+        event->ignore();
+        QTimer::singleShot(50ms, this, [this]() {
+            close();
+        });
         return;
     }
 
@@ -6769,6 +6805,7 @@ void mudlet::slot_showMapperDialog()
     // Create a new docked mapper widget for this profile in the main window
     auto newMapDockWidget = new QDockWidget(tr("Map - %1").arg(profileName), this);
     newMapDockWidget->setObjectName(qsl("dockMap_%1_main").arg(profileName));
+    newMapDockWidget->setAttribute(Qt::WA_ShowWithoutActivating);
 
     // Store the host's default mapper temporarily so we can restore it later
     QPointer<dlgMapper> hostMapper = pMap->mapper();

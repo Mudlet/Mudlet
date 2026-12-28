@@ -972,65 +972,58 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
         });
     }
 
+    const auto showViewFromAction = [this](void (dlgTriggerEditor::*showView)()) {
+        return [this, showView]() {
+            const QScopedValueRollback focusReason(mPanelTreeFocusReason, viewActionFocusReason());
+            leaveFolderView();
+            (this->*showView)();
+        };
+    };
+
     QAction* viewTriggerAction = new QAction(QIcon(qsl(":/icons/tools-wizard.png")), tr("Triggers"), this);
     viewTriggerAction->setStatusTip(tr("Show Triggers"));
     viewTriggerAction->setToolTip(qsl("%1 (%2)").arg(tr("Show Triggers"), QKeySequence(Qt::CTRL | Qt::Key_1).toString(QKeySequence::NativeText)));
     viewTriggerAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_1));
-    connect(viewTriggerAction, &QAction::triggered, this, [this]() {
-        leaveFolderView();
-        slot_showTriggers();
-    });
+    connect(viewTriggerAction, &QAction::triggered, this, showViewFromAction(&dlgTriggerEditor::slot_showTriggers));
 
     QAction* viewAliasAction = new QAction(QIcon(qsl(":/icons/system-users.png")), tr("Aliases"), this);
     viewAliasAction->setStatusTip(tr("Show Aliases"));
     viewAliasAction->setToolTip(qsl("%1 (%2)").arg(tr("Show Aliases"), QKeySequence(Qt::CTRL | Qt::Key_2).toString(QKeySequence::NativeText)));
     viewAliasAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_2));
-    connect(viewAliasAction, &QAction::triggered, this, [this]() {
-        leaveFolderView();
-        slot_showAliases();
-    });
+    connect(viewAliasAction, &QAction::triggered, this, showViewFromAction(&dlgTriggerEditor::slot_showAliases));
 
     QAction* viewScriptsAction = new QAction(QIcon(qsl(":/icons/document-properties.png")), tr("Scripts"), this);
     viewScriptsAction->setStatusTip(tr("Show Scripts"));
     viewScriptsAction->setToolTip(qsl("%1 (%2)").arg(tr("Show Scripts"), QKeySequence(Qt::CTRL | Qt::Key_3).toString(QKeySequence::NativeText)));
     viewScriptsAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_3));
-    connect(viewScriptsAction, &QAction::triggered, this, [this]() {
-        leaveFolderView();
-        slot_showScripts();
-    });
+    connect(viewScriptsAction, &QAction::triggered, this, showViewFromAction(&dlgTriggerEditor::slot_showScripts));
 
     QAction* showTimersAction = new QAction(QIcon(qsl(":/icons/chronometer.png")), tr("Timers"), this);
     showTimersAction->setStatusTip(tr("Show Timers"));
     showTimersAction->setToolTip(qsl("%1 (%2)").arg(tr("Show Timers"), QKeySequence(Qt::CTRL | Qt::Key_4).toString(QKeySequence::NativeText)));
     showTimersAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_4));
-    connect(showTimersAction, &QAction::triggered, this, [this]() {
-        leaveFolderView();
-        slot_showTimers();
-    });
+    connect(showTimersAction, &QAction::triggered, this, showViewFromAction(&dlgTriggerEditor::slot_showTimers));
 
     QAction* viewKeysAction = new QAction(QIcon(qsl(":/icons/preferences-desktop-keyboard.png")), tr("Keys"), this);
     viewKeysAction->setStatusTip(tr("Show Keybindings"));
     viewKeysAction->setToolTip(qsl("%1 (%2)").arg(tr("Show Keybindings"), QKeySequence(Qt::CTRL | Qt::Key_5).toString(QKeySequence::NativeText)));
     viewKeysAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_5));
-    connect(viewKeysAction, &QAction::triggered, this, [this]() {
-        leaveFolderView();
-        slot_showKeys();
-    });
+    connect(viewKeysAction, &QAction::triggered, this, showViewFromAction(&dlgTriggerEditor::slot_showKeys));
 
     QAction* viewVarsAction = new QAction(QIcon(qsl(":/icons/variables.png")), tr("Variables"), this);
     viewVarsAction->setStatusTip(tr("Show Variables"));
     viewVarsAction->setToolTip(qsl("%1 (%2)").arg(tr("Show Variables"), QKeySequence(Qt::CTRL | Qt::Key_6).toString(QKeySequence::NativeText)));
     viewVarsAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_6));
-    connect(viewVarsAction, &QAction::triggered, this, &dlgTriggerEditor::slot_showVariables);
+    connect(viewVarsAction, &QAction::triggered, this, [this]() {
+        const QScopedValueRollback focusReason(mPanelTreeFocusReason, viewActionFocusReason());
+        slot_showVariables();
+    });
 
     QAction* viewActionAction = new QAction(QIcon(qsl(":/icons/bookmarks.png")), tr("Buttons"), this);
     viewActionAction->setStatusTip(tr("Show Buttons"));
     viewActionAction->setToolTip(qsl("%1 (%2)").arg(tr("Show Buttons"), QKeySequence(Qt::CTRL | Qt::Key_7).toString(QKeySequence::NativeText)));
     viewActionAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_7));
-    connect(viewActionAction, &QAction::triggered, this, [this]() {
-        leaveFolderView();
-        slot_showActions();
-    });
+    connect(viewActionAction, &QAction::triggered, this, showViewFromAction(&dlgTriggerEditor::slot_showActions));
 
     //: Row of the editor's sidebar that shows every item type together, grouped by folder
     mpViewFoldersAction = new QAction(tr("Folders"), this);
@@ -1074,7 +1067,8 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
 
     // Text and tooltip of this and the three below follow the view: see updateEditorItemActionToolTips()
     mAddItem = new QAction(QIcon(qsl(":/icons/document-new.png")), QString(), this);
-    mAddItem->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    // Window-wide, unlike Delete: focus is often in the code or the form, and neither edbee nor a field takes Ctrl+N or Ctrl+Shift+N
+    mAddItem->setShortcutContext(Qt::WindowShortcut);
     mAddItem->setShortcut(QKeySequence(QKeySequence::New));
     frame_left->addAction(mAddItem);
     connect(mAddItem, &QAction::triggered, this, &dlgTriggerEditor::slot_addNewItem);
@@ -1086,14 +1080,10 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     connect(mDeleteItem, &QAction::triggered, this, &dlgTriggerEditor::slot_deleteItemOrGroup);
 
     mAddGroup = new QAction(QIcon(qsl(":/icons/folder-new.png")), QString(), this);
-    mAddGroup->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    mAddGroup->setShortcutContext(Qt::WindowShortcut);
     mAddGroup->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
     frame_left->addAction(mAddGroup);
     connect(mAddGroup, &QAction::triggered, this, &dlgTriggerEditor::slot_addNewGroup);
-
-    // A grab leaves focus on the binding field, outside frame_left, and the next key is often added straight after
-    mpKeysMainArea->lineEdit_key_binding->addAction(mAddItem);
-    mpKeysMainArea->lineEdit_key_binding->addAction(mAddGroup);
 
     // 'Save Item' does not see to be translated as it is only ever used programmatically and not visible to the player
     mSaveItem = new QAction(QIcon(qsl(":/icons/document-save-as.png")), qsl("Save Item"), this);
@@ -1514,6 +1504,16 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     connect(treeWidget_actions, &TTreeWidget::itemMoved, this, &dlgTriggerEditor::slot_itemMoved);
     connect(treeWidget_actions, &TTreeWidget::batchMoveStarted, this, &dlgTriggerEditor::slot_batchMoveStarted);
     connect(treeWidget_actions, &TTreeWidget::batchMoveEnded, this, &dlgTriggerEditor::slot_batchMoveEnded);
+    for (auto [pTree, view] : {std::pair{treeWidget_triggers, EditorViewType::cmTriggerView},
+                               std::pair{treeWidget_aliases, EditorViewType::cmAliasView},
+                               std::pair{treeWidget_timers, EditorViewType::cmTimerView},
+                               std::pair{treeWidget_scripts, EditorViewType::cmScriptView},
+                               std::pair{treeWidget_keys, EditorViewType::cmKeysView},
+                               std::pair{treeWidget_actions, EditorViewType::cmActionView}}) {
+        pTree->setMoveGuard([this, view](QTreeWidgetItem* pItem, QTreeWidgetItem* pNewParent) {
+            return moveIntoModuleRefusal(view, pItem, pNewParent);
+        });
+    }
     connect(treeWidget_variables, &QTreeWidget::itemClicked, this, &dlgTriggerEditor::slot_variableSelected);
     connect(treeWidget_variables, &QTreeWidget::itemChanged, this, &dlgTriggerEditor::slot_variableChanged);
     connect(treeWidget_variables, &QTreeWidget::itemSelectionChanged, this, &dlgTriggerEditor::slot_treeSelectionChanged);
@@ -3888,10 +3888,10 @@ void dlgTriggerEditor::focusPanelTree(QWidget* pTreeWidget)
         return;
     }
     if (mpWidget_itemTreesPane && !mpWidget_itemTreesPane->isVisibleTo(searchSplitter)) {
-        treeWidget_searchResults->setFocus();
+        treeWidget_searchResults->setFocus(mPanelTreeFocusReason);
         return;
     }
-    pTreeWidget->setFocus();
+    pTreeWidget->setFocus(mPanelTreeFocusReason);
 }
 
 void dlgTriggerEditor::searchVariables(const QString& text)
@@ -5728,6 +5728,10 @@ void dlgTriggerEditor::moveCurrentItem(const KeyboardMove move)
         if (!pAbove || !(folderItem(view, pAbove->data(0, Qt::UserRole).toInt()) || (view == EditorViewType::cmTriggerView && pAbove->childCount() > 0))) {
             //: Screen reader announcement when the editor's Move Into Group Above shortcut is used on an item with no group just above it; %1 is the item's name
             mudlet::self()->announce(tr("There is no group just above %1").arg(pItem->text(0)), QString(), true);
+            return;
+        }
+        if (const QString refusal = moveIntoModuleRefusal(view, pItem, pAbove); !refusal.isEmpty()) {
+            mudlet::self()->announce(refusal, QString(), true);
             return;
         }
         pLandmark = pAbove;
@@ -9708,8 +9712,8 @@ void dlgTriggerEditor::slot_toggleVariableKept(const Qt::CheckState keptWhenPres
         return;
     }
     VarUnit* vu = mpHost->getLuaInterface()->getVarUnit();
-    // A kept table holding a member no save can write never reads ticked, so once everything else under it is kept
-    // its dash is as far as ticking goes, and a press unticks it
+    // Boxes drawn before Lua changed can leave a table partly ticked while everything under it a save can write is
+    // kept, and a press then unticks it
     if (keptWhenPressed == Qt::Checked || (keptWhenPressed == Qt::PartiallyChecked && treeWidget_variables->keptWithAllItCanSave(vu, pItem))) {
         untickVariable(pItem);
         return;
@@ -9894,8 +9898,9 @@ void dlgTriggerEditor::slot_variableSelected(QTreeWidgetItem* pItem)
     case LUA_TTABLE:
         mpSourceEditorArea->hide();
         mpSourceEditorEdbee->setEnabled(false);
-        // Only allow the type to be changed away from a table if it is empty:
-        mpVarsMainArea->comboBox_variable_value_type->setEnabled(!(pItem->childCount() > 0));
+        // Only allow the type to be changed away from a table if it is empty - a
+        // table listed elsewhere or left unread is not, though it has no rows
+        mpVarsMainArea->comboBox_variable_value_type->setEnabled(!pItem->childCount() && !var->sameTableAs && !var->contentsUnread);
         // index 4 = "table"
         mpVarsMainArea->comboBox_variable_value_type->setCurrentIndex(4);
         break;
@@ -11699,6 +11704,14 @@ void dlgTriggerEditor::changeView(EditorViewType view)
     }
     hideFolderGroup();
     const bool showTypeTree = !mFolderViewActive;
+    // Hidden while it has the keyboard, a tree has Qt pass that on as a Tab, which shows the next tree's focus frame
+    if (QTreeWidget* pNextTree = showTypeTree ? treeForView(view) : mpFolderTree; pNextTree) {
+        const QWidget* pFocus = QApplication::focusWidget();
+        if (pFocus && pFocus != pNextTree && mpWidget_itemTreesPane->isAncestorOf(pFocus) && qobject_cast<const QTreeWidget*>(pFocus)) {
+            pNextTree->setVisible(true);
+            pNextTree->setFocus(mPanelTreeFocusReason);
+        }
+    }
     mpFolderTree->setVisible(mFolderViewActive);
 
     mpActionsMainArea->setVisible(view == EditorViewType::cmActionView);
@@ -13189,17 +13202,18 @@ void dlgTriggerEditor::slot_toggleCentralDebugConsole()
     mudlet::self()->refreshTabBar();
 }
 
+// Ctrl+Tab and Ctrl+Shift+Tab give a tree the shortcut's reason, or it hides its focus frame as after a click
 void dlgTriggerEditor::slot_nextSection()
 {
     // Hidden widgets still take focus, and typing there would edit the item a merged folder hides
     if (!mFolderGroupKey.isEmpty()) {
-        mpFolderTree->setFocus();
+        mpFolderTree->setFocus(Qt::ShortcutFocusReason);
         return;
     }
     switch (mCurrentView) {
     case EditorViewType::cmTriggerView:
         if (qsl("edbee::TextEditorComponent").compare(QApplication::focusWidget()->metaObject()->className()) == 0) {
-            sectionTree(treeWidget_triggers)->setFocus();
+            sectionTree(treeWidget_triggers)->setFocus(Qt::ShortcutFocusReason);
             return;
         }
         if (sectionTree(treeWidget_triggers)->hasFocus()) {
@@ -13225,7 +13239,7 @@ void dlgTriggerEditor::slot_nextSection()
         break;
     case EditorViewType::cmTimerView:
         if (qsl("edbee::TextEditorComponent").compare(QApplication::focusWidget()->metaObject()->className()) == 0) {
-            sectionTree(treeWidget_timers)->setFocus();
+            sectionTree(treeWidget_timers)->setFocus(Qt::ShortcutFocusReason);
             return;
         }
         if (sectionTree(treeWidget_timers)->hasFocus()) {
@@ -13241,7 +13255,7 @@ void dlgTriggerEditor::slot_nextSection()
         break;
     case EditorViewType::cmAliasView:
         if (QString("edbee::TextEditorComponent").compare(QApplication::focusWidget()->metaObject()->className()) == 0) {
-            sectionTree(treeWidget_aliases)->setFocus();
+            sectionTree(treeWidget_aliases)->setFocus(Qt::ShortcutFocusReason);
             return;
         }
         if (sectionTree(treeWidget_aliases)->hasFocus()) {
@@ -13257,7 +13271,7 @@ void dlgTriggerEditor::slot_nextSection()
         break;
     case EditorViewType::cmScriptView:
         if (qsl("edbee::TextEditorComponent").compare(QApplication::focusWidget()->metaObject()->className()) == 0) {
-            sectionTree(treeWidget_scripts)->setFocus();
+            sectionTree(treeWidget_scripts)->setFocus(Qt::ShortcutFocusReason);
             return;
         }
         if (sectionTree(treeWidget_scripts)->hasFocus()) {
@@ -13278,7 +13292,7 @@ void dlgTriggerEditor::slot_nextSection()
         break;
     case EditorViewType::cmActionView:
         if (qsl("edbee::TextEditorComponent").compare(QApplication::focusWidget()->metaObject()->className()) == 0) {
-            sectionTree(treeWidget_actions)->setFocus();
+            sectionTree(treeWidget_actions)->setFocus(Qt::ShortcutFocusReason);
             return;
         }
         if (sectionTree(treeWidget_actions)->hasFocus()) {
@@ -13294,7 +13308,7 @@ void dlgTriggerEditor::slot_nextSection()
         break;
     case EditorViewType::cmKeysView:
         if (qsl("edbee::TextEditorComponent").compare(QApplication::focusWidget()->metaObject()->className()) == 0) {
-            sectionTree(treeWidget_keys)->setFocus();
+            sectionTree(treeWidget_keys)->setFocus(Qt::ShortcutFocusReason);
             return;
         }
         if (sectionTree(treeWidget_keys)->hasFocus()) {
@@ -13310,7 +13324,7 @@ void dlgTriggerEditor::slot_nextSection()
         break;
     case EditorViewType::cmVarsView:
         if (qsl("edbee::TextEditorComponent").compare(QApplication::focusWidget()->metaObject()->className()) == 0) {
-            treeWidget_variables->setFocus();
+            treeWidget_variables->setFocus(Qt::ShortcutFocusReason);
             return;
         }
         if (treeWidget_variables->hasFocus()) {
@@ -13329,10 +13343,11 @@ void dlgTriggerEditor::slot_nextSection()
     }
 }
 
+// The trees take Qt::ShortcutFocusReason here too, for the same reason as in slot_nextSection()
 void dlgTriggerEditor::slot_previousSection()
 {
     if (!mFolderGroupKey.isEmpty()) {
-        mpFolderTree->setFocus();
+        mpFolderTree->setFocus(Qt::ShortcutFocusReason);
         return;
     }
     switch (mCurrentView) {
@@ -13353,7 +13368,7 @@ void dlgTriggerEditor::slot_previousSection()
         }
         for (auto child : mpTriggersMainArea->findChildren<QWidget*>()) {
             if (child->hasFocus()) {
-                sectionTree(treeWidget_triggers)->setFocus();
+                sectionTree(treeWidget_triggers)->setFocus(Qt::ShortcutFocusReason);
                 return;
             }
         }
@@ -13369,7 +13384,7 @@ void dlgTriggerEditor::slot_previousSection()
         }
         for (auto child : mpTimersMainArea->findChildren<QWidget*>()) {
             if (child->hasFocus()) {
-                sectionTree(treeWidget_timers)->setFocus();
+                sectionTree(treeWidget_timers)->setFocus(Qt::ShortcutFocusReason);
                 return;
             }
         }
@@ -13385,7 +13400,7 @@ void dlgTriggerEditor::slot_previousSection()
         }
         for (auto child : mpAliasMainArea->findChildren<QWidget*>()) {
             if (child->hasFocus()) {
-                sectionTree(treeWidget_aliases)->setFocus();
+                sectionTree(treeWidget_aliases)->setFocus(Qt::ShortcutFocusReason);
                 return;
             }
         }
@@ -13405,7 +13420,7 @@ void dlgTriggerEditor::slot_previousSection()
         }
         for (auto child : mpScriptsMainArea->findChildren<QWidget*>()) {
             if (child->hasFocus()) {
-                sectionTree(treeWidget_scripts)->setFocus();
+                sectionTree(treeWidget_scripts)->setFocus(Qt::ShortcutFocusReason);
                 return;
             }
         }
@@ -13421,7 +13436,7 @@ void dlgTriggerEditor::slot_previousSection()
         }
         for (auto child : mpActionsMainArea->findChildren<QWidget*>()) {
             if (child->hasFocus()) {
-                sectionTree(treeWidget_actions)->setFocus();
+                sectionTree(treeWidget_actions)->setFocus(Qt::ShortcutFocusReason);
                 return;
             }
         }
@@ -13437,7 +13452,7 @@ void dlgTriggerEditor::slot_previousSection()
         }
         for (auto child : mpKeysMainArea->findChildren<QWidget*>()) {
             if (child->hasFocus()) {
-                sectionTree(treeWidget_keys)->setFocus();
+                sectionTree(treeWidget_keys)->setFocus(Qt::ShortcutFocusReason);
                 return;
             }
         }
@@ -13453,7 +13468,7 @@ void dlgTriggerEditor::slot_previousSection()
         }
         for (auto child : mpVarsMainArea->findChildren<QWidget*>()) {
             if (child->hasFocus()) {
-                treeWidget_variables->setFocus();
+                treeWidget_variables->setFocus(Qt::ShortcutFocusReason);
                 return;
             }
         }
@@ -14203,6 +14218,9 @@ void dlgTriggerEditor::placePastedItems(EditorViewType itemType, const QList<int
 
 void dlgTriggerEditor::slot_pasteXml()
 {
+    // The tree of what was pasted takes the keyboard the way the tree it was pasted from held it
+    const QWidget* pFocus = QApplication::focusWidget();
+    const QScopedValueRollback focusReason(mPanelTreeFocusReason, pFocus && pFocus->property(uiDesign::scmProp_keyboardFocus).toBool() ? Qt::ShortcutFocusReason : Qt::OtherFocusReason);
     XMLimport reader(mpHost);
 
     switch (resolveCurrentView()) {
@@ -17346,6 +17364,12 @@ bool dlgTriggerEditor::sidebarRowChosenByKeyboard() const
     return mpListWidget_editorSidebar->hasFocus() && !mEditorSidebarMouseDown;
 }
 
+// A view action is either a click on the sidebar or its own Ctrl+number shortcut; a row arrowed to keeps the keyboard
+Qt::FocusReason dlgTriggerEditor::viewActionFocusReason() const
+{
+    return mEditorSidebarMouseDown ? Qt::OtherFocusReason : Qt::ShortcutFocusReason;
+}
+
 // Errors, Statistics and Debug are actions, not views: they run here and the chosen row goes back to the view on show
 void dlgTriggerEditor::slot_editorSidebarItemActivated(QListWidgetItem* pItem)
 {
@@ -17563,6 +17587,7 @@ void dlgTriggerEditor::setupEditorPanel()
         pTreeWidget->setAllColumnsShowFocus(false);
         // Or a bar coming in narrows every row: the trailing counts move left and names are cut sooner
         uiDesign::keepRoomForVerticalScrollBar(pTreeWidget);
+        uiDesign::showRowFocusFromKeyboard(pTreeWidget);
     }
 
     treeWidget_searchResults->setObjectName(qsl("editorSearchResults"));
@@ -20353,6 +20378,88 @@ QString dlgTriggerEditor::moduleOfMasterFolder(const EditorViewType view, const 
         break;
     }
     return {};
+}
+
+QString dlgTriggerEditor::moduleLoadedFrom(const EditorViewType view, const int id) const
+{
+    switch (view) {
+    case EditorViewType::cmTriggerView:
+        if (auto* pTrigger = mpHost->getTriggerUnit()->getTrigger(id)) {
+            return pTrigger->mLoadedFromModule;
+        }
+        break;
+    case EditorViewType::cmAliasView:
+        if (auto* pAlias = mpHost->getAliasUnit()->getAlias(id)) {
+            return pAlias->mLoadedFromModule;
+        }
+        break;
+    case EditorViewType::cmScriptView:
+        if (auto* pScript = mpHost->getScriptUnit()->getScript(id)) {
+            return pScript->mLoadedFromModule;
+        }
+        break;
+    case EditorViewType::cmTimerView:
+        if (auto* pTimer = mpHost->getTimerUnit()->getTimer(id)) {
+            return pTimer->mLoadedFromModule;
+        }
+        break;
+    case EditorViewType::cmKeysView:
+        if (auto* pKey = mpHost->getKeyUnit()->getKey(id)) {
+            return pKey->mLoadedFromModule;
+        }
+        break;
+    case EditorViewType::cmActionView:
+        if (auto* pAction = mpHost->getActionUnit()->getAction(id)) {
+            return pAction->mLoadedFromModule;
+        }
+        break;
+    case EditorViewType::cmVarsView:
+    case EditorViewType::cmUnknownView:
+        break;
+    }
+    return {};
+}
+
+// Nothing rewrites the file of a module that is not synced, and the profile save leaves out what sits in a
+// module's folder, so an item moved in from anywhere but that file would be saved nowhere
+QString dlgTriggerEditor::moveIntoModuleRefusal(const EditorViewType view, QTreeWidgetItem* pItem, QTreeWidgetItem* pNewParent) const
+{
+    // A module's folder, or one of its items moved out of it, is a row straight under the tree's heading
+    QTreeWidgetItem* pTop = pNewParent;
+    while (pTop && pTop->parent() && pTop->parent()->parent()) {
+        pTop = pTop->parent();
+    }
+    if (!pItem || !pTop || !pTop->parent()) {
+        return {};
+    }
+    const int topID = pTop->data(0, Qt::UserRole).toInt();
+    QString moduleName = moduleOfMasterFolder(view, topID);
+    if (moduleName.isEmpty()) {
+        // Only an item its unsynced module's file still holds keeps this name at the top level
+        moduleName = moduleLoadedFrom(view, topID);
+    }
+    if (moduleName.isEmpty() || mpHost->moduleSavesBack(moduleName)) {
+        return {};
+    }
+    // A folder of the module may have taken in other items while it was elsewhere, which the module's file does not hold
+    std::function<bool(QTreeWidgetItem*)> heldByModuleFile = [&](QTreeWidgetItem* pRow) {
+        if (moduleLoadedFrom(view, pRow->data(0, Qt::UserRole).toInt()) != moduleName) {
+            return false;
+        }
+        for (int i = 0, total = pRow->childCount(); i < total; ++i) {
+            if (!heldByModuleFile(pRow->child(i))) {
+                return false;
+            }
+        }
+        return true;
+    };
+    if (heldByModuleFile(pItem)) {
+        return {};
+    }
+    //: Shown when the user tries to move an item into the folder of a module that is not synced; %1 is the item's name, %2 the module's
+    return tr("%1 can't be moved into the module \"%2\": the module is not set to sync, so the item would not be saved. "
+              "Turn on Sync for the module in the Module Manager first.")
+            .arg(pItem->text(0), moduleName);
 }
 
 void dlgTriggerEditor::offerToUninstallModule(const QString& moduleName)

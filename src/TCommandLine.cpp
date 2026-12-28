@@ -43,15 +43,19 @@
 #include <hunspell/hunspell.h>
 
 #include <QAbstractTextDocumentLayout>
+#include <QDragLeaveEvent>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMimeData>
 #include <QResizeEvent>
+#include <QScopedValueRollback>
 #include <QScrollBar>
 #include <QStyleOptionFrame>
 #include <QtMath>
 #include <QTextBlock>
+#include <QTextLayout>
 #include <QTimer>
 #include <algorithm>
 #include <chrono>
@@ -96,6 +100,43 @@ void setSpellCheckFormat(QTextCursor& cursor, const QTextCharFormat& format)
     }
     cursor.setCharFormat(format);
 }
+
+// Inside an edit block QTextDocument holds back relayout until the block closes, yet Qt asks where the caret is
+// straight after inserting, and lines laid out for the old text have none for a caret past its old end
+class EditBlockSafeLayout : public QPlainTextDocumentLayout
+{
+public:
+    using QPlainTextDocumentLayout::QPlainTextDocumentLayout;
+
+    QRectF blockBoundingRect(const QTextBlock& block) const override
+    {
+        QTextLayout* layout = block.layout();
+        if (mRelayingOut || !layout || layout->lineCount() == 0) {
+            return QPlainTextDocumentLayout::blockBoundingRect(block);
+        }
+        const QTextLine lastLine = layout->lineAt(layout->lineCount() - 1);
+        if (lastLine.textStart() + lastLine.textLength() == block.length() - 1 + layout->preeditAreaText().size()) {
+            return QPlainTextDocumentLayout::blockBoundingRect(block);
+        }
+        // The base lays out only a block with no lines
+        layout->clearLayout();
+        const QRectF rect = QPlainTextDocumentLayout::blockBoundingRect(block);
+        // The held-back relayout will find the height unchanged and repaint no more than the block
+        emit const_cast<EditBlockSafeLayout*>(this)->update();
+        return rect;
+    }
+
+protected:
+    void documentChanged(int from, int charsRemoved, int charsAdded) override
+    {
+        // The base reads the old height off the old lines to tell whether to repaint everything below
+        const QScopedValueRollback relayingOut(mRelayingOut, true);
+        QPlainTextDocumentLayout::documentChanged(from, charsRemoved, charsAdded);
+    }
+
+private:
+    bool mRelayingOut = false;
+};
 } // namespace
 
 TCommandLine::TCommandLine(Host* pHost, const QString& name, enums::CommandLineType type, TConsole* pConsole, QWidget* parent)
@@ -113,6 +154,9 @@ TCommandLine::TCommandLine(Host* pHost, const QString& name, enums::CommandLineT
     setBackgroundRole(QPalette::Base);
     setFocusPolicy(Qt::StrongFocus);
 
+    auto* pLayout = new EditBlockSafeLayout(document());
+    pLayout->setPaintDevice(viewport());
+    document()->setDocumentLayout(pLayout);
     setFont(mpConsole->font());
     document()->setDocumentMargin(2);
     connect(document(), &QTextDocument::contentsChange, this, &TCommandLine::slot_contentsChange);
@@ -1436,6 +1480,19 @@ void TCommandLine::mouseReleaseEvent(QMouseEvent* event)
     // menu handling - and which accepts the event:
     QPlainTextEdit::mouseReleaseEvent(event);
     mudlet::self()->activateProfile(mpHost);
+}
+
+// QPlainTextEdit's only timer is its drag-select autoscroll, and a text drag takes the release that would stop it; each
+// tick then starts another drag, and closing the profile inside that drag's event loop deletes this widget under Qt.
+void TCommandLine::timerEvent(QTimerEvent* event)
+{
+    if (!(QGuiApplication::mouseButtons() & Qt::LeftButton)) {
+        // Stops the timer without the selection and cursor changes a faked release would make
+        QDragLeaveEvent stopAutoScroll;
+        QPlainTextEdit::dragLeaveEvent(&stopAutoScroll);
+        return;
+    }
+    QPlainTextEdit::timerEvent(event);
 }
 
 void TCommandLine::enterCommand(QKeyEvent* event)
