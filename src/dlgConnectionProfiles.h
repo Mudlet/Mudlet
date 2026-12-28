@@ -235,6 +235,7 @@ private:
     // Runs the load that Connect or Offline queued while the keychain was busy, and reports
     // whether there was one - the dialog is on its way out when there was
     bool completePendingProfileLoad(const QString& profileName);
+    void hideAndLoadProfile(bool alsoConnect);
     // Drops a queued load that nothing is going to complete, and gives the dialog its buttons back
     // unless a copy is still waiting on a read
     void abandonPendingProfileLoad();
@@ -306,6 +307,9 @@ private:
     bool mPendingConnect = false;      // Whether to connect (true) or just load (false)
     QString mKeychainOperationProfile; // Whose password a keychain read is fetching, if any
     bool mKeychainWaitShown = false;   // Whether the dialog is showing the keychain wait
+    // Hiding the dialog does not stop a click still queued for its window reaching Connect or Offline:
+    // a second load run from it would close the dialog, deleting it under the first
+    bool mProfileLoadStarted = false;
     // Whose password load arrived while that read was in flight, to run once it answers
     QString mDeferredPasswordLoadProfile;
     // The copy action waiting for the read of mPendingCopyProfile's password, if any
