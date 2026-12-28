@@ -1573,6 +1573,18 @@ describe("Tests functionality of Geyser.Gauge", function()
         .. "border-bottom-right-radius: 0px 0px; border-bottom-left-radius: 5px 10px;", getLabelStyleSheet("ggsRoundCorners_front"))
     end)
 
+    it("lets a later radius override an earlier one", function()
+      local gauge = track(Geyser.Gauge:new({name = "ggsRoundOrder", x = 0, y = 0, width = 200, height = 40}))
+      local fits = "border-radius: 20px; border-radius: 2px;"
+      gauge.front:setStyleSheet(fits)
+      gauge:setValue(5)
+      assert.are.equal(fits, getLabelStyleSheet("ggsRoundOrder_front"))
+      local shorthandLast = "border-top-left-radius: 2px; border-radius: 10px;"
+      gauge.front:setStyleSheet(shorthandLast)
+      gauge:setValue(4)
+      assert.are.equal(shorthandLast .. ";\n" .. fitted(4, 10), getLabelStyleSheet("ggsRoundOrder_front"))
+    end)
+
     it("refits the rounding when the gauge is resized", function()
       local gauge = track(Geyser.Gauge:new({name = "ggsRoundResize", x = 0, y = 0, width = 200, height = 40}))
       gauge.front:setStyleSheet(rounded)

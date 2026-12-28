@@ -47,6 +47,14 @@ local function withoutComments(css)
   return (css:gsub("/%*.-%*/", ""))
 end
 
+-- "!important" marks the declaration's priority and is not part of its value.
+-- Lower casing lets an upper case unit be read and costs nothing else: every
+-- part of these values that is kept is a number or a unit.
+local function bareValue(value)
+  value = value:lower():gsub("!%s*important", "")
+  return value:match("^%s*(.-)%s*$")
+end
+
 -- Finds the value of a CSS declaration. The property has to start a word of its
 -- own, or "qproperty-margin" would be read as a margin, and the value ends at a
 -- block brace as well as at a semicolon, so an unterminated
@@ -62,11 +70,7 @@ local function cssValue(css, property)
   if not value then
     return nil
   end
-  -- "!important" marks the declaration's priority and is not part of its value.
-  -- Lower casing lets an upper case unit be read and costs nothing else: every
-  -- part of these values that is kept is a number or a unit.
-  value = value:lower():gsub("!%s*important", "")
-  return value:match("^%s*(.-)%s*$")
+  return bareValue(value)
 end
 
 -- Reads a one to four value CSS box shorthand into its four sides.
@@ -515,23 +519,22 @@ local function cornerRadii(css)
   if css:find("[{}]") or css:find("/*", 1, true) then
     return nil
   end
-  local shorthand = cssValue(css, "border-radius")
-  local whole = shorthand and radiusLengths(shorthand)
-  if shorthand and not whole then
-    return nil
-  end
-  local radii, rounded = {}, false
-  for i, corner in ipairs(corners) do
-    local value = cssValue(css, "border-" .. corner .. "-radius")
-    local lengths = whole or {0, 0}
-    if value then
-      lengths = radiusLengths(value)
-      if not lengths then
-        return nil
+  local radii = {{0, 0}, {0, 0}, {0, 0}, {0, 0}}
+  -- a later declaration overrides an earlier one, shorthand or not
+  for name, value in css:gmatch("%f[%w%-]border%-([%w%-]*)radius%s*:%s*([^;{}]+)") do
+    local lengths = radiusLengths(bareValue(value))
+    if not lengths then
+      return nil
+    end
+    for i, corner in ipairs(corners) do
+      if name == "" or name == corner .. "-" then
+        radii[i] = lengths
       end
     end
-    radii[i] = lengths
-    rounded = rounded or lengths[1] > 0 or lengths[2] > 0
+  end
+  local rounded = false
+  for i = 1, #corners do
+    rounded = rounded or radii[i][1] > 0 or radii[i][2] > 0
   end
   if not rounded then
     return nil
