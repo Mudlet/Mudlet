@@ -124,6 +124,7 @@ public:
     void initializeCaret();
     // Any move but Up, Down, PageUp and PageDown picks a column, so it drops the one they keep for a longer line
     void setCaretPosition(int line, int column, bool keepBankedColumn = false);
+    bool caretShown() const;
     // Onto the first or the last link, where Tab leaving the script buttons lands; nowhere new with no links
     void moveCaretToLink(bool first);
     QString linkAnnouncement(int linkIndex) const;
@@ -146,6 +147,8 @@ public:
     // previous column value so that we can return to it if the next line is
     // long enough again.
     int mOldCaretColumn = 0;
+    // Unset until the caret is first placed, so a pane with its own caret starts on the latest line
+    bool mCaretPlaced = false;
 
     friend class AnalyseCharactersTest;
     friend class ConsoleSearchBarTest;
@@ -213,6 +216,7 @@ private slots:
     void slot_showSelectionAnalysis();
 
 private:
+    bool ownsCaret() const;
     int mainWindowRows() const;
     void applyPendingScrollBarUpdate();
     void followTrimsWithDirtyLines();
