@@ -1012,6 +1012,30 @@ private slots:
         dlg->deleteLater();
     }
 
+    // The wait hands Offline back just before the queued load hides the dialog, so a click queued
+    // for it lands in the processEvents() that hiding makes, and must not start a load of its own
+    void test_aClickLandingAsTheQueuedLoadRunsStartsNoOther()
+    {
+        auto* dlg = new dlgConnectionProfiles(mudlet::self());
+        const QPointer<dlgConnectionProfiles> guard = dlg;
+        auto cleanup = qScopeGuard([&guard]() {
+            delete guard.data();
+        });
+        queueLoad(dlg, mProfileName, false);
+        dlg->mKeychainOperationProfile.clear();
+        // loadProfile() returns at once on an empty name, which keeps this from starting a real profile
+        {
+            const QSignalBlocker blocker(dlg->profile_name_entry);
+            dlg->profile_name_entry->clear();
+        }
+        QSignalSpy accepts(dlg, &QDialog::accepted);
+        QVERIFY(accepts.isValid());
+        QTimer::singleShot(0ms, dlg, &dlgConnectionProfiles::slot_load);
+
+        QVERIFY2(dlg->completePendingProfileLoad(mProfileName), "The queued load did not run");
+        QCOMPARE(accepts.count(), 1);
+    }
+
     // Must stay last: the queued load closes the dialog the other tests need.
     void test_pendingKeychainReadKeepsTheDialogUp()
     {
