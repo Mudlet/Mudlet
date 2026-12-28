@@ -2458,15 +2458,17 @@ void TTextEdit::contextMenuEvent(QContextMenuEvent* event)
     static const QRegularExpression profileTag(qsl("^\\[(?:[A-Z]|\\?|\\x{2731})\\]\\s*"));
     selection.remove(profileTag);
 
-    QMenu menu(this);
+    // On the heap: a script can destroy this window while the menu is open
+    auto* menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
 
-    auto* pActionCopy = menu.addAction(tr("Copy"));
+    auto* pActionCopy = menu->addAction(tr("Copy"));
     pActionCopy->setEnabled(!selection.isEmpty());
     connect(pActionCopy, &QAction::triggered, this, &TTextEdit::slot_copySelectionToClipboard);
 
     if (!selection.isEmpty()) {
         //: Central Debug Console right-click action, %1 is the text the user selected
-        auto* pActionFilter = menu.addAction(tr("Show only lines containing \"%1\"").arg(selection.left(40)));
+        auto* pActionFilter = menu->addAction(tr("Show only lines containing \"%1\"").arg(selection.left(40)));
         connect(pActionFilter, &QAction::triggered, this, [selection]() {
             TDebug::setTextFilter(selection, TDebug::textFilterCaseSensitivity());
             if (mudlet::smpDebugFilterBar) {
@@ -2476,7 +2478,7 @@ void TTextEdit::contextMenuEvent(QContextMenuEvent* event)
     }
 
     if (!TDebug::textFilter().isEmpty()) {
-        auto* pActionClearFilter = menu.addAction(tr("Stop filtering by text"));
+        auto* pActionClearFilter = menu->addAction(tr("Stop filtering by text"));
         connect(pActionClearFilter, &QAction::triggered, this, []() {
             TDebug::setTextFilter(QString(), TDebug::textFilterCaseSensitivity());
             if (mudlet::smpDebugFilterBar) {
@@ -2485,17 +2487,17 @@ void TTextEdit::contextMenuEvent(QContextMenuEvent* event)
         });
     }
 
-    menu.addSeparator();
+    menu->addSeparator();
     // The search strip is hidden until asked for, so this is how people discover it:
     //: Central Debug Console right-click action that reveals its search box
-    auto* pActionFind = menu.addAction(tr("Find..."));
+    auto* pActionFind = menu->addAction(tr("Find..."));
     pActionFind->setShortcut(QKeySequence::Find);
     connect(pActionFind, &QAction::triggered, this, [this]() {
         mpConsole->showSearchBar();
     });
 
     //: Central Debug Console right-click action that empties it
-    connect(menu.addAction(tr("Clear console")), &QAction::triggered, this, [this]() {
+    connect(menu->addAction(tr("Clear console")), &QAction::triggered, this, [this]() {
         if (mudlet::smpDebugFilterBar) {
             // Goes through the toolbar so its "N messages held" label keeps up:
             mudlet::smpDebugFilterBar->slot_clear();
@@ -2505,7 +2507,7 @@ void TTextEdit::contextMenuEvent(QContextMenuEvent* event)
         }
     });
 
-    menu.exec(event->globalPos());
+    menu->popup(event->globalPos());
     event->accept();
 }
 

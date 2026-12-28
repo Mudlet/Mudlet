@@ -658,44 +658,46 @@ void dlgNotepad::slot_tabContextMenu(const QPoint& pos)
 {
     const int tabIndex = tabWidget->tabBar()->tabAt(pos);
 
-    QMenu menu(this);
-    menu.setStyleSheet(uiDesign::menuStyleSheet(uiDesign::themeTokens()));
-    uiDesign::letPopupsTakeTheFieldsCorner(&menu);
+    // On the heap: a script can destroy this window while the menu is open
+    auto* menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->setStyleSheet(uiDesign::menuStyleSheet(uiDesign::themeTokens()));
+    uiDesign::letPopupsTakeTheFieldsCorner(menu);
 
     //: Context menu action to create a new note tab
-    QAction* newTabAction = menu.addAction(tr("New Tab"));
+    QAction* newTabAction = menu->addAction(tr("New Tab"));
     connect(newTabAction, &QAction::triggered, this, [this]() {
         addTab();
         tabWidget->setCurrentIndex(tabWidget->count() - 1);
     });
 
     if (tabIndex >= 0) {
-        menu.addSeparator();
+        menu->addSeparator();
 
         //: Context menu action to rename a note tab
-        QAction* renameAction = menu.addAction(tr("Rename Tab"));
+        QAction* renameAction = menu->addAction(tr("Rename Tab"));
         connect(renameAction, &QAction::triggered, this, [this, tabIndex]() {
             renameTab(tabIndex);
         });
 
         if (tabWidget->count() > 1) {
             //: Context menu action to close a note tab
-            QAction* closeAction = menu.addAction(tr("Close Tab"));
+            QAction* closeAction = menu->addAction(tr("Close Tab"));
             connect(closeAction, &QAction::triggered, this, [this, tabIndex]() {
                 closeTab(tabIndex);
             });
 
-            menu.addSeparator();
+            menu->addSeparator();
 
             //: Context menu action to close all note tabs except the clicked one
-            QAction* closeOthersAction = menu.addAction(tr("Close Other Tabs"));
+            QAction* closeOthersAction = menu->addAction(tr("Close Other Tabs"));
             connect(closeOthersAction, &QAction::triggered, this, [this, tabIndex]() {
                 closeOtherTabs(tabIndex);
             });
         }
     }
 
-    menu.exec(tabWidget->tabBar()->mapToGlobal(pos));
+    menu->popup(tabWidget->tabBar()->mapToGlobal(pos));
 }
 
 QPlainTextEdit* dlgNotepad::currentTextEdit() const

@@ -803,39 +803,41 @@ void TDetachedWindow::showTabContextMenu(const QPoint& position)
 
     QString profileName = mpTabBar->tabData(tabIndex).toString();
 
-    QMenu contextMenu(this);
+    // On the heap: a script can destroy this window while the menu is open
+    auto* contextMenu = new QMenu(this);
+    contextMenu->setAttribute(Qt::WA_DeleteOnClose);
 
-    auto reattachAction = contextMenu.addAction(QIcon(qsl(":/icons/view-restore.png")),
-                                                //: This is an item in the context menu when clicked on a detached tab, and %1 is the name of the profile.
-                                                tr("Reattach '%1' to Main Window").arg(menuItemSafe(profileName)));
+    auto reattachAction = contextMenu->addAction(QIcon(qsl(":/icons/view-restore.png")),
+                                                 //: This is an item in the context menu when clicked on a detached tab, and %1 is the name of the profile.
+                                                 tr("Reattach '%1' to Main Window").arg(menuItemSafe(profileName)));
     connect(reattachAction, &QAction::triggered, [this, profileName] {
         // Switch to this profile first, then reattach
         switchToProfile(profileName);
         onReattachAction();
     });
 
-    contextMenu.addSeparator();
+    contextMenu->addSeparator();
 
-    auto closeTabAction = contextMenu.addAction(QIcon(qsl(":/icons/profile-close.png")),
-                                                //: This is an item in the context menu when clicked on a detached tab, and %1 is the name of the profile.
-                                                tr("Close Profile '%1'").arg(menuItemSafe(profileName)));
+    auto closeTabAction = contextMenu->addAction(QIcon(qsl(":/icons/profile-close.png")),
+                                                 //: This is an item in the context menu when clicked on a detached tab, and %1 is the name of the profile.
+                                                 tr("Close Profile '%1'").arg(menuItemSafe(profileName)));
     connect(closeTabAction, &QAction::triggered, [this, tabIndex] {
         closeProfileByIndex(tabIndex);
     });
 
     if (mProfileConsoleMap.size() > 1) {
-        contextMenu.addSeparator();
+        contextMenu->addSeparator();
 
-        auto closeWindowAction = contextMenu.addAction(QIcon(qsl(":/icons/dialog-close.png")),
-                                                       //: This is an item in the context menu when clicked on a detached tab.
-                                                       tr("Close Window (All Profiles)"));
+        auto closeWindowAction = contextMenu->addAction(QIcon(qsl(":/icons/dialog-close.png")),
+                                                        //: This is an item in the context menu when clicked on a detached tab.
+                                                        tr("Close Window (All Profiles)"));
         connect(closeWindowAction, &QAction::triggered, this, &QWidget::close);
     }
 
-    contextMenu.addSeparator();
+    contextMenu->addSeparator();
 
     //: This is a checkable toggle item in the context menu shown when right-clicking a tab in a detached window, to show or hide the toolbar. It appears with a checkmark when the toolbar is visible.
-    auto toolbarToggleAction = contextMenu.addAction(tr("Main Toolbar"));
+    auto toolbarToggleAction = contextMenu->addAction(tr("Main Toolbar"));
     toolbarToggleAction->setCheckable(true);
     toolbarToggleAction->setChecked(mpToolBar && mpToolBar->isVisible());
     // Disabled when hiding would cause lockout (menu bar also never shown)
@@ -846,7 +848,7 @@ void TDetachedWindow::showTabContextMenu(const QPoint& position)
 
     // Add connection indicator toggle
     //: This is an item in the context menu when clicked on a detached tab.
-    auto connectionIndicatorToggleAction = contextMenu.addAction(tr("Show Connection Indicators on Tabs"));
+    auto connectionIndicatorToggleAction = contextMenu->addAction(tr("Show Connection Indicators on Tabs"));
     connectionIndicatorToggleAction->setCheckable(true);
     if (auto pMudlet = mudlet::self()) {
         connectionIndicatorToggleAction->setChecked(pMudlet->showTabConnectionIndicators());
@@ -857,7 +859,7 @@ void TDetachedWindow::showTabContextMenu(const QPoint& position)
         connectionIndicatorToggleAction->setVisible(false);
     }
 
-    contextMenu.exec(mpTabBar->mapToGlobal(position));
+    contextMenu->popup(mpTabBar->mapToGlobal(position));
 }
 
 void TDetachedWindow::saveWindowGeometry()
@@ -1756,10 +1758,12 @@ void TDetachedWindow::slot_showDetachedToolBarContextMenu(const QPoint& position
         return;
     }
 
-    QMenu menu(this);
+    // On the heap: a script can destroy this window while the menu is open
+    auto* menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
 
     //: This is a checkable toggle item in the context menu shown when right-clicking the toolbar in a detached window, to show or hide the toolbar. It appears with a checkmark when the toolbar is visible.
-    QAction* toolbarToggleAction = menu.addAction(tr("Main Toolbar"));
+    QAction* toolbarToggleAction = menu->addAction(tr("Main Toolbar"));
     toolbarToggleAction->setCheckable(true);
     toolbarToggleAction->setChecked(mpToolBar->isVisible());
     // Disabled when hiding would cause lockout (menu bar also never shown)
@@ -1769,7 +1773,7 @@ void TDetachedWindow::slot_showDetachedToolBarContextMenu(const QPoint& position
     connect(toolbarToggleAction, &QAction::triggered, this, &TDetachedWindow::slot_toggleToolBarVisibility);
 
     // Show the context menu at the clicked position
-    menu.exec(mpToolBar->mapToGlobal(position));
+    menu->popup(mpToolBar->mapToGlobal(position));
 }
 
 void TDetachedWindow::setToolBarVisibility(bool visible)
