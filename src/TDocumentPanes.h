@@ -66,6 +66,10 @@ public:
     void dropLayouts();
     void rowsChanged(int firstRow, int lastRow);
     void restyle();
+    // From the view the last selection began in, the upper one before any
+    bool copySelection();
+    void copySelectionToSearchBar();
+    void clearSelection();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -79,6 +83,8 @@ private:
     // What the grid leaves after a scroll: the buffer's cursor on the first row below the upper pane (the end while
     // following), and the scroll bar
     void afterScroll();
+    // Moves the buffer's cursor and the model's copy of it together
+    void setCursorLine(int line);
     void updateScrollBar();
     void scrollBarMoved(int value);
     void reportSize();
@@ -88,6 +94,7 @@ private:
     QPointer<QScrollBar> mpScrollBar;
     QPointer<TDocumentView> mpUpper;
     QPointer<TDocumentView> mpLower;
+    QPointer<TDocumentView> mpLastSelected;
     bool mShown = false;
     bool mSplitSized = false;
     // Set while the scroll bar is moved to match the view, which scrollBarMoved() must not take for the player

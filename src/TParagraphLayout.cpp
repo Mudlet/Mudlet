@@ -374,8 +374,12 @@ TParagraphLayout::Cell TParagraphLayout::cellAt(const QPointF& point) const
     int position = line.xToCursor(point.x(), QTextLine::CursorOnCharacter);
     const qreal lineEnd = line.x() + line.naturalTextWidth();
     cell.onText = point.y() >= line.y() && point.y() < line.y() + line.height() && point.x() >= line.x() && point.x() < lineEnd;
-    position = std::clamp(position, line.textStart(), std::max(line.textStart(), line.textStart() + line.textLength() - 1));
-    position = std::clamp(position, 0, length - 1);
+    // Past the end, the start of the last character, so a surrogate pair or combining sequence is never split
+    const int lineStop = line.textStart() + line.textLength();
+    if (position >= lineStop) {
+        position = mLayout.previousCursorPosition(lineStop);
+    }
+    position = std::clamp(position, std::min(line.textStart(), length - 1), length - 1);
     cellOf(position + mDrawStart, cell.row, cell.column);
     return cell;
 }
