@@ -44,6 +44,7 @@
 #include "RoomMoveDragHandler.h"
 #include "SelectionRectangleHandler.h"
 #include "TMainConsole.h"
+#include "TMapView.h"
 #include "TMapViewManager.h"
 #include "TRoom.h" // For DIR_XXX defines
 #include "TRoomDB.h"
@@ -1543,7 +1544,15 @@ void T2DMap::mousePressEvent(QMouseEvent* event)
     }
     auto context = buildInteractionContext(event);
 
+    // A click elsewhere puts a picked-up label down, also where a room, a line or a pan takes the click
+    const bool putsLabelDown = !mMapViewOnly && !mMoveLabel && event->button() == Qt::LeftButton && !isLabelMovedInAnotherView();
+    const auto pickedUp = putsLabelDown ? mLabelInteractionHandler->pickedUpLabel() : std::nullopt;
+
     mInteractionDispatcher.dispatch(context);
+
+    if (pickedUp && mLabelInteractionHandler->pickedUpLabel() == pickedUp) {
+        mLabelInteractionHandler->putDown(*pickedUp);
+    }
 
     mudlet::self()->activateProfile(mpHost);
     mNewMoveAction = true;
@@ -1988,6 +1997,25 @@ void T2DMap::slot_deleteCustomExitLine()
             }
         }
     }
+}
+
+bool T2DMap::isLabelMovedInAnotherView() const
+{
+    const auto moves = [this](const T2DMap* pView) {
+        return pView && pView != this && pView->isVisible() && pView->mMoveLabel && pView->mAreaID == mAreaID;
+    };
+    if (!mpMap) {
+        return false;
+    }
+    if (mpMap->mapper() && moves(mpMap->mapper()->mp2dMap)) {
+        return true;
+    }
+    auto* pViews = mpMap->getViewManager();
+    const QList<int> viewIds = pViews ? pViews->getViewIds() : QList<int>();
+    return std::any_of(viewIds.cbegin(), viewIds.cend(), [&](const int viewId) {
+        TMapView* pView = pViews->getView(viewId);
+        return pView && moves(pView->get2DMap());
+    });
 }
 
 void T2DMap::slot_moveLabel()
