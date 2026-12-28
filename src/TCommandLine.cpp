@@ -1166,9 +1166,9 @@ void TCommandLine::changeEvent(QEvent* event)
     if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange) {
         centerRows();
     }
-    if (event->type() == QEvent::FontChange && mType == enums::MainCommandLine && mpConsole->mpBufferSearchBox->font() != font()) {
+    if (event->type() == QEvent::FontChange && mType == enums::MainCommandLine) {
         // Queued: a sheet's font lands while this is polished, and the foot's sheet set from in here polishes it again
-        QMetaObject::invokeMethod(mpConsole, &TConsole::applyFootStyle, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(mpConsole, &TConsole::applyFootStyleForFont, Qt::QueuedConnection);
     }
 }
 
