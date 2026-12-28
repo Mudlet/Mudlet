@@ -68,6 +68,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     LabelAccessibleInterfaceTest.cpp
     LabelAnchorInteractionTest.cpp
     MainWindowTitleTest.cpp
+    TimeStampMenuActionTest.cpp
     LabelMovieRefusalTest.cpp
     CommandLineSpellCheckTest.cpp
     LabelSvgBackgroundTest.cpp
@@ -110,6 +111,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     PastedLinkStateTest.cpp
     ProfileSwitchMiniconsoleTest.cpp
     RecolouredLineCacheTest.cpp
+    SliverConsoleRepaintTest.cpp
     TextEditAccessibleInterfaceTest.cpp
     TrackedLinkTrimTest.cpp
     ProfileSwitchShortcutTest.cpp
@@ -119,6 +121,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     SubCommandLineLifetimeTest.cpp
     ReplaySpeedClampTest.cpp
     WindowBackgroundTest.cpp
+    UserWindowCloseButtonTest.cpp
     WindowLayoutSaveTest.cpp
     WindowStateGettersTest.cpp
     WindowStaysOnTopTest.cpp
@@ -268,6 +271,7 @@ set(EDITOR_GROUP_TEST_SOURCES
     EditorGuidanceTest.cpp
     EditorGeometryWriteGuardTest.cpp
     EditorIconScaleTest.cpp
+    EditorInputMethodSelectionTest.cpp
     EditorErrorLineLinkTest.cpp
     EditorEmptySelectionTest.cpp
     EditorItemXMLHelpersTest.cpp
@@ -281,6 +285,7 @@ set(EDITOR_GROUP_TEST_SOURCES
     EditorOptionsPanelDefaultTest.cpp
     EditorPlacementPersistenceTest.cpp
     EditorReshowTest.cpp
+    EditorSaveActivationTest.cpp
     EditorSplitterRestoreTest.cpp
     EditorStatusBarTest.cpp
     EditorTabAtStartTest.cpp
@@ -324,6 +329,7 @@ set(MAP_GROUP_TEST_SOURCES
     MapAutosaveTest.cpp
     MapLabelColourWellTest.cpp
     FloatingMapKeyBindingTest.cpp
+    FloatingMapFocusTest.cpp
     ExitAppearanceTest.cpp
     MapAreaNestingTest.cpp
     MapAreaReassignmentTest.cpp
@@ -599,6 +605,15 @@ macro(add_grouped_test_binary target)
 endmacro()
 
 add_grouped_test_binary(functional_window_tests ${WINDOW_GROUP_TEST_SOURCES})
+if(APPLE)
+    if(NOT TARGET Qt6::GuiPrivate)
+        find_package(Qt6GuiPrivate QUIET)
+    endif()
+    if(TARGET Qt6::GuiPrivate)
+        target_link_libraries(functional_window_tests PRIVATE Qt6::GuiPrivate)
+        target_compile_definitions(functional_window_tests PRIVATE MUDLET_TEST_NATIVE_SHORTCUT)
+    endif()
+endif()
 add_grouped_test_binary(functional_profile_tests ${PROFILE_GROUP_TEST_SOURCES})
 # Not a grouped source: it would get a ctest case of its own. It replaces fchmod() for the whole binary.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -821,6 +836,10 @@ set_tests_properties(ProfileSwitchMiniconsoleTest PROPERTIES TIMEOUT 300)
 
 # ActionBarPlacementTest takes 36 to 60s on the macOS arm64 CI runners, around the default 60s
 set_tests_properties(ActionBarPlacementTest PROPERTIES TIMEOUT 300)
+
+# AboutDialogShellTest restyles the whole application about twenty times: 20s on a fast machine,
+# 192s on the macOS arm64 runner and past 300s on a loaded one
+set_tests_properties(AboutDialogShellTest PROPERTIES TIMEOUT 600)
 
 # DetachedWindowOwnershipTest detaches and reattaches a window in each of its thirty cases: a median of
 # 26s on the macOS arm64 runners, up to 58s, and a runner going at half speed runs out of the default 60s

@@ -36,6 +36,7 @@
 #include <QListView>
 #include <QProxyStyle>
 #include <QScopeGuard>
+#include <QScrollBar>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QWheelEvent>
@@ -116,6 +117,30 @@ private:
         const int row = rowOf(family);
         auto* pView = qobject_cast<QListView*>(mpPreferences->fontComboBox_displayFont->view());
         return row >= 0 && pView && !pView->isRowHidden(row);
+    }
+
+    // Scrolled to its end, the open list shows its last font at the bottom, not blank rows past it
+    void checkOpenListEndsAtItsLastFont(const char* when)
+    {
+        auto* pCombo = mpPreferences->fontComboBox_displayFont;
+        auto* pView = pCombo->view();
+        pCombo->showPopup();
+        QTRY_VERIFY(pView->isVisible());
+        pView->verticalScrollBar()->setValue(pView->verticalScrollBar()->maximum());
+        const int lastRow = pView->model()->rowCount() - 1;
+        const QRect last = pView->visualRect(pView->model()->index(lastRow, 0));
+        const QRect shown = pView->viewport()->rect();
+        pCombo->hidePopup();
+        QTRY_VERIFY(!pView->isVisible());
+        const QString where = qsl("%1: the last of %2 fonts is at %3,%4 %5x%6 in a list %7 high")
+                                      .arg(QLatin1String(when))
+                                      .arg(lastRow + 1)
+                                      .arg(last.x())
+                                      .arg(last.y())
+                                      .arg(last.width())
+                                      .arg(last.height())
+                                      .arg(shown.height());
+        QVERIFY2(!last.isEmpty() && shown.contains(last) && shown.bottom() - last.bottom() < last.height(), qPrintable(where));
     }
 
     bool anyProportionalListed() const
@@ -213,6 +238,25 @@ private slots:
 
         mpPreferences->checkBox_monospacedFontsOnly->setChecked(false);
         QVERIFY2(listed(mProportionalFamily), "unticking did not bring the proportional fonts back");
+    }
+
+    // The open list is sized to the fonts left in it, both ways
+    void test_theOpenListFitsTheFontsListed()
+    {
+        useDisplayFont(mMonospacedFamily);
+        openPreferences();
+        checkOpenListEndsAtItsLastFont("every font");
+        mpPreferences->checkBox_monospacedFontsOnly->setChecked(true);
+        checkOpenListEndsAtItsLastFont("monospaced fonts only");
+        mpPreferences->checkBox_monospacedFontsOnly->setChecked(false);
+        checkOpenListEndsAtItsLastFont("every font again");
+
+        // A font package coming or going rebuilds the list too
+        const int id = QFontDatabase::addApplicationFont(qsl(":/fonts/ttf-bitstream-vera-1.10/VeraSe.ttf"));
+        QVERIFY(id != -1);
+        checkOpenListEndsAtItsLastFont("a font added");
+        QFontDatabase::removeApplicationFont(id);
+        checkOpenListEndsAtItsLastFont("a font removed");
     }
 
     // The profile's own font is a proportional one: it stays in use, and so every font stays listed

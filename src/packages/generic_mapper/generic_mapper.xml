@@ -4581,11 +4581,11 @@ function doSpeedWalk()
     end
 end
 
--- A held walk is still a walk, though a route looked up and not found in the meantime has emptied speedWalkDir
+-- These ask the walk's own state, not speedWalkDir: any script's getPath() fills that, a walk sent all at once leaves
+-- it full, and it is nil before the profile's first path
 function map.pauseSpeedwalk()
-    local held = walk_hold ~= nil
     release_walk_hold()
-    if #speedWalkDir ~= 0 or held then
+    if walking then
         walking = false
         raiseEvent("sysSpeedwalkPaused")
         map.echo("Speedwalking paused.")
@@ -4595,7 +4595,7 @@ function map.pauseSpeedwalk()
 end
 
 function map.resumeSpeedwalk(delay)
-    if #speedWalkDir ~= 0 or walk_destination then
+    if walk_destination then
         -- resumed now, not once a hold still running ends
         release_walk_hold()
         map.find_me(nil, nil, nil, true)
@@ -4607,11 +4607,10 @@ function map.resumeSpeedwalk(delay)
     end
 end
 
--- A paused walk is one too, though a route looked up and not found since has emptied speedWalkDir
+-- A paused walk is one too
 function map.stopSpeedwalk()
-    local held = walk_hold ~= nil
     release_walk_hold()
-    if #speedWalkDir ~= 0 or held or walk_destination then
+    if walk_destination then
         walking = false
         walk_destination = nil
         map.walkDirs, speedWalkDir, speedWalkPath, speedWalkWeight = {}, {}, {}, {}

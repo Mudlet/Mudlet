@@ -112,7 +112,7 @@ QString THyperlinkSelectionManager::modifyUriForSelection(Mudlet::HyperlinkStyli
     case Mudlet::HyperlinkStyling::ActionSend:
         return qsl("send(%1, false)").arg(LuaLiteral::quote(command));
     case Mudlet::HyperlinkStyling::ActionPrompt:
-        return qsl("sendCmdLine(%1)").arg(LuaLiteral::quote(command));
+        return qsl("printCmdLine(%1)").arg(LuaLiteral::quote(command));
     case Mudlet::HyperlinkStyling::ActionGmcp:
         return qsl("sendGMCP(%1)").arg(LuaLiteral::quote(gmcpMessageWithSelected(baseCommand, isSelected)));
     case Mudlet::HyperlinkStyling::ActionOpenUrl:

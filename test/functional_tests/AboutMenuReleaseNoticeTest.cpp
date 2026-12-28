@@ -29,9 +29,13 @@
  */
 
 #include <QAction>
+#include <QApplication>
 #include <QDir>
 #include <QImage>
 #include <QMessageBox>
+#include <QNetworkProxy>
+#include <QScopeGuard>
+#include <QTcpServer>
 #include <QTemporaryDir>
 #include <QToolBar>
 #include <QToolButton>
@@ -45,6 +49,8 @@
 #include "uiDesign.h"
 #if defined(INCLUDE_UPDATER)
 #include "updater.h"
+#include "updater/Feed.h"
+#include "updater/UpdateDialog.h"
 #endif
 
 #include "GroupedTest.h"
@@ -168,9 +174,16 @@ private slots:
         auto* pMudlet = mudlet::self();
         QCOMPARE(pMudlet->dactionUpdate->text(), qsl("Check for updates..."));
 
-        emit pMudlet->pUpdater->signal_updateAvailable(2);
+        emit pMudlet->pUpdater->signal_updateAvailable();
 
-        QCOMPARE(pMudlet->dactionUpdate->text(), mudlet::tr("Review %n update(s)...", nullptr, 2));
+        QCOMPARE(pMudlet->dactionUpdate->text(), mudlet::tr("Review update..."));
+        QVERIFY(updateButton());
+        QCOMPARE(updateButton()->toolTip(), mudlet::tr("<p>About Mudlet</p><p><i>An update is now available!</i></p>"));
+        QStringList popupItems;
+        for (const QAction* pItem : updateButton()->menu()->actions()) {
+            popupItems << pItem->text();
+        }
+        QVERIFY2(popupItems.contains(mudlet::tr("Review update...")), qPrintable(popupItems.join(qsl(", "))));
     }
 
     void test_toolbarButtonSaysUpdateInGreen()
@@ -178,7 +191,7 @@ private slots:
         auto* pMudlet = mudlet::self();
         pMudlet->show();
         QVERIFY(QTest::qWaitForWindowExposed(pMudlet));
-        emit pMudlet->pUpdater->signal_updateAvailable(2);
+        emit pMudlet->pUpdater->signal_updateAvailable();
 
         const auto glyphInUpdateInk = [](QToolButton* pButton) {
             const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
@@ -216,8 +229,8 @@ private slots:
     void test_aLaterCheckLeavesTheButtonWhereItWas()
     {
         auto* pMudlet = mudlet::self();
-        emit pMudlet->pUpdater->signal_updateAvailable(1);
-        emit pMudlet->pUpdater->signal_updateAvailable(3);
+        emit pMudlet->pUpdater->signal_updateAvailable();
+        emit pMudlet->pUpdater->signal_updateAvailable();
 
         const QList<QAction*> actions = pMudlet->mpMainToolBar->actions();
         const int position = actions.indexOf(updateAction());
@@ -230,11 +243,11 @@ private slots:
     void test_buttonFollowsTheToolbarIconSize()
     {
         auto* pMudlet = mudlet::self();
-        emit pMudlet->pUpdater->signal_updateAvailable(1);
+        emit pMudlet->pUpdater->signal_updateAvailable();
         pMudlet->setToolBarIconSize(4);
         QCOMPARE(updateButton()->iconSize(), pMudlet->mpMainToolBar->iconSize());
 
-        emit pMudlet->pUpdater->signal_updateAvailable(2);
+        emit pMudlet->pUpdater->signal_updateAvailable();
         QCOMPARE(updateButton()->iconSize(), pMudlet->mpMainToolBar->iconSize());
         pMudlet->setToolBarIconSize(3);
     }
@@ -266,6 +279,46 @@ private slots:
         shown.constFirst()->close();
     }
 
+    // Read while playing (#3577): it must leave the main window usable, and so may be asked for
+    // again while open, and must not keep Mudlet running once the main window has closed
+    void test_changelogLeavesMainWindowUsable()
+    {
+        auto* pMudlet = mudlet::self();
+        const auto shownChangelogs = [pMudlet]() {
+            QList<dblsqd::UpdateDialog*> shown;
+            for (dblsqd::UpdateDialog* pDialog : pMudlet->findChildren<dblsqd::UpdateDialog*>()) {
+                if (pDialog->isVisible()) {
+                    shown << pDialog;
+                }
+            }
+            return shown;
+        };
+
+        // A changelog loads the feed, and a first TLS connection leaves Qt's CA-certificate store
+        // behind for LeakSanitizer: refuse the request at a proxy before any TLS starts
+        QTcpServer closedPort;
+        QVERIFY(closedPort.listen(QHostAddress::LocalHost));
+        const quint16 refusingPort = closedPort.serverPort();
+        closedPort.close();
+        const QNetworkProxy realProxy = QNetworkProxy::applicationProxy();
+        QNetworkProxy::setApplicationProxy(QNetworkProxy(QNetworkProxy::HttpProxy, qsl("127.0.0.1"), refusingPort));
+        const auto restoreProxy = qScopeGuard([&realProxy]() {
+            QNetworkProxy::setApplicationProxy(realProxy);
+        });
+
+        pMudlet->pUpdater->showChangelog();
+        pMudlet->pUpdater->showChangelog();
+
+        const QList<dblsqd::UpdateDialog*> shown = shownChangelogs();
+        QCOMPARE(shown.size(), 1);
+        QVERIFY2(!QApplication::activeModalWidget(), "an open changelog blocks the Mudlet window");
+        shown.constFirst()->close();
+
+        auto* pFeed = pMudlet->pUpdater->findChild<dblsqd::Feed*>();
+        QVERIFY(pFeed);
+        QTRY_VERIFY(!pFeed->isLoading());
+    }
+
     // The feed keeps listing an installed update until Mudlet restarts into it
     void test_laterCheckKeepsRestartPrompt()
     {
@@ -277,7 +330,7 @@ private slots:
         emit pMudlet->pUpdater->signal_updateInstalled();
         QCOMPARE(pMudlet->dactionUpdate->text(), qsl("Update installed - restart to apply"));
 
-        emit pMudlet->pUpdater->signal_updateAvailable(1);
+        emit pMudlet->pUpdater->signal_updateAvailable();
 
         QCOMPARE(pMudlet->dactionUpdate->text(), qsl("Update installed - restart to apply"));
 #endif

@@ -29,6 +29,7 @@
 #include "ConsoleColourPreview.h"
 #include "CredentialManager.h"
 #include "EditorAutoCompleteFocusHandler.h"
+#include "EditorInputMethodGuard.h"
 #include "FlowLayout.h"
 #include "GMCPAuthenticator.h"
 #include "Host.h"
@@ -348,6 +349,7 @@ dlgProfilePreferences::dlgProfilePreferences(QWidget* pParentWidget, Host* pHost
     // (see #5310). Done here rather than in loadEditorTab() so it holds even
     // when that returns early for want of a profile.
     new EditorAutoCompleteFocusHandler(edbeePreviewWidget, this);
+    new EditorInputMethodGuard(edbeePreviewWidget, this);
     // The preview completes Lua like the editor, which may not have been built yet
     dlgTriggerEditor::ensureLuaAutoCompleteProvider();
 
@@ -438,6 +440,8 @@ dlgProfilePreferences::dlgProfilePreferences(QWidget* pParentWidget, Host* pHost
     connect(checkBox_monospacedFontsOnly, &QCheckBox::toggled, this, [this]() {
         showDisplayFont(fontComboBox_displayFont->currentFont());
     });
+    // After the font list's own refill for a font package coming or going, which QFontComboBox connected first
+    connect(qApp, &QGuiApplication::fontDatabaseChanged, fontComboBox_displayFont->view(), &QAbstractItemView::doItemsLayout);
 
     connect(checkBox_showTabConnectionIndicators, &QCheckBox::toggled, this, [=](bool checked) {
         mudlet::self()->setShowTabConnectionIndicators(checked);
@@ -6173,6 +6177,9 @@ void dlgProfilePreferences::clearHostDetails()
     // updateShortcutConflictWarning() (e.g. from slot_setAppearance()) would
     // re-show the warning for the no longer active profile:
     currentShortcuts.clear();
+    // An editor still showing a sequence would differ from currentShortcuts, which pendingEdits() takes
+    // for an edit, and refreshFromSettings() would never re-read the application settings again
+    mSnapshot.clearEditors();
 
     checkBox_mVersionInTTYPE->setChecked(false);
     checkBox_mForceMXPProcessorOn->setChecked(false);
@@ -9344,6 +9351,10 @@ void dlgProfilePreferences::slot_showMapGlyphUsage()
     mpDialogMapGlyphUsage->setWindowIcon(QIcon(qsl(":/icons/place_of_interest.png")));
     mpDialogMapGlyphUsage->setWindowTitle(tr("Map symbol usage - %1").arg(mpHost->getName()));
     mpDialogMapGlyphUsage->setAttribute(Qt::WA_DeleteOnClose);
+    if (auto* pTableWidget = mpDialogMapGlyphUsage->findChild<QTableWidget*>(qsl("tableWidget"))) {
+        //: Name a screen reader announces for the table of map symbols and the rooms that use them in the Map symbol usage dialog
+        pTableWidget->setAccessibleName(tr("Map symbols"));
+    }
     generateMapGlyphDisplay();
 }
 
@@ -10620,6 +10631,8 @@ void dlgProfilePreferences::showDisplayFont(const QFont& font)
     const bool monospacedOnly = checkBox_monospacedFontsOnly->isChecked() && QFontDatabase::isFixedPitch(font.family());
     const QSignalBlocker blocker(fontComboBox_displayFont);
     fontComboBox_displayFont->setFontFilters(monospacedOnly ? QFontComboBox::MonospacedFonts : QFontComboBox::AllFonts);
+    // QFontComboBox refills its model with the model's signals blocked, so its list keeps the old row layout
+    fontComboBox_displayFont->view()->doItemsLayout();
     fontComboBox_displayFont->setCurrentFont(font);
 }
 

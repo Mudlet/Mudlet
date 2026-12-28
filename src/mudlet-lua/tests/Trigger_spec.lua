@@ -2471,6 +2471,30 @@ describe("Trigger processing", function()
             assert.are.equal(2, _G.TrigSpecExpire.count, "a callback body should renew the expiry count the same way a script one does")
         end)
 
+        -- A match-all trigger runs its script once per matching pattern, but a line
+        -- spends one expiry, so all of them returning true renews it only once
+        it("renews the expiry count once per line when several match-all patterns return true", function()
+            _G.TrigSpecExpire = {fires = 0, renew = true}
+            local script = [[
+                _G.TrigSpecExpire.fires = _G.TrigSpecExpire.fires + 1
+                return _G.TrigSpecExpire.renew
+            ]]
+            -- multiline, fg, bg, filter, match all, highlight fg and bg, sound, fire length, line delta, expiry
+            tempComplexRegexTrigger("SpecExpireMatchAll", [[expire_all_a]], script, 0, -1, -1, 0, 1, -1, -1, 0, 0, 0, 1)
+            local id = tempComplexRegexTrigger("SpecExpireMatchAll", [[expire_all_b]], script, 0, -1, -1, 0, 1, -1, -1, 0, 0, 0, 1)
+            assert.is_number(id)
+            finally(function() killTrigger("SpecExpireMatchAll") end)
+
+            feedTriggers("\nexpire_all_a expire_all_b\n")
+            assert.are.equal(2, _G.TrigSpecExpire.fires, "both patterns should fire on the first line")
+            _G.TrigSpecExpire.renew = false
+            feedTriggers("expire_all_a expire_all_b\n")
+            assert.are.equal(4, _G.TrigSpecExpire.fires, "one renewal should let the trigger fire on one more line")
+            feedTriggers("expire_all_a expire_all_b\n")
+            feedTriggers("expire_all_a expire_all_b\n")
+            assert.are.equal(4, _G.TrigSpecExpire.fires, "the trigger should have expired once its one renewal was spent")
+        end)
+
         -- tempComplexRegexTrigger's arguments after the script: multiline flag,
         -- fg and bg colour, filter, match all, highlight fg and bg, sound, fire
         -- length, line delta and then the expiry count
@@ -2961,6 +2985,81 @@ describe("Trigger processing", function()
             end)
         end)
 
+        describe("foreground and background colors (arguments 5 and 6)", function()
+            local captured
+
+            local function colorTrigger(name, fg, bg)
+                return tempComplexRegexTrigger(name, "", function() captured[#captured + 1] = matches[1] end,
+                    0, fg, bg, 0, 0, 0, 0, 0, 0, 0)
+            end
+
+            before_each(function()
+                captured = {}
+            end)
+
+            it("fires on text in the foreground color given as an ANSI number", function()
+                local id = colorTrigger("SpecComplexColorFg", "1", "ignore")
+                finally(function() killTrigger("SpecComplexColorFg") end)
+                assert.is_number(id)
+
+                feedTriggers("\nplain \27[31mred words\27[0m plain\n")
+                feedTriggers("\n\27[32mgreen words\27[0m\n")
+
+                assert.are.same({"red words"}, captured)
+            end)
+
+            it("needs both colors when both are given", function()
+                colorTrigger("SpecComplexColorFgBg", "2", "4")
+                finally(function() killTrigger("SpecComplexColorFgBg") end)
+
+                feedTriggers("\n\27[32;44mgreen on blue\27[0m\n")
+                feedTriggers("\n\27[32mgreen on the default\27[0m\n")
+
+                assert.are.same({"green on blue"}, captured)
+            end)
+
+            it("matches the default foreground for \"default\"", function()
+                colorTrigger("SpecComplexColorDefault", "default", "ignore")
+                finally(function() killTrigger("SpecComplexColorDefault") end)
+
+                feedTriggers("\n\27[31mred\27[0m default\n")
+
+                assert.are.same({" default"}, captured)
+            end)
+
+            it("narrows a regex to colored lines as a multiline trigger", function()
+                local code = function() captured[#captured + 1] = multimatches[1][2] end
+                tempComplexRegexTrigger("SpecComplexColorAnd", [[^alert (\w+)$]], code, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+                tempComplexRegexTrigger("SpecComplexColorAnd", "", code, 1, "1", "ignore", 0, 0, 0, 0, 0, 0, 0)
+                finally(function() killTrigger("SpecComplexColorAnd") end)
+
+                feedTriggers("\nalert plain\n")
+                feedTriggers("\n\27[31malert red\27[0m\n")
+
+                assert.are.same({"red"}, captured)
+            end)
+
+            it("keeps making a regex trigger when the colors are numbers", function()
+                tempComplexRegexTrigger("SpecComplexColorNone", "^complex_no_color$", function() captured[#captured + 1] = true end,
+                    0, 1, 2, 0, 0, 0, 0, 0, 0, 0)
+                finally(function() killTrigger("SpecComplexColorNone") end)
+
+                feedTriggers("\ncomplex_no_color\n")
+
+                assert.are.same({true}, captured)
+            end)
+
+            it("keeps making a regex trigger when numeric strings come with a regex", function()
+                tempComplexRegexTrigger("SpecComplexColorStrings", "^complex_string_color$", function() captured[#captured + 1] = true end,
+                    0, "0", "0", 0, 0, 0, 0, 0, 0, 0)
+                finally(function() killTrigger("SpecComplexColorStrings") end)
+
+                feedTriggers("\ncomplex_string_color\n")
+
+                assert.are.same({true}, captured)
+            end)
+        end)
+
     end)
 
     -- A highlight trigger recolours what it matched; tempComplexRegexTrigger's
@@ -3420,9 +3519,9 @@ describe("Trigger processing", function()
     end)
 
     -- A colour trigger's pattern is a pair of ANSI colour numbers rather than
-    -- text. tempComplexRegexTrigger makes one when arguments 5 and 6 are not
-    -- numbers - their values are then unused, the pattern carries the colours -
-    -- and it is the only route to one that also highlights what it matched.
+    -- text. tempComplexRegexTrigger also reads the pattern argument as one
+    -- when arguments 5 and 6 are non-number strings, unless they name an ANSI
+    -- colour and the pattern argument is empty.
     describe("colour pattern triggers", function()
 
         after_each(function()
@@ -5116,6 +5215,41 @@ describe("Trigger processing", function()
             withTrigger("matchall one", function()
                 feedTriggers("wxwxw\n")
                 assert.are.equal(3, _G.TriggerKindsSpec.matchAllOne)
+            end)
+        end)
+
+        local function foregroundOf(line, text)
+            moveCursor(0, line)
+            assert.is_true(selectString(text, 1) >= 0, "could not find " .. text .. " on the line")
+            local colour = {getFgColor()}
+            deselect()
+            return colour
+        end
+
+        -- #7040
+        it("fires and highlights for each pattern of a match-all trigger that matches", function()
+            withTrigger("matchall two patterns", function()
+                _G.TriggerKindsSpec.twoPatternFires = {}
+                feedTriggers("say tkhi tkho\n")
+                local line = getLineNumber()
+                assert.are.same({"tkhi", "tkho"}, _G.TriggerKindsSpec.twoPatternFires, "the script should run once for each pattern that matches")
+                assert.are.same(color_table.red, foregroundOf(line, "tkhi"))
+                assert.are.same(color_table.red, foregroundOf(line, "tkho"), "a later pattern should be highlighted as well as the first")
+
+                _G.TriggerKindsSpec.twoPatternFires = {}
+                feedTriggers("say tkho only\n")
+                assert.are.same({"tkho"}, _G.TriggerKindsSpec.twoPatternFires)
+            end)
+        end)
+
+        it("still fires once, for its first matching pattern, a trigger that is not match-all", function()
+            withTrigger("first pattern only", function()
+                _G.TriggerKindsSpec.firstPatternFires = {}
+                feedTriggers("say tkhi tkho\n")
+                local line = getLineNumber()
+                assert.are.same({"tkhi"}, _G.TriggerKindsSpec.firstPatternFires)
+                assert.are.same(color_table.red, foregroundOf(line, "tkhi"))
+                assert.are.same({192, 192, 192}, foregroundOf(line, "tkho"))
             end)
         end)
 

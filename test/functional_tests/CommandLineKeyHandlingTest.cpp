@@ -119,9 +119,8 @@ private:
         QTest::newRow("auto-clear on") << true;
     }
 
-    // Real macOS arrow keys arrive with the keypad modifier set, and TCommandLine's
-    // Up/Down handlers only recognise them there when it is present, so a synthesised
-    // event has to carry it too or the key falls through to the editor.
+    // Model the usual macOS Up/Down event. Tests for the alternate event spell
+    // out their modifiers in QTest::keyClick instead.
     static void press(TCommandLine* pCommandLine, const Qt::Key key, const Qt::KeyboardModifiers modifiers = Qt::NoModifier)
     {
         Qt::KeyboardModifiers sentModifiers = modifiers;
@@ -131,6 +130,17 @@ private:
         }
 #endif
         QTest::keyClick(pCommandLine, key, sentModifiers);
+    }
+
+    static void sendArrow(TCommandLine* pCommandLine, Qt::Key key, Qt::KeyboardModifiers modifiers)
+    {
+#if defined(Q_OS_MACOS)
+        const quint32 virtualKeys[] = {0x7b, 0x7e, 0x7c, 0x7d}; // Left, Up, Right, Down in Qt key order
+        QKeyEvent event(QEvent::KeyPress, key, modifiers, 0, virtualKeys[key - Qt::Key_Left], 0);
+        QApplication::sendEvent(pCommandLine, &event);
+#else
+        QTest::keyClick(pCommandLine, key, modifiers);
+#endif
     }
 
     static QString selection(const TCommandLine* pCommandLine) { return pCommandLine->textCursor().selectedText(); }
@@ -195,6 +205,15 @@ private:
     // left active on a plain letter would eat that letter in every test that
     // runs after it.
     void switchOffAfterwards(const QStringList& names) { mPermKeyNames << names; }
+
+#if defined(Q_OS_MACOS)
+    std::pair<int, QString> registerArrowBinding(QString name, int key, Qt::KeyboardModifiers modifiers, QString script, QString parent = QString())
+    {
+        int mask = modifiers.toInt();
+        switchOffAfterwards({name});
+        return mpHost->mLuaInterpreter.startPermKey(name, parent, key, mask, script);
+    }
+#endif
 
     bool waitForServerToReceive(const QByteArray& text) const
     {
@@ -608,10 +627,20 @@ private slots:
         QCOMPARE(selection(pCommandLine), expected);
     }
 
+    void test_upAndDownWalkTheCommandHistory_data()
+    {
+        QTest::addColumn<Qt::KeyboardModifiers>("modifiers");
+        QTest::newRow("without keypad flag") << Qt::KeyboardModifiers(Qt::NoModifier);
+#if defined(Q_OS_MACOS)
+        QTest::newRow("with keypad flag") << Qt::KeyboardModifiers(Qt::KeypadModifier);
+#endif
+    }
+
     // Up walks back through what was sent, Down comes forward again, and the
     // walk stops at the oldest entry rather than running off the end.
     void test_upAndDownWalkTheCommandHistory()
     {
+        QFETCH(Qt::KeyboardModifiers, modifiers);
         TCommandLine* pCommandLine = freshCommandLine();
         QVERIFY(pCommandLine);
 
@@ -620,29 +649,178 @@ private slots:
         type(pCommandLine, qsl("beta"));
         press(pCommandLine, Qt::Key_Return);
 
-        press(pCommandLine, Qt::Key_Up);
+        sendArrow(pCommandLine, Qt::Key_Up, modifiers);
         QCOMPARE(pCommandLine->toPlainText(), qsl("alpha"));
-        press(pCommandLine, Qt::Key_Up);
+        sendArrow(pCommandLine, Qt::Key_Up, modifiers);
         QCOMPARE(pCommandLine->toPlainText(), qsl("alpha"));
 
-        press(pCommandLine, Qt::Key_Down);
+        sendArrow(pCommandLine, Qt::Key_Down, modifiers);
         QCOMPARE(pCommandLine->toPlainText(), qsl("beta"));
     }
+
+#if defined(Q_OS_MACOS)
+    void test_arrowsWithoutKeypadMatchSavedKeypadBindings_data()
+    {
+        QTest::addColumn<Qt::Key>("key");
+        QTest::addColumn<Qt::KeyboardModifiers>("modifiers");
+        QTest::newRow("Up") << Qt::Key_Up << Qt::KeyboardModifiers(Qt::NoModifier);
+        QTest::newRow("Down") << Qt::Key_Down << Qt::KeyboardModifiers(Qt::NoModifier);
+        QTest::newRow("Shift+Right") << Qt::Key_Right << Qt::KeyboardModifiers(Qt::ShiftModifier);
+        QTest::newRow("Command+Down") << Qt::Key_Down << Qt::KeyboardModifiers(Qt::ControlModifier);
+        QTest::newRow("Option+Left") << Qt::Key_Left << Qt::KeyboardModifiers(Qt::AltModifier);
+        QTest::newRow("Control+Up") << Qt::Key_Up << Qt::KeyboardModifiers(Qt::MetaModifier);
+        QTest::newRow("Shift+Option+Right") << Qt::Key_Right << (Qt::ShiftModifier | Qt::AltModifier);
+    }
+
+    void test_arrowsWithoutKeypadMatchSavedKeypadBindings()
+    {
+        QFETCH(Qt::Key, key);
+        QFETCH(Qt::KeyboardModifiers, modifiers);
+        TCommandLine* pCommandLine = freshCommandLine();
+        QVERIFY(pCommandLine);
+        sendCommand(pCommandLine, qsl("a history entry"));
+        QVERIFY(runLua(qsl("arrowTrace = ''")));
+
+        const QString name = qsl("keypad arrow %1").arg(mLineCounter);
+        const auto keypadModifiers = modifiers | Qt::KeypadModifier;
+        const auto [id, message] = registerArrowBinding(name, key, keypadModifiers, qsl("arrowTrace = arrowTrace .. 'K'"));
+        QVERIFY2(id > 0, qPrintable(message));
+
+        sendArrow(pCommandLine, key, keypadModifiers);
+        QCOMPARE(luaGlobal("arrowTrace"), qsl("K"));
+        sendArrow(pCommandLine, key, modifiers);
+        QCOMPARE(luaGlobal("arrowTrace"), qsl("KK"));
+        QCOMPARE(pCommandLine->toPlainText(), QString());
+    }
+
+    void test_arrowMatchesOnlyOneModifierSet_data()
+    {
+        QTest::addColumn<bool>("runAll");
+        QTest::newRow("first match") << false;
+        QTest::newRow("all matches") << true;
+    }
+
+    void test_arrowMatchesOnlyOneModifierSet()
+    {
+        QFETCH(bool, runAll);
+        TCommandLine* pCommandLine = freshCommandLine();
+        QVERIFY(pCommandLine);
+        sendCommand(pCommandLine, qsl("a history entry"));
+        QVERIFY(runLua(qsl("arrowTrace = ''")));
+        KeyUnit* pKeys = mpHost->getKeyUnit();
+        const bool previousRunAll = pKeys->mRunAllKeyMatches;
+        const auto restoreRunAll = qScopeGuard([pKeys, previousRunAll] {
+            pKeys->mRunAllKeyMatches = previousRunAll;
+        });
+        pKeys->mRunAllKeyMatches = runAll;
+
+        const QString prefix = qsl("arrows %1 ").arg(mLineCounter);
+        const QString group = prefix + qsl("group");
+        const auto [groupId, groupMessage] = registerArrowBinding(group, -1, Qt::NoModifier, QString());
+        QVERIFY2(groupId > 0, qPrintable(groupMessage));
+        for (const auto& marker : {qsl("F"), qsl("G"), qsl("A"), qsl("B")}) {
+            const bool keypad = marker == qsl("F") || marker == qsl("G");
+            const auto [id, message] =
+                    registerArrowBinding(prefix + marker, Qt::Key_Up, keypad ? Qt::KeypadModifier : Qt::NoModifier, qsl("arrowTrace = arrowTrace .. '%1'").arg(marker), keypad ? group : QString());
+            QVERIFY2(id > 0, qPrintable(message));
+        }
+
+        sendArrow(pCommandLine, Qt::Key_Up, Qt::NoModifier);
+        QCOMPARE(luaGlobal("arrowTrace"), runAll ? qsl("AB") : qsl("A"));
+        QCOMPARE(pCommandLine->toPlainText(), QString());
+
+        QVERIFY(pKeys->disableKey(prefix + qsl("A")));
+        QVERIFY(pKeys->disableKey(prefix + qsl("B")));
+        QVERIFY(runLua(qsl("arrowTrace = ''")));
+        sendArrow(pCommandLine, Qt::Key_Up, Qt::NoModifier);
+        QCOMPARE(luaGlobal("arrowTrace"), runAll ? qsl("FG") : qsl("F"));
+        QCOMPARE(pCommandLine->toPlainText(), QString());
+
+        QVERIFY(pKeys->disableKey(group));
+        QVERIFY(pKeys->enableKey(prefix + qsl("A")));
+        QVERIFY(runLua(qsl("arrowTrace = ''")));
+        sendArrow(pCommandLine, Qt::Key_Up, Qt::KeypadModifier);
+        QCOMPARE(luaGlobal("arrowTrace"), QString());
+        QCOMPARE(pCommandLine->toPlainText(), qsl("a history entry"));
+
+        QVERIFY(pKeys->disableKey(prefix + qsl("A")));
+        setText(pCommandLine, QString());
+        sendArrow(pCommandLine, Qt::Key_Up, Qt::NoModifier);
+        QCOMPARE(luaGlobal("arrowTrace"), QString());
+        QCOMPARE(pCommandLine->toPlainText(), qsl("a history entry"));
+    }
+
+    void test_unconfirmedArrowKeepsExactMatchingAndQtNavigation_data()
+    {
+        QTest::addColumn<quint32>("virtualKey");
+        QTest::newRow("keypad eight") << quint32(0x5b);
+        QTest::newRow("no metadata") << quint32(0);
+        QTest::newRow("mismatched arrow") << quint32(0x7d);
+    }
+
+    void test_unconfirmedArrowKeepsExactMatchingAndQtNavigation()
+    {
+        QFETCH(quint32, virtualKey);
+        auto* pCommandLine = freshCommandLine();
+        QVERIFY(pCommandLine);
+        sendCommand(pCommandLine, qsl("a history entry"));
+        QVERIFY(runLua(qsl("arrowTrace = ''")));
+        const QString exact = qsl("exact unconfirmed arrow %1").arg(mLineCounter);
+        const QString flagged = qsl("flagged unconfirmed arrow %1").arg(mLineCounter);
+        QVERIFY(registerArrowBinding(exact, Qt::Key_Up, Qt::NoModifier, qsl("arrowTrace = arrowTrace .. 'E'")).first > 0);
+        QVERIFY(registerArrowBinding(flagged, Qt::Key_Up, Qt::KeypadModifier, qsl("arrowTrace = arrowTrace .. 'K'")).first > 0);
+        const auto deliver = [pCommandLine, virtualKey](Qt::KeyboardModifiers modifiers) {
+            QKeyEvent event(QEvent::KeyPress, Qt::Key_Up, modifiers, 0, virtualKey, 0);
+            QApplication::sendEvent(pCommandLine, &event);
+        };
+        deliver(Qt::NoModifier);
+        deliver(Qt::KeypadModifier);
+        QCOMPARE(luaGlobal("arrowTrace"), qsl("EK"));
+        QVERIFY(mpHost->getKeyUnit()->disableKey(exact));
+        deliver(Qt::NoModifier);
+        QCOMPARE(luaGlobal("arrowTrace"), qsl("EK"));
+        QVERIFY(mpHost->getKeyUnit()->disableKey(flagged));
+        deliver(Qt::NoModifier);
+        QCOMPARE(pCommandLine->toPlainText(), QString());
+    }
+
+    void test_shiftAndPhysicalControlKeepTheirEditingBehavior()
+    {
+        auto* pCommandLine = freshCommandLine();
+        QVERIFY(pCommandLine);
+        sendCommand(pCommandLine, qsl("a history entry"));
+        const QString command = qsl("one\ntwo\nthree");
+        setText(pCommandLine, command);
+        QPlainTextEdit reference(command);
+        reference.moveCursor(QTextCursor::End);
+        QKeyEvent physicalControl(QEvent::KeyPress, Qt::Key_Up, Qt::MetaModifier, 0, 0x7e, 0);
+        QApplication::sendEvent(&reference, &physicalControl);
+        sendArrow(pCommandLine, Qt::Key_Up, Qt::MetaModifier);
+        QCOMPARE(pCommandLine->textCursor().position(), reference.textCursor().position());
+        QCOMPARE(pCommandLine->toPlainText(), command);
+        pCommandLine->moveCursor(QTextCursor::End);
+        sendArrow(pCommandLine, Qt::Key_Left, Qt::ShiftModifier);
+        QCOMPARE(selection(pCommandLine), qsl("e"));
+    }
+#endif
+
+    void test_downOnFreshTextBanksItAndClearsTheLine_data() { test_upAndDownWalkTheCommandHistory_data(); }
 
     // Down on freshly typed text banks it into the history and clears the line -
     // the "I'll come back to this" gesture.
     void test_downOnFreshTextBanksItAndClearsTheLine()
     {
+        QFETCH(Qt::KeyboardModifiers, modifiers);
         TCommandLine* pCommandLine = freshCommandLine();
         QVERIFY(pCommandLine);
 
         type(pCommandLine, qsl("half written"));
-        press(pCommandLine, Qt::Key_Down);
+        sendArrow(pCommandLine, Qt::Key_Down, modifiers);
 
         QCOMPARE(pCommandLine->toPlainText(), QString());
         QVERIFY2(!mpServer->received().contains("half written"), "banking the line sent it to the game");
 
-        press(pCommandLine, Qt::Key_Up);
+        sendArrow(pCommandLine, Qt::Key_Up, modifiers);
         QCOMPARE(pCommandLine->toPlainText(), qsl("half written"));
     }
 
@@ -1499,28 +1677,27 @@ private slots:
         QCOMPARE(pCommandLine->toPlainText(), qsl("this"));
     }
 
-    // Ctrl+Up and Ctrl+Down move the caret inside a multi-line command instead
+    void test_ctrlUpAndDownMoveTheCaretRatherThanTheHistory_data() { test_upAndDownWalkTheCommandHistory_data(); }
+
+    // Ctrl (Command on macOS) and Up/Down move the caret inside a multi-line command instead
     // of walking the history away from under it.
     void test_ctrlUpAndDownMoveTheCaretRatherThanTheHistory()
     {
+        QFETCH(Qt::KeyboardModifiers, modifiers);
         TCommandLine* pCommandLine = freshCommandLine();
         QVERIFY(pCommandLine);
 
-        type(pCommandLine, qsl("first"));
-        press(pCommandLine, Qt::Key_Return);
-        type(pCommandLine, qsl("one"));
-        press(pCommandLine, Qt::Key_Return, Qt::ShiftModifier);
-        type(pCommandLine, qsl("two"));
-        const int lastBlock = pCommandLine->textCursor().blockNumber();
-        QCOMPARE(lastBlock, 1);
+        sendCommand(pCommandLine, qsl("first"));
+        setText(pCommandLine, qsl("one\ntwo\nthree"));
+        QCOMPARE(pCommandLine->textCursor().blockNumber(), 2);
 
-        press(pCommandLine, Qt::Key_Up, Qt::ControlModifier);
+        sendArrow(pCommandLine, Qt::Key_Up, modifiers | Qt::ControlModifier);
 
-        QCOMPARE(pCommandLine->textCursor().blockNumber(), 0);
-        QVERIFY2(pCommandLine->toPlainText() != qsl("first"), "Ctrl+Up walked the history instead of moving the caret");
-
-        press(pCommandLine, Qt::Key_Down, Qt::ControlModifier);
         QCOMPARE(pCommandLine->textCursor().blockNumber(), 1);
+        QCOMPARE(pCommandLine->toPlainText(), qsl("one\ntwo\nthree"));
+
+        sendArrow(pCommandLine, Qt::Key_Down, modifiers | Qt::ControlModifier);
+        QCOMPARE(pCommandLine->textCursor().blockNumber(), 2);
     }
 
     // Ctrl+C copies what is selected in the game window rather than what is on

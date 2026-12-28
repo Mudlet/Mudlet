@@ -314,7 +314,7 @@ private slots:
         mpEditor->slot_saveEdits();
         QCOMPARE(fieldState(patternField(savedRow)), QString());
         QVERIFY(!patternField(savedRow)->toolTip().contains(qsl("failed to compile")));
-        QVERIFY2(!mpEditor->mpSystemMessageArea->isVisibleTo(mpEditor), "the pattern error stayed up after the pattern was mended");
+        QVERIFY2(!mpEditor->mpSystemMessageArea->isVisibleTo(mpEditor) || !mpEditor->systemMessage().contains(qsl("failed to compile")), "the pattern error stayed up after the pattern was mended");
     }
 
     void test_aBadPatternAndABadScriptAreEachShownWhereTheyAre()

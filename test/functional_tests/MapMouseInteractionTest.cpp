@@ -59,6 +59,7 @@
 #include <cmath>
 #include <functional>
 
+#include "AccessibleNameTestHelper.h"
 #include "Host.h"
 #include "MudletInstanceCoordinator.h"
 #include "MudletApp.h"
@@ -4605,6 +4606,26 @@ private slots:
         QCOMPARE(configuredAreaSelected(), mouseAreaRow());
         QVERIFY(configureAreasButtonEnabled(qsl("Rename")));
         QVERIFY(configureAreasButtonEnabled(qsl("Delete")));
+    }
+
+    void test_screenReadersCanNameTheConfigureAreasList()
+    {
+        showMapWithAnotherArea();
+        QVERIFY(openConfigureAreas());
+
+        QCOMPARE(TestAccessibility::unnamedItemViews(configureAreasDialog()), QStringList());
+    }
+
+    void test_screenReadersCanNameTheCustomLineDialogsExitList()
+    {
+        buildMap();
+        showMapper(false);
+        mp2dMap->mMultiSelectionSet = QSet<int>{kPlayerRoomId};
+        mp2dMap->mMultiSelectionHighlightRoomId = kPlayerRoomId;
+        mp2dMap->slot_setCustomLine();
+        QVERIFY2(mp2dMap->mpCustomLinesDialog, "the custom line dialog did not open");
+
+        QCOMPARE(TestAccessibility::unnamedItemViews(mp2dMap->mpCustomLinesDialog), QStringList());
     }
 
     void test_closeTakesConfigureAreasAway()

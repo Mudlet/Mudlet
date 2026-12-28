@@ -49,6 +49,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <span>
 #include <QResizeEvent>
 #include <QtEvents>
@@ -401,6 +402,23 @@ void TTextEdit::needUpdate(int y1, int y2)
 
 void TTextEdit::focusInEvent(QFocusEvent* event)
 {
+    if (ownsCaret()) {
+        const bool caretUsable = mCaretPlaced && mCaretLine < mpBuffer->lineBuffer.size();
+        const Qt::FocusReason reason = event->reason();
+        // A click is mapped onto the view as it stands, so only arriving by keyboard may scroll it to the caret
+        if (reason == Qt::MouseFocusReason || reason == Qt::ActiveWindowFocusReason || reason == Qt::PopupFocusReason) {
+            if (caretUsable) {
+                forceUpdate();
+            } else {
+                const int lastLine = std::max(0, static_cast<int>(mpBuffer->lineBuffer.size()) - 2);
+                setCaretPosition(std::min(lastLine, imageTopLine() + mScreenHeight - 1), 0);
+            }
+        } else if (caretUsable) {
+            updateCaret();
+        } else {
+            initializeCaret();
+        }
+    }
 #if defined(Q_OS_WINDOWS) || defined(Q_OS_LINUX)
     // The central debug console's and the error console's menus never took the grab from the profile's own console
     const bool borrowsCaretMode = mpConsole && (mpConsole->getType() & (TConsole::CentralDebugConsole | TConsole::ErrorConsole));
@@ -429,6 +447,9 @@ void TTextEdit::focusOutEvent(QFocusEvent* event)
 #endif
     } else if (!borrowsCaretMode && mpHost->caretEnabled() && event->reason() != Qt::ActiveWindowFocusReason) {
         mpHost->setCaretEnabled(false);
+    }
+    if (ownsCaret()) {
+        forceUpdate();
     }
 
     QWidget::focusOutEvent(event);
@@ -836,7 +857,7 @@ void TTextEdit::layoutLine(int lineNumber, int lineOfScreen, const TChar& timeSt
     }
 
     // If caret mode is enabled and the line is empty, still draw the caret.
-    if (mpHost->caretEnabled() && mCaretLine == lineNumber && lineText.isEmpty()) {
+    if (caretShown() && mCaretLine == lineNumber && lineText.isEmpty()) {
         GraphemeRun caretRun;
         caretRun.textRect = QRect(0, mFontHeight * lineOfScreen, mFontWidth, mFontHeight);
         caretRun.bgColor = mCaretColor;
@@ -1206,7 +1227,7 @@ int TTextEdit::layoutGrapheme(LineLayout& layout, const QPoint& cursor, QStringV
     if (charWidth > 0) {
         run.textRect = QRect(mFontWidth * cursor.x(), mFontHeight * cursor.y(), mFontWidth * charWidth, mFontHeight);
     }
-    const bool caretIsHere = mpHost->caretEnabled() && mCaretLine == line && mCaretColumn == column;
+    const bool caretIsHere = caretShown() && mCaretLine == line && mCaretColumn == column;
     resolveRunColors(run, charStyle, caretIsHere);
     if (Q_UNLIKELY(charStyle.hasSplitFormat()) && charWidth == 2) {
         run.halfRect = QRect(run.textRect.x(), run.textRect.y(), mFontWidth, mFontHeight);
@@ -1932,6 +1953,14 @@ void TTextEdit::paintNothing(const QRect& r)
     update();
 }
 
+// Nothing re-measures a pane that a move or a growing window shows more of, so this guesses generously, but no wider
+// than the pane, as the cached screen is built this wide; a sliver still shows part of a column, and the main console keeps updateScreenView()'s 40.
+int TTextEdit::fallbackScreenWidth() const
+{
+    const int narrowest = mpConsole->getType() == TConsole::MainConsole ? 40 : 1;
+    return std::clamp(drawnColumnCount(), narrowest, 100);
+}
+
 void TTextEdit::paintEvent(QPaintEvent* e)
 {
     mSincePaint.restart();
@@ -1955,7 +1984,7 @@ void TTextEdit::paintEvent(QPaintEvent* e)
 
     if (mScreenHeight <= 0 || mScreenWidth <= 0) {
         mScreenHeight = height() / mFontHeight;
-        mScreenWidth = 100;
+        mScreenWidth = fallbackScreenWidth();
         if (mScreenHeight <= 0) {
             paintNothing(rect);
             return;
@@ -2588,6 +2617,11 @@ void TTextEdit::mousePressEvent(QMouseEvent* event)
                 }
             }
         }
+        // A press below the text anchors at its end, or a drag would start from the previous selection's anchor
+        if (const int lineCount = mpBuffer->size(); lineCount > 0 && y >= lineCount) {
+            y = lineCount - 1;
+            x = convertMouseXToBufferX(std::numeric_limits<int>::max(), y, &isOutOfbounds);
+        }
         unHighlight();
         // Ensure BOTH panes are updated if the lower one is showing
         if (mIsLowerPane) {
@@ -2618,6 +2652,11 @@ void TTextEdit::mousePressEvent(QMouseEvent* event)
                 return;
             }
 
+            // Set before the returns, or a press on an empty line drags from the previous anchor
+            mDragStart.setX(x);
+            mDragStart.setY(y);
+            mDragSelectionEnd.setX(x);
+            mDragSelectionEnd.setY(y);
             if (y >= mpBuffer->lineBuffer.size()) {
                 return;
             }
@@ -2625,10 +2664,6 @@ void TTextEdit::mousePressEvent(QMouseEvent* event)
                 return;
             }
 
-            mDragStart.setX(x);
-            mDragStart.setY(y);
-            mDragSelectionEnd.setX(x);
-            mDragSelectionEnd.setY(y);
             normaliseSelection();
             if (mMouseTrackLevel == 2) {
                 expandSelectionToWords();
@@ -2843,7 +2878,7 @@ bool TTextEdit::establishSelectedText()
 
     if (mScreenHeight <= 0 || mScreenWidth <= 0) {
         mScreenHeight = height() / mFontHeight;
-        mScreenWidth = 100;
+        mScreenWidth = fallbackScreenWidth();
         if (mScreenHeight <= 0) {
             qWarning().nospace() << "TTextEdit::establishSelectedText() ERROR - pane is only " << height() << "px high, too short for a line of text";
             return false;
@@ -4415,8 +4450,9 @@ void TTextEdit::setCaretPosition(int line, int column, const bool keepBankedColu
     }
     mCaretLine = line;
     mCaretColumn = column;
+    mCaretPlaced = true;
 
-    if (!mpHost->caretEnabled() || !mpBuffer) {
+    if (!caretShown() || !mpBuffer) {
         return;
     }
 
@@ -4435,6 +4471,18 @@ void TTextEdit::setCaretPosition(int line, int column, const bool keepBankedColu
     }
 
     updateCaret();
+}
+
+bool TTextEdit::caretShown() const
+{
+    return ownsCaret() ? hasFocus() : mpHost->caretEnabled();
+}
+
+// The central debug console has no command line and is shared by every profile, so its text keeps a
+// caret of its own for reading by keyboard rather than following one profile's caret mode
+bool TTextEdit::ownsCaret() const
+{
+    return !mIsLowerPane && mpConsole && mpConsole->getType() == TConsole::CentralDebugConsole;
 }
 
 void TTextEdit::initializeCaret()
@@ -4668,7 +4716,7 @@ bool TTextEdit::focusNextPrevChild(bool next)
     Q_UNUSED(next)
     // In caret mode, prevent Qt from intercepting Tab/Backtab for focus
     // traversal so they reach keyPressEvent for link navigation
-    if (mpHost->caretEnabled()) {
+    if (!ownsCaret() && mpHost->caretEnabled()) {
         return false;
     }
     return QWidget::focusNextPrevChild(next);
@@ -4683,7 +4731,7 @@ bool TTextEdit::event(QEvent* event)
         // use Ctrl+Tab by default and all of them can be remapped onto these
         // keys - so claim it here, and on macOS post the KeyPress Cocoa
         // withholds, for the caret-toggling code in keyPressEvent():
-        if (mpHost->caretEnabled() && mpHost->caretShortcutMatches(ke)) {
+        if (!ownsCaret() && mpHost->caretEnabled() && mpHost->caretShortcutMatches(ke)) {
             ke->accept();
             TCommandLine::pressClaimedControlTab(this, ke);
             return true;
@@ -4694,12 +4742,13 @@ bool TTextEdit::event(QEvent* event)
 
 void TTextEdit::keyPressEvent(QKeyEvent* event)
 {
-    if (!mpHost->caretEnabled()) {
+    const bool hasOwnCaret = ownsCaret();
+    if (!hasOwnCaret && !mpHost->caretEnabled()) {
         QWidget::keyPressEvent(event);
         return;
     }
 
-    if (mpHost->caretShortcutMatches(event)) {
+    if (!hasOwnCaret && mpHost->caretShortcutMatches(event)) {
         mpHost->setCaretEnabled(false);
         // Not passed to QWidget, which would ignore it and send a Tab up the
         // parents' focus chain - onto the main toolbar when it is shown
@@ -4789,7 +4838,7 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
         const bool found = forward ? mpBuffer->findNextLink(mCaretLine, mCaretColumn, outLine, outCol, &wrapped) : mpBuffer->findPreviousLink(mCaretLine, mCaretColumn, outLine, outCol, &wrapped);
         // Past either end of the links, or with none, the focus goes on to the script buttons instead of wrapping,
         // as a web page's controls follow its links
-        if ((!found || wrapped) && mpHost->mainConsoleView() && mpHost->mainConsoleView()->focusKeyboardButton(forward)) {
+        if ((!found || wrapped) && !hasOwnCaret && mpHost->mainConsoleView() && mpHost->mainConsoleView()->focusKeyboardButton(forward)) {
             return true;
         }
         if (!found) {
