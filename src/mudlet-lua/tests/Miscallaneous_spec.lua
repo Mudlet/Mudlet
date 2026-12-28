@@ -4349,9 +4349,10 @@ tempTimer(0.05, resetOnceConnected)]], port))
 
         assert.equals(0, select('#', wait(10)))
 
-        -- getEpoch() is in seconds; wait() blocks the whole thread, which is
-        -- why nothing here waits any longer than it has to
-        assert.is_true(getEpoch() - before >= 0.009)
+        -- wait() blocks the whole thread, which is why nothing here waits any
+        -- longer than it has to. getEpoch() is in seconds, to a whole millisecond
+        -- of another clock: 10 can read as 9, and 9 as just under 0.009
+        assert.is_true(getEpoch() - before >= 0.0085)
       end)
     end)
 
