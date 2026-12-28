@@ -305,6 +305,10 @@ int VarUnit::countTableItems(TVar* var, const int limit)
         if (child->aliasCopy) {
             continue;
         }
+        // shown only, never saved
+        if (child->sameTableAs) {
+            continue;
+        }
         count++;
         if (child->getValueType() == LUA_TTABLE) {
             count += countTableItems(child, limit - count);
