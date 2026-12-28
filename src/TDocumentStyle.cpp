@@ -25,6 +25,8 @@
 #include <QFontMetrics>
 #include <QFontMetricsF>
 
+#include <algorithm>
+
 TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& proseFont, const QColor& foreground, const QColor& background)
 {
     TDocumentStyle style;
@@ -35,6 +37,8 @@ TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& prose
     style.codePanel = uiDesign::blend(background, foreground, 0.08);
     style.quoteBar = uiDesign::blend(background, foreground, 0.35);
     style.rule = style.quoteBar;
+    style.tableHeaderLine = style.quoteBar;
+    style.tableLine = uiDesign::blend(background, foreground, 0.15);
     // theme-fixed: the grid's timestamp ink and search highlight, so the two views of a console agree
     style.timeStamp = QColor(200, 150, 0);
     style.foundForeground = QColorConstants::Black;
@@ -54,6 +58,9 @@ TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& prose
     style.timeStampWidth = monoMetrics.horizontalAdvance(TBuffer::smTimeStampFormat);
     style.monoLineSpacing = monoMetrics.lineSpacing();
     style.proseAverageWidth = proseMetrics.averageCharWidth();
+    style.tableCellPadding = proseMetrics.horizontalAdvance(QChar('0'));
+    style.tableRowPadding = std::max(2, style.bodyLineHeight / 6);
+    style.tableMinimumColumn = 5 * style.proseAverageWidth;
     for (int level = 1; level <= 3; ++level) {
         const QFontMetrics headingMetrics(style.heading(level));
         style.headingLineSpacing[level - 1] = headingMetrics.lineSpacing();

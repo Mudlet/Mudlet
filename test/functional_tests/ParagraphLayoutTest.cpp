@@ -34,6 +34,7 @@
 #include "TMainConsole.h"
 #include "TMarkdown.h"
 #include "TParagraphLayout.h"
+#include "TTableColumns.h"
 #include "TelnetServerStub.h"
 #include "ctelnet.h"
 #include "mudlet.h"
@@ -87,6 +88,64 @@ private:
     }
 
     static QString sixtyCharacters() { return qsl("The quick brown fox jumps over the lazy dog and then sits down"); }
+
+    // Feeds a table of a header and three rows and returns the header's row
+    int feedTable()
+    {
+        TBuffer& buffer = mpConsole->buffer;
+        const int first = feed(qsl("| Item | Qty | Notes |\n"
+                                   "|:-----|----:|:-----:|\n"
+                                   "| sword | 1 | sharp and rather long words that go on |\n"
+                                   "| shield | 12 | **dented** |\n"
+                                   "| Item | 3 | |\n"));
+        QTest::qWaitFor(
+                [&]() {
+                    return static_cast<int>(buffer.lineBuffer.size()) - 1 >= first + 5;
+                },
+                3000);
+        for (int row = first; row < static_cast<int>(buffer.lineBuffer.size()); ++row) {
+            const TMarkdownBlock* block = buffer.markdownBlock(row);
+            if (block && block->kind == TMarkdownBlock::Kind::TableHeader && !buffer.wrapsFromPreviousLine(row)) {
+                return row;
+            }
+        }
+        return -1;
+    }
+
+    int nextHead(const int head) const { return mpConsole->buffer.paragraphLast(head) + 1; }
+
+    static TTableColumns columnsOf(const QList<int>& widths, const QList<TMarkdownBlock::Align>& align = {TMarkdownBlock::Align::Left, TMarkdownBlock::Align::Right, TMarkdownBlock::Align::Center})
+    {
+        TTableColumns columns;
+        columns.serial = 7;
+        columns.widths = widths;
+        columns.align = align;
+        return columns;
+    }
+
+    // Where a column's text starts, for columns of these widths
+    qreal columnLeft(const QList<int>& widths, const int column) const
+    {
+        qreal left = mStyle.sideMargin + mStyle.tableCellPadding;
+        for (int earlier = 0; earlier < column; ++earlier) {
+            left += widths.at(earlier) + 2 * mStyle.tableCellPadding;
+        }
+        return left;
+    }
+
+    // The buffer column of a cell's first character, on a row the buffer did not wrap
+    int cellStart(const int head, const int cell) const { return mpConsole->buffer.markdownBlock(head)->cells.at(cell).start + mpConsole->buffer.markdownHeadIndent(head); }
+
+    static int ink(const QImage& image, const QRect& area, const QColor& background)
+    {
+        int count = 0;
+        for (int y = area.top(); y <= area.bottom(); ++y) {
+            for (int x = area.left(); x <= area.right(); ++x) {
+                count += QColor(image.pixel(x, y)).rgb() != background.rgb() ? 1 : 0;
+            }
+        }
+        return count;
+    }
 
 private slots:
     void initTestCase()
@@ -301,6 +360,276 @@ private slots:
         QCOMPARE(mpConsole->buffer.markdownBlock(blank)->kind, TMarkdownBlock::Kind::Blank);
         QCOMPARE(TParagraphLayout::estimatedHeight(mpConsole->buffer, blank, mStyle, 150), mStyle.blankHeight);
         QCOMPARE(TParagraphLayout(mpConsole->buffer, blank, mStyle, 150, false).height(), mStyle.blankHeight);
+    }
+    void test_aTableRowPutsEachCellInItsColumn()
+    {
+        const int header = feedTable();
+        QVERIFY(header >= 0);
+        TBuffer& buffer = mpConsole->buffer;
+        const QList<int> widths{120, 60, 200};
+        const TTableColumns columns = columnsOf(widths);
+        const int sword = nextHead(nextHead(header));
+        QCOMPARE(buffer.markdownBlock(sword)->cells.size(), 3);
+        const TParagraphLayout row(buffer, sword, mStyle, 600, false, &columns);
+        const QRectF first = row.cellRect(0, cellStart(sword, 0));
+        QVERIFY2(qAbs(first.left() - columnLeft(widths, 0)) <= 1, qPrintable(qsl("cell 0 starts at %1").arg(first.left())));
+        const QRectF one = row.cellRect(0, cellStart(sword, 1));
+        QVERIFY2(qAbs(one.right() - (columnLeft(widths, 1) + 60)) <= 1, qPrintable(qsl("the 1 ends at %1").arg(one.right())));
+        const QString notes = qsl("sharp and rather long words that go on");
+        const QRectF sharp = row.cellRect(0, cellStart(sword, 2));
+        qreal lineRight = sharp.right();
+        for (int offset = 1; offset < notes.size(); ++offset) {
+            const QRectF rect = row.cellRect(0, cellStart(sword, 2) + offset);
+            if (qAbs(rect.top() - sharp.top()) < 1 && !notes.at(offset).isSpace()) {
+                lineRight = std::max(lineRight, rect.right());
+            }
+        }
+        const qreal middle = (sharp.left() + lineRight) / 2;
+        QVERIFY2(qAbs(middle - (columnLeft(widths, 2) + 100)) <= 2, qPrintable(qsl("cell 2's first line is centred on %1").arg(middle)));
+        const int shield = nextHead(sword);
+        const TParagraphLayout next(buffer, shield, mStyle, 600, false, &columns);
+        QVERIFY(qAbs(next.cellRect(0, cellStart(shield, 0)).left() - first.left()) <= 1);
+    }
+
+    void test_aCellWrapsInsideItsColumn()
+    {
+        const int header = feedTable();
+        QVERIFY(header >= 0);
+        TBuffer& buffer = mpConsole->buffer;
+        const QList<int> widths{120, 60, 80};
+        const TTableColumns columns = columnsOf(widths);
+        const int sword = nextHead(nextHead(header));
+        const TParagraphLayout row(buffer, sword, mStyle, 600, false, &columns);
+        const TParagraphLayout shield(buffer, nextHead(sword), mStyle, 600, false, &columns);
+        QVERIFY2(row.height() >= shield.height() + mStyle.bodyLineHeight, qPrintable(qsl("%1 high beside %2").arg(row.height()).arg(shield.height())));
+        const TMarkdownCell cell = buffer.markdownBlock(sword)->cells.at(2);
+        for (int offset = 0; offset < cell.length; ++offset) {
+            const QRectF rect = row.cellRect(0, cellStart(sword, 2) + offset);
+            QVERIFY2(rect.left() >= columnLeft(widths, 2) - 1 && rect.left() <= columnLeft(widths, 2) + 81, qPrintable(qsl("character %1 at %2").arg(offset).arg(rect.left())));
+        }
+    }
+
+    void test_aPointInACellMapsBackToItsBufferCell()
+    {
+        const int header = feedTable();
+        QVERIFY(header >= 0);
+        TBuffer& buffer = mpConsole->buffer;
+        const TTableColumns columns = columnsOf({120, 60, 200});
+        const int sword = nextHead(nextHead(header));
+        const TParagraphLayout row(buffer, sword, mStyle, 600, false, &columns);
+        const QString& text = buffer.lineBuffer.at(sword);
+        for (const TMarkdownCell& cell : buffer.markdownBlock(sword)->cells) {
+            for (int column = cell.start; column < cell.start + cell.length; ++column) {
+                // A space where a cell's line wraps hangs past the line's end
+                if (text.at(column).isSpace()) {
+                    continue;
+                }
+                const TParagraphLayout::Cell hit = row.cellAt(row.cellRect(0, column).center());
+                QVERIFY2(hit.onText, qPrintable(qsl("column %1").arg(column)));
+                QCOMPARE(hit.row, 0);
+                QCOMPARE(hit.column, column);
+            }
+        }
+    }
+
+    void test_aPointOffACellsTextIsTheNearestCell()
+    {
+        const int header = feedTable();
+        QVERIFY(header >= 0);
+        TBuffer& buffer = mpConsole->buffer;
+        const QList<int> widths{120, 60, 80};
+        const TTableColumns columns = columnsOf(widths);
+        const int sword = nextHead(nextHead(header));
+        const TParagraphLayout row(buffer, sword, mStyle, 600, false, &columns);
+        const int rowLength = static_cast<int>(buffer.lineBuffer.at(sword).size());
+        const QRectF first = row.cellRect(0, cellStart(sword, 0));
+        const QList<QPointF> points{QPointF(columnLeft(widths, 1) - mStyle.tableCellPadding / 2.0, first.center().y()), QPointF(columnLeft(widths, 0) + 5, first.bottom() + mStyle.bodyLineHeight)};
+        for (const QPointF& point : points) {
+            const TParagraphLayout::Cell hit = row.cellAt(point);
+            QVERIFY2(!hit.onText, qPrintable(qsl("at %1, %2").arg(point.x()).arg(point.y())));
+            QCOMPARE(hit.row, 0);
+            QVERIFY(hit.column >= 0 && hit.column < rowLength);
+        }
+        const int last = nextHead(nextHead(sword));
+        QCOMPARE(buffer.markdownBlock(last)->cells.at(2).length, 0);
+        const TParagraphLayout lastRow(buffer, last, mStyle, 600, false, &columns);
+        const TParagraphLayout::Cell empty = lastRow.cellAt(QPointF(columnLeft(widths, 2) + 40, lastRow.height() / 2.0));
+        QVERIFY(!empty.onText);
+        QCOMPARE(empty.row, 0);
+        QVERIFY(empty.column >= 0 && empty.column < static_cast<int>(buffer.lineBuffer.at(last).size()));
+    }
+
+    void test_theDelimiterRowHasNoHeight()
+    {
+        const int header = feedTable();
+        QVERIFY(header >= 0);
+        TBuffer& buffer = mpConsole->buffer;
+        const TTableColumns columns = columnsOf({120, 60, 200});
+        const int delimiter = nextHead(header);
+        QCOMPARE(buffer.markdownBlock(delimiter)->kind, TMarkdownBlock::Kind::TableDelimiter);
+        QCOMPARE(TParagraphLayout(buffer, delimiter, mStyle, 600, false, &columns).height(), 0);
+        QCOMPARE(TParagraphLayout::estimatedHeight(buffer, delimiter, mStyle, 600), 0);
+        const int asSent = TParagraphLayout(buffer, delimiter, mStyle, 2000, false).height();
+        QVERIFY2(qAbs(asSent - mStyle.monoLineSpacing) <= 1, qPrintable(qsl("%1 high as sent").arg(asSent)));
+    }
+
+    void test_theHeaderIsBoldOverALine()
+    {
+        const int header = feedTable();
+        QVERIFY(header >= 0);
+        TBuffer& buffer = mpConsole->buffer;
+        const QList<int> widths{120, 60, 200};
+        const TTableColumns columns = columnsOf(widths);
+        const TParagraphLayout top(buffer, header, mStyle, 600, false, &columns);
+        const QImage headerImage = paint(top, header, 600);
+        QCOMPARE(QColor(headerImage.pixel(mStyle.sideMargin + 10, top.height() - 1)).rgb(), mStyle.tableHeaderLine.rgb());
+        QCOMPARE(QColor(headerImage.pixel(590, top.height() - 1)).rgb(), mStyle.background.rgb());
+        const int sword = nextHead(nextHead(header));
+        const TParagraphLayout body(buffer, sword, mStyle, 600, false, &columns);
+        const QImage bodyImage = paint(body, sword, 600);
+        QCOMPARE(QColor(bodyImage.pixel(mStyle.sideMargin + 10, body.height() - 1)).rgb(), mStyle.tableLine.rgb());
+        const int last = nextHead(nextHead(sword));
+        const TParagraphLayout lastRow(buffer, last, mStyle, 600, false, &columns);
+        const QImage lastImage = paint(lastRow, last, 600);
+        const auto itemArea = [&](const TParagraphLayout& layout, const int head) {
+            return layout.cellRect(0, cellStart(head, 0)).united(layout.cellRect(0, cellStart(head, 0) + 3)).toAlignedRect();
+        };
+        const int headerInk = ink(headerImage, itemArea(top, header), mStyle.background);
+        const int rowInk = ink(lastImage, itemArea(lastRow, last), mStyle.background);
+        QVERIFY2(headerInk > rowInk, qPrintable(qsl("the header's Item has %1 pixels of ink, the row's %2").arg(headerInk).arg(rowInk)));
+    }
+
+    void test_aSelectedCellIsDrawnSwappedAndTheOthersNot()
+    {
+        const int header = feedTable();
+        QVERIFY(header >= 0);
+        TBuffer& buffer = mpConsole->buffer;
+        const QList<int> widths{120, 60, 200};
+        const TTableColumns columns = columnsOf(widths);
+        const int sword = nextHead(nextHead(header));
+        const TParagraphLayout row(buffer, sword, mStyle, 600, false, &columns);
+        const QImage before = paint(row, sword, 600);
+        const TMarkdownCell cell = buffer.markdownBlock(sword)->cells.at(1);
+        buffer.buffer.at(sword).select(cellStart(sword, 1), cellStart(sword, 1) + cell.length);
+        const QImage after = paint(row, sword, 600);
+        buffer.buffer.at(sword).deselect();
+        const int spanLeft = qFloor(columnLeft(widths, 1) - mStyle.tableCellPadding);
+        const int spanRight = qCeil(columnLeft(widths, 1) + 60 + mStyle.tableCellPadding);
+        const QRect inside(spanLeft, 0, spanRight - spanLeft, row.height());
+        QVERIFY2(before.copy(inside) != after.copy(inside), "the selected cell was drawn as before");
+        QVERIFY2(before.copy(QRect(0, 0, spanLeft, row.height())) == after.copy(QRect(0, 0, spanLeft, row.height())), "a cell left of it changed");
+        QVERIFY2(before.copy(QRect(spanRight, 0, 600 - spanRight, row.height())) == after.copy(QRect(spanRight, 0, 600 - spanRight, row.height())), "a cell right of it changed");
+    }
+
+    void test_aRowTheBufferWrappedKeepsItsCells()
+    {
+        mpConsole->setWrapAt(20);
+        const int header = feedTable();
+        QVERIFY(header >= 0);
+        TBuffer& buffer = mpConsole->buffer;
+        const QList<int> widths{120, 60, 300};
+        const TTableColumns columns = columnsOf(widths);
+        const int sword = nextHead(nextHead(header));
+        QVERIFY2(buffer.paragraphLast(sword) > sword, "the buffer did not wrap the row");
+        const TParagraphLayout row(buffer, sword, mStyle, 700, false, &columns);
+        const auto find = [&](const QString& word, int& row, int& column) {
+            for (int line = sword; line <= buffer.paragraphLast(sword); ++line) {
+                if (const int at = static_cast<int>(buffer.lineBuffer.at(line).indexOf(word)); at >= 0) {
+                    row = line - sword;
+                    column = at;
+                    return true;
+                }
+            }
+            return false;
+        };
+        const QStringList firsts{qsl("sword"), qsl("1"), qsl("sharp")};
+        for (int cell = 0; cell < firsts.size(); ++cell) {
+            int line = 0;
+            int column = 0;
+            QVERIFY2(find(firsts.at(cell), line, column), qPrintable(firsts.at(cell)));
+            const qreal left = row.cellRect(line, column).left();
+            const qreal from = columnLeft(widths, cell) - 1;
+            QVERIFY2(left >= from && left <= from + widths.at(cell) + 2, qPrintable(qsl("%1 starts at %2").arg(firsts.at(cell)).arg(left)));
+        }
+        int line = 0;
+        int column = 0;
+        QVERIFY(find(qsl("long"), line, column));
+        QVERIFY2(line > 0, "the word is not on a split-off row");
+        const TParagraphLayout::Cell hit = row.cellAt(row.cellRect(line, column).center());
+        QVERIFY(hit.onText);
+        QCOMPARE(hit.row, line);
+        QCOMPARE(hit.column, column);
+    }
+
+    void test_withoutColumnsARowIsDrawnAsSent()
+    {
+        const int header = feedTable();
+        QVERIFY(header >= 0);
+        TBuffer& buffer = mpConsole->buffer;
+        const int sword = nextHead(nextHead(header));
+        const TParagraphLayout none(buffer, sword, mStyle, 600, false);
+        QVERIFY(none.displayText().contains(QChar(0x2502)));
+        QCOMPARE(none.tableSerial(), 0u);
+        const TTableColumns empty = columnsOf({});
+        const TParagraphLayout noWidths(buffer, sword, mStyle, 600, false, &empty);
+        QVERIFY(noWidths.displayText().contains(QChar(0x2502)));
+        QCOMPARE(noWidths.tableSerial(), 7u);
+        const TTableColumns columns = columnsOf({120, 60, 200});
+        QCOMPARE(TParagraphLayout(buffer, sword, mStyle, 600, false, &columns).displayText(), qsl("sword\t1\tsharp and rather long words that go on"));
+        const int paragraph = feed(qsl("plain words\n"));
+        QCOMPARE(TParagraphLayout(buffer, paragraph, mStyle, 600, false, &columns).tableSerial(), 0u);
+    }
+
+    void test_naturalCellWidthsMeasureEachCell()
+    {
+        const int header = feedTable();
+        QVERIFY(header >= 0);
+        TBuffer& buffer = mpConsole->buffer;
+        const int sword = nextHead(nextHead(header));
+        const QList<int> widths = TParagraphLayout::naturalCellWidths(buffer, sword, mStyle);
+        QCOMPARE(widths.size(), 3);
+        const QFontMetricsF metrics(mStyle.prose);
+        QVERIFY2(qAbs(widths.at(0) - metrics.horizontalAdvance(qsl("sword"))) <= 1, qPrintable(QString::number(widths.at(0))));
+        const int shield = nextHead(sword);
+        QVERIFY(TParagraphLayout::naturalCellWidths(buffer, shield, mStyle).at(2) >= qFloor(metrics.horizontalAdvance(qsl("dented"))));
+        const int last = nextHead(shield);
+        QVERIFY(TParagraphLayout::naturalCellWidths(buffer, header, mStyle).at(0) > TParagraphLayout::naturalCellWidths(buffer, last, mStyle).at(0));
+        QVERIFY(TParagraphLayout::naturalCellWidths(buffer, nextHead(header), mStyle).isEmpty());
+        const int paragraph = feed(qsl("plain words\n"));
+        QVERIFY(TParagraphLayout::naturalCellWidths(buffer, paragraph, mStyle).isEmpty());
+    }
+
+    void test_aLinkIsMeasuredAsWideAsItsHoverDrawsIt()
+    {
+        TBuffer& buffer = mpConsole->buffer;
+        feed(qsl("| ID | Name |\n|---|---|\n| \x1b]8;;send:look?config={\"style\":{\"hover\":{\"bold\":true}}}\x1b\\Wolves\x1b]8;;\x1b\\ | Solo |\n"));
+        int row = -1;
+        QTest::qWaitFor(
+                [&]() {
+                    row = static_cast<int>(buffer.lineBuffer.lastIndexOf(QRegularExpression(qsl(".*Wolves.*Solo.*"))));
+                    return row >= 0;
+                },
+                3000);
+        QVERIFY(row >= 0);
+        QVERIFY(!buffer.buffer.at(row).at(buffer.lineBuffer.at(row).indexOf(qsl("Wolves"))).isBold());
+        QFont bold = mStyle.prose;
+        bold.setBold(true);
+        const qreal boldWidth = QFontMetricsF(bold).horizontalAdvance(qsl("Wolves"));
+        QVERIFY(boldWidth > QFontMetricsF(mStyle.prose).horizontalAdvance(qsl("Wolves")));
+        const int width = TParagraphLayout::naturalCellWidths(buffer, buffer.paragraphHead(row), mStyle).at(0);
+        QVERIFY2(qAbs(width - boldWidth) <= 1, qPrintable(qsl("%1 against %2").arg(width).arg(boldWidth)));
+    }
+
+    void test_theEstimateOfATableRowIsOneLine()
+    {
+        const int header = feedTable();
+        QVERIFY(header >= 0);
+        TBuffer& buffer = mpConsole->buffer;
+        const TTableColumns columns = columnsOf({120, 60, 200});
+        const int shield = nextHead(nextHead(nextHead(header)));
+        const int laidOut = TParagraphLayout(buffer, shield, mStyle, 600, false, &columns).height();
+        const int estimate = TParagraphLayout::estimatedHeight(buffer, shield, mStyle, 600);
+        QVERIFY2(qAbs(estimate - laidOut) <= 2, qPrintable(qsl("estimated %1, laid out %2").arg(estimate).arg(laidOut)));
     }
 };
 
