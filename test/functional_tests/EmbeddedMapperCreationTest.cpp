@@ -40,6 +40,7 @@
 #include <QRhiWidget>
 #include <QScopeGuard>
 #include <QTemporaryDir>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <QWindow>
 #include <QtTest/QtTest>
@@ -473,6 +474,25 @@ private slots:
         } else {
             QTRY_VERIFY2(pView->findChild<QLabel*>() && pView->findChild<QLabel*>()->isVisible(), "the 3D view did not say it could not create a context once it had a size");
             QVERIFY2(smModernViewWarnings.size() == 1 && smModernViewWarnings.constFirst().contains(smFalseFailure), warningsSoFar().constData());
+        }
+    }
+
+    // The 3D view has a minimum size, so in a map smaller than that it reaches under the controls
+    void test_theControlsStayOverThe3DViewInASmallMap()
+    {
+        mudlet::self()->show();
+        for (const bool modern : {false, true}) {
+            QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("assert(setConfig('experiment.3dmap.modernmapper', %1))").arg(modern ? qsl("true") : qsl("false"))));
+            auto [created, message] = mpHost->mainConsoleView()->createMapper(QString(), 10, 10, 300, 60);
+            QVERIFY2(created, qPrintable(message));
+            QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("assert(setConfig('show3dMapView', true))")));
+            qApp->processEvents();
+            dlgMapper* pMapper = mpHost->mpMap->mapper();
+            auto* pView = pMapper->findChild<QOpenGLWidget*>(qsl("glWidget"));
+            QVERIFY2(pView && pView->inherits(modern ? "ModernGLWidget" : "GLWidget"), "the expected renderer did not make the 3D view, so this case covers nothing");
+            const QPoint button = pMapper->toolButton_togglePanel->geometry().center();
+            QVERIFY2(pView->geometry().contains(button), "the 3D view did not reach under the controls, so this case covers nothing");
+            QVERIFY2(pMapper->childAt(button) == pMapper->toolButton_togglePanel, "the 3D view covers the button that toggles the controls");
         }
     }
 
