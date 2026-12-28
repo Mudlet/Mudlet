@@ -9913,6 +9913,8 @@ headlessFrames = ok and 'ok' or tostring(err)
         Host* host = HostManager::self()->getHost(mConnectingHostname);
         QVERIFY2(host, "The profile is not in the pool.");
         QVERIFY(!host->hasConsoleView());
+        host->setUrl(qsl("127.0.0.1"));
+        host->setPort(server.serverPort());
         host->setLogin(qsl("headlesshero"));
         host->setPass(qsl("headlesssecret"));
         QVERIFY(host->getLuaInterpreter()->compileAndExecuteScript(qsl(R"lua(headlessGreeting = 'none'; tempTrigger("headless test server", [[headlessGreeting = line]]))lua")));
@@ -10750,6 +10752,8 @@ headlessDiscord = ok and 'ok' or tostring(err)
                 received.append(client->readAll());
             });
         });
+        host->setUrl(qsl("127.0.0.1"));
+        host->setPort(server.serverPort());
         host->setLogin(qsl("inihero"));
         host->setPass(qsl("inisecret"));
         host->mTelnet.connectIt(qsl("127.0.0.1"), server.serverPort());
