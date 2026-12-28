@@ -779,6 +779,57 @@ describe("Media playback effects with a generated sound file", function()
     end
   end)
 
+  it("playSoundFile refuses any sound that drops to fewer channels, whatever its name", function()
+    if mediaPlaybackUnavailable() then
+      return
+    end
+    local function mp3Frames(mode, count)
+      return (string.char(0xFF, 0xFB, 0x90, mode * 64) .. string.rep("\0", 413)):rep(count)
+    end
+    -- silent AAC frames at 48 kHz, each with an ADTS header that gives the channel configuration
+    local function aacFrames(channels, count)
+      local payload = channels == 1 and string.char(0x01, 0x18, 0x20, 0x07) or string.char(0x21, 0x10, 0x04, 0x60, 0x8C, 0x1C)
+      local length = 7 + #payload
+      return (string.char(0xFF, 0xF1, 0x4C, channels * 64, math.floor(length / 8), length % 8 * 32 + 0x1F, 0xFC) .. payload):rep(count)
+    end
+    -- the page every Ogg Vorbis stream starts with, and one of audio after it
+    local function vorbisPages(channels)
+      local header = "\1vorbis" .. string.rep("\0", 4) .. string.char(channels) .. string.rep("\0", 18)
+      local function page(flags, body)
+        return "OggS\0" .. string.char(flags) .. string.rep("\0", 20) .. string.char(1, #body) .. body
+      end
+      return page(2, header) .. page(4, string.rep("\0", 40))
+    end
+    local stereo, mono = 0, 3
+    local files = {
+      ["busted-drops-mp3.wav"] = mp3Frames(stereo, 40) .. mp3Frames(mono, 40),
+      ["busted-drops.aac"] = aacFrames(2, 40) .. aacFrames(1, 40),
+      ["busted-drops.ogg"] = vorbisPages(2) .. vorbisPages(1),
+      ["busted-rises.aac"] = aacFrames(1, 40) .. aacFrames(2, 40),
+    }
+    lfs.mkdir(mediaDirectory)
+    for name, contents in pairs(files) do
+      local path = mediaDirectory .. "/" .. name
+      local handle = io.open(path, "wb")
+      handle:write(contents)
+      handle:close()
+      onCleanup(function() os.remove(path) end)
+    end
+    local started = {}
+    collect("sysMediaStarted", started)
+
+    for _, name in ipairs({"busted-drops-mp3.wav", "busted-drops.aac", "busted-drops.ogg"}) do
+      playSoundFile({name = name})
+      assert.is_truthy(table.concat(getLines(getLineCount() - 8, getLineCount())):find(name, 1, true), name .. " was not refused")
+    end
+    pumpEvents(2000)
+    assert.equals(0, #started)
+
+    playSoundFile({name = "busted-rises.aac"})
+    assert.equals("sysMediaFinished", (waitForEvent("sysMediaFinished", 5000)))
+    assert.equals("busted-rises.aac", started[1].file)
+  end)
+
   it("playSoundFile plays a file given in the ordered argument form", function()
     if mediaPlaybackUnavailable() then
       return
