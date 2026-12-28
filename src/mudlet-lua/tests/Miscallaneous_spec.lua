@@ -4347,11 +4347,11 @@ tempTimer(0.05, resetOnceConnected)]], port))
       it("returns nothing and blocks for at least as long as it was asked to", function()
         local before = getEpoch()
 
+        -- Kept short: wait() blocks the whole thread
         assert.equals(0, select('#', wait(10)))
 
-        -- wait() blocks the whole thread, which is why nothing here waits any
-        -- longer than it has to. getEpoch() is in seconds, to a whole millisecond
-        -- of another clock: 10 can read as 9, and 9 as just under 0.009
+        -- wait() and getEpoch() use different clocks, so 10 ms can read as 9 ms, which
+        -- floating-point subtraction can leave just under 0.009
         assert.is_true(getEpoch() - before >= 0.0085)
       end)
     end)
