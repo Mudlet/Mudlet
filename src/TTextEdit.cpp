@@ -445,6 +445,10 @@ void TTextEdit::updateScrollBar(int line)
 
 void TTextEdit::applyPendingScrollBarUpdate()
 {
+    // The document view drives the shared scroll bar while it shows
+    if (mpConsole && mpConsole->documentShown()) {
+        return;
+    }
     if (mpPacer->scrollBarUpdatePending()) {
         updateScrollBar(mpBuffer->mCursorY);
     }
