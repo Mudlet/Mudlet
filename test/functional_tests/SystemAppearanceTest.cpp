@@ -124,7 +124,7 @@ private slots:
         }
         auto* pCombo = second.findChild<QComboBox*>(qsl("comboBox_appearance"));
         QVERIFY(pCombo);
-        QCOMPARE(pCombo->currentIndex(), int(enums::systemSetting));
+        QCOMPARE(pCombo->currentIndex(), static_cast<int>(enums::systemSetting));
 
         const QPalette lightPalette = qApp->palette();
         QSignalSpy appearance(pMudlet, &mudlet::signal_appearanceChanged);
@@ -139,7 +139,7 @@ private slots:
                 return;
             }
             verifyAppearance(enums::systemSetting, dark);
-            QCOMPARE(pCombo->currentIndex(), int(enums::systemSetting));
+            QCOMPARE(pCombo->currentIndex(), static_cast<int>(enums::systemSetting));
             QCOMPARE(qApp->palette().color(QPalette::Window), dark ? QColor(53, 53, 53) : lightPalette.color(QPalette::Window));
             const QColor expected = uiDesign::themeTokens().page;
             QCOMPARE(shellPixel(first), expected);

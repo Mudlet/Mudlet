@@ -9001,6 +9001,13 @@ void mudlet::applyAppearance(const enums::Appearance state, bool dark)
     restyleToolBarIcons();
     mAppearance = state;
     emit signal_appearanceChanged(state);
+
+    // Preferences can save a pending choice and pair themes while handling the signal.
+    for (const auto& pHost : mHostManager.hostList()) {
+        if (const auto* pDialogs = HostDialogs::find(pHost.data()); pDialogs && pDialogs->mpEditorDialog) {
+            pDialogs->mpEditorDialog->refreshEditorTheme();
+        }
+    }
 }
 
 void mudlet::setAppStyleSheet(const QString& styleSheet)

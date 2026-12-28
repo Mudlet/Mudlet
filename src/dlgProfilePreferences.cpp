@@ -8932,25 +8932,21 @@ void dlgProfilePreferences::syncEditorTheme(bool dark)
     mSnapshot.takeWithParts(pThemeBox);
 
     const QString theme = pHost->getEditorTheme();
-    if ((pendingChoice || theme != edbeePreviewWidget->config()->themeName()) && previewEditorTheme(theme, pHost->getEditorThemeFile())) {
-        // Keep the editor update that a theme selection would otherwise receive from applyAll().
-        if (auto* pDialogs = HostDialogs::find(pHost); pDialogs && pDialogs->mpEditorDialog) {
-            pDialogs->mpEditorDialog->setThemeAndOtherSettings(theme);
-        }
+    if (pendingChoice || theme != edbeePreviewWidget->config()->themeName()) {
+        previewEditorTheme(theme, pHost->getEditorThemeFile());
     }
 }
 
-bool dlgProfilePreferences::previewEditorTheme(const QString& name, const QString& file)
+void dlgProfilePreferences::previewEditorTheme(const QString& name, const QString& file)
 {
     if (!mudlet::loadEdbeeTheme(name, file)) {
-        return false;
+        return;
     }
 
     auto config = edbeePreviewWidget->config();
     config->beginChanges();
     config->setThemeName(name);
     config->endChanges();
-    return true;
 }
 
 void dlgProfilePreferences::slot_themeSelected(int index)

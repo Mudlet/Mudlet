@@ -313,7 +313,7 @@ private:
     void updateCaretKeyClashNote();
     void saveEditorThemeSelection();
     void syncEditorTheme(bool dark);
-    bool previewEditorTheme(const QString& name, const QString& file);
+    void previewEditorTheme(const QString& name, const QString& file);
     static QString dictionaryDisplayName(const QString&);
     static QString findThemeCounterpart(const QString& themeName, const QComboBox* themeComboBox, bool toDark);
 

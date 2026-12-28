@@ -34,6 +34,7 @@
 #include <QScopeGuard>
 #include <QSpinBox>
 #include <QStyleHints>
+#include <QTreeWidget>
 #include <QtTest/QtTest>
 
 #include "Host.h"
@@ -47,6 +48,8 @@
 #include "mudlet.h"
 
 #include "edbee/edbee.h"
+#include "edbee/models/textdocument.h"
+#include "edbee/models/textundostack.h"
 #include "edbee/texteditorwidget.h"
 #include "edbee/views/textrenderer.h"
 #include "edbee/views/texttheme.h"
@@ -79,9 +82,9 @@ private:
 
     // Written, not copied: a copy keeps the resource's read-only flag, Windows will not remove a
     // read-only file, and the next case's copy then fails on the file left behind
-    bool putLoneThemeInCache(const QString& file) const
+    static bool putThemeInCache(const QString& file, bool dark = false)
     {
-        QFile source(qsl(":/edbee_defaults/Mudlet Light.tmTheme"));
+        QFile source(dark ? qsl(":/edbee_defaults/Mudlet Dark.tmTheme") : qsl(":/edbee_defaults/Mudlet Light.tmTheme"));
         QFile target(file);
         return QDir().mkpath(QFileInfo(file).absolutePath()) && source.open(QIODevice::ReadOnly) && target.open(QIODevice::WriteOnly | QIODevice::Truncate) && target.write(source.readAll()) > 0;
     }
@@ -96,6 +99,18 @@ private:
     }
 
     QComboBox* themeBox() const { return mpPreferences->code_editor_theme_selection_combobox; }
+
+    static edbee::TextEditorWidget* openScript(Host* pHost)
+    {
+        auto* pMudlet = mudlet::self();
+        pMudlet->activateProfile(pHost);
+        pMudlet->slot_showScriptDialog();
+        if (auto* pEditor = HostDialogs::of(pHost).mpEditorDialog.data()) {
+            pEditor->slot_addNewItem();
+            return pEditor->findChild<edbee::TextEditorWidget*>(qsl("edbeeEditorWidget"));
+        }
+        return nullptr;
+    }
 
     // A name of its own per case: edbee keeps every theme it loads for the life of the process, and a theme already
     // loaded hides the order it is loaded in
@@ -145,7 +160,7 @@ private:
         QCOMPARE(MudletApp::darkMode(), dark);
     }
 
-    void openSystemPreferences(bool dark)
+    void useSystemAppearance(bool dark)
     {
         auto* pMudlet = mudlet::self();
         pMudlet->setAppearance(enums::light);
@@ -154,8 +169,13 @@ private:
         if (dark) {
             systemScheme(true);
         }
+    }
+
+    void openSystemPreferences(bool dark)
+    {
+        useSystemAppearance(dark);
         openPreferences();
-        QCOMPARE(mpPreferences->comboBox_appearance->currentIndex(), int(enums::systemSetting));
+        QCOMPARE(mpPreferences->comboBox_appearance->currentIndex(), static_cast<int>(enums::systemSetting));
     }
 
     QStringList themesOffered() const
@@ -192,6 +212,73 @@ private slots:
         mpPreferences = nullptr;
         mudlet::self()->setAppearance(enums::Appearance::light);
         QCoreApplication::processEvents();
+    }
+
+    void test_openScriptFollowsTheSystemWithoutPreferences_data()
+    {
+        QTest::addColumn<bool>("targetDark");
+        QTest::addColumn<bool>("available");
+        QTest::newRow("light to dark") << true << true;
+        QTest::newRow("dark to light") << false << true;
+        QTest::newRow("unavailable dark") << true << false;
+    }
+
+    void test_openScriptFollowsTheSystemWithoutPreferences()
+    {
+        if (QGuiApplication::platformName() != qsl("offscreen")) {
+            QSKIP("This case delivers synthetic system notifications on offscreen");
+        }
+        QFETCH(bool, targetDark);
+        QFETCH(bool, available);
+        const QString name = qsl("OpenEditorProbe-%1").arg(QString::fromLatin1(QTest::currentDataTag()));
+        const Theme target{name, name + qsl(".tmTheme")};
+        const QString path = MudletApp::getMudletPath(enums::editorWidgetThemePathFile, target.second);
+        if (available) {
+            QVERIFY(putThemeInCache(path, targetDark));
+        }
+        const auto removeTheme = qScopeGuard([path]() {
+            QFile::remove(path);
+        });
+        QCOMPARE(MudletApp::editorThemeResolves(target.second), available);
+        const Theme light = targetDark ? mLightTheme : target;
+        const Theme dark = targetDark ? target : mDarkTheme;
+        useSystemAppearance(!targetDark);
+        saveThemeChoices(light, dark);
+
+        auto* pCode = openScript(mpHost);
+        const auto& dialogs = HostDialogs::of(mpHost);
+        auto* pEditor = dialogs.mpEditorDialog.data();
+        QVERIFY(pEditor && pCode);
+        const auto closeEditor = qScopeGuard([pEditor]() {
+            delete pEditor;
+        });
+        QVERIFY(!dialogs.mpDlgProfilePreferences);
+        QVERIFY(QTest::qWaitForWindowExposed(pEditor));
+        auto* pTree = pEditor->findChild<QTreeWidget*>(qsl("treeWidget_scripts"));
+        QVERIFY(pTree);
+        auto* pItem = pTree->currentItem();
+        QVERIFY(pItem && pItem->data(0, Qt::UserRole).toInt() > 0);
+        auto* pDocument = pCode->textDocument();
+        const QString contents = qsl("local unsaved = 42");
+        pDocument->append(contents);
+        const auto undoCount = pDocument->textUndoStack()->size();
+        QVERIFY(undoCount > 0);
+        QVERIFY(!pDocument->isPersisted());
+        QCOMPARE(pCode->textRenderer()->themeName(), (targetDark ? light : dark).first);
+        QVERIFY(!loaded(name));
+
+        systemScheme(targetDark);
+        TestPixels::settle();
+
+        QCOMPARE(pTree->currentItem(), pItem);
+        QCOMPARE(pCode->textDocument(), pDocument);
+        QCOMPARE(pDocument->text(), contents);
+        QCOMPARE(pDocument->textUndoStack()->size(), undoCount);
+        QVERIFY(!pDocument->isPersisted());
+        verifyThemeChoices(light, dark);
+        QVERIFY(!dialogs.mpDlgProfilePreferences);
+        QCOMPARE(pCode->textRenderer()->themeName(), available ? name : mDarkTheme.first);
+        QCOMPARE(loaded(name), available);
     }
 
     // The legacy file name has to resolve too, or a value that skipped migrateBundledEditorTheme()
@@ -277,7 +364,7 @@ private slots:
         QFETCH(bool, available);
         const Theme custom = available ? mCustomTheme : Theme{mLoneThemeName, qsl("UnavailableProbe.tmTheme")};
         const QString path = MudletApp::getMudletPath(enums::editorWidgetThemePathFile, mLoneThemeFile);
-        QVERIFY(putLoneThemeInCache(path));
+        QVERIFY(putThemeInCache(path));
         const auto cleanup = qScopeGuard([path]() {
             QFile::remove(path);
         });
@@ -319,7 +406,7 @@ private slots:
             QSKIP("This case delivers synthetic system notifications on offscreen");
         }
         const QString path = MudletApp::getMudletPath(enums::editorWidgetThemePathFile, mLoneThemeFile);
-        QVERIFY(putLoneThemeInCache(path));
+        QVERIFY(putThemeInCache(path));
         const auto cleanup = qScopeGuard([path]() {
             QFile::remove(path);
         });
@@ -343,7 +430,7 @@ private slots:
             QSKIP("This case delivers synthetic system notifications on offscreen");
         }
         const QString path = MudletApp::getMudletPath(enums::editorWidgetThemePathFile, mLoneThemeFile);
-        QVERIFY(putLoneThemeInCache(path));
+        QVERIFY(putThemeInCache(path));
         const auto cleanup = qScopeGuard([path]() {
             QFile::remove(path);
         });
@@ -421,7 +508,7 @@ private slots:
             QSKIP("This case delivers synthetic system notifications on offscreen");
         }
         const QString path = MudletApp::getMudletPath(enums::editorWidgetThemePathFile, mLoneThemeFile);
-        QVERIFY(putLoneThemeInCache(path));
+        QVERIFY(putThemeInCache(path));
         const auto cleanup = qScopeGuard([path]() {
             QFile::remove(path);
         });
@@ -467,7 +554,7 @@ private slots:
             QSKIP("This case delivers synthetic system notifications on offscreen");
         }
         const QString path = MudletApp::getMudletPath(enums::editorWidgetThemePathFile, mLoneThemeFile);
-        QVERIFY(putLoneThemeInCache(path));
+        QVERIFY(putThemeInCache(path));
         const auto cleanup = qScopeGuard([path]() {
             QFile::remove(path);
         });
@@ -557,7 +644,7 @@ private slots:
     void test_aThemeThisMachineDoesHaveIsUsedAsItStands()
     {
         const QString file = MudletApp::getMudletPath(enums::editorWidgetThemePathFile, mLoneThemeFile);
-        QVERIFY2(putLoneThemeInCache(file), "could not put a readable theme file in the cache for this case");
+        QVERIFY2(putThemeInCache(file), "could not put a readable theme file in the cache for this case");
         QVERIFY2(MudletApp::editorThemeResolves(mLoneThemeFile), "the theme file was written but does not resolve");
 
         mpHost->mEditorTheme = mLoneThemeName;
@@ -579,7 +666,7 @@ private slots:
     void test_aDarkHalfThatCannotBeFoundDoesNotCostTheLightOne()
     {
         const QString file = MudletApp::getMudletPath(enums::editorWidgetThemePathFile, mLoneThemeFile);
-        QVERIFY2(putLoneThemeInCache(file), "could not put a readable theme file in the cache for this case");
+        QVERIFY2(putThemeInCache(file), "could not put a readable theme file in the cache for this case");
 
         mpHost->mEditorTheme = mLoneThemeName;
         mpHost->mEditorThemeFile = mLoneThemeFile;
@@ -606,7 +693,7 @@ private slots:
         const QString fileName = qsl("PreviewProbe.tmTheme");
         QVERIFY2(!loaded(name), "SETUP: the theme is loaded already, so the order it is loaded in cannot show");
         const QString file = MudletApp::getMudletPath(enums::editorWidgetThemePathFile, fileName);
-        QVERIFY2(putLoneThemeInCache(file), "could not put a readable theme file in the cache for this case");
+        QVERIFY2(putThemeInCache(file), "could not put a readable theme file in the cache for this case");
         auto restore = qScopeGuard([this, file]() {
             QFile::remove(file);
             writeEditorThemesFile();
@@ -626,15 +713,14 @@ private slots:
         QCOMPARE(mpPreferences->edbeePreviewWidget->textRenderer()->themeName(), name);
     }
 
-    // An appearance change can hand the profile a theme no editor has loaded, and the script editor names it on the
-    // next item it shows
+    // The pane is handed a document with its own theme config when changing views.
     void test_theScriptEditorWearsTheDarkHalfAfterTheAppearanceTurns()
     {
         const QString name = qsl("EditorDarkProbe");
         const QString fileName = qsl("EditorDarkProbe.tmTheme");
         QVERIFY2(!loaded(name), "SETUP: the theme is loaded already, so the order it is loaded in cannot show");
         const QString file = MudletApp::getMudletPath(enums::editorWidgetThemePathFile, fileName);
-        QVERIFY2(putLoneThemeInCache(file), "could not put a readable theme file in the cache for this case");
+        QVERIFY2(putThemeInCache(file), "could not put a readable theme file in the cache for this case");
         auto restore = qScopeGuard([file]() {
             QFile::remove(file);
         });
@@ -656,6 +742,84 @@ private slots:
         mudlet::self()->slot_showAliasDialog();
         QCoreApplication::processEvents();
         QCOMPARE(pCode->textRenderer()->themeName(), name);
+    }
+
+    void test_twoScriptEditorsUseTheirOwnThemesAfterPreferencesSync_data()
+    {
+        QTest::addColumn<bool>("preferencesFirst");
+        QTest::newRow("Preferences first") << true;
+        QTest::newRow("editor first") << false;
+    }
+
+    void test_twoScriptEditorsUseTheirOwnThemesAfterPreferencesSync()
+    {
+        if (QGuiApplication::platformName() != qsl("offscreen")) {
+            QSKIP("This case delivers synthetic system notifications on offscreen");
+        }
+        QFETCH(bool, preferencesFirst);
+        const QString path = MudletApp::getMudletPath(enums::editorWidgetThemePathFile, mLoneThemeFile);
+        QVERIFY(putThemeInCache(path));
+        const auto removeTheme = qScopeGuard([path]() {
+            QFile::remove(path);
+        });
+
+        const auto* suffix = QTest::currentDataTag();
+        auto* pOriginalHost = mpHost;
+        const auto restoreHost = qScopeGuard([this, pOriginalHost]() {
+            mpHost = pOriginalHost;
+            mudlet::self()->activateProfile(mpHost);
+        });
+        QVERIFY2(mSession.openProfile(qsl("With Preferences %1").arg(QString::fromLatin1(suffix))), qPrintable(mSession.why()));
+        mpHost = mSession.host();
+        saveThemeChoices(mCustomTheme, {});
+        useSystemAppearance(false);
+        if (preferencesFirst) {
+            openPreferences();
+        }
+        auto* pCode = openScript(mpHost);
+        QVERIFY(pCode);
+        if (!preferencesFirst) {
+            openPreferences();
+        }
+        QCOMPARE(pCode->textRenderer()->themeName(), mCustomTheme.first);
+
+        QVERIFY2(mSession.openProfile(qsl("Without Preferences %1").arg(QString::fromLatin1(suffix))), qPrintable(mSession.why()));
+        auto* pOtherHost = mSession.host();
+        pOtherHost->mEditorTheme = mLightTheme.first;
+        pOtherHost->mEditorThemeFile = mLightTheme.second;
+        pOtherHost->mEditorThemeDark = mCustomTheme.first;
+        pOtherHost->mEditorThemeFileDark = mCustomTheme.second;
+        auto* pOtherCode = openScript(pOtherHost);
+        QVERIFY(pOtherCode);
+        QCOMPARE(pOtherCode->textRenderer()->themeName(), mLightTheme.first);
+
+        // Pair the pending Light choice even though the saved theme has no counterpart.
+        const int chosen = themeBox()->findText(mLightTheme.first);
+        QVERIFY(chosen >= 0);
+        QSignalSpy applied(mpPreferences, &dlgProfilePreferences::signal_preferencesSaved);
+        themeBox()->setCurrentIndex(chosen);
+        verifyThemeChoices(mCustomTheme, {});
+        QSignalSpy firstEditorChanges(mpHost, &Host::signal_editorThemeChanged);
+        QSignalSpy otherEditorChanges(pOtherHost, &Host::signal_editorThemeChanged);
+        systemScheme(true);
+        QVERIFY(applied.isEmpty());
+        QCOMPARE(pCode->textRenderer()->themeName(), mDarkTheme.first);
+        QCOMPARE(pOtherCode->textRenderer()->themeName(), mCustomTheme.first);
+        TestPixels::settle();
+
+        verifyThemeChoices(mLightTheme, mDarkTheme);
+        QCOMPARE(themeBox()->currentText(), mDarkTheme.first);
+        QCOMPARE(pCode->textRenderer()->themeName(), mDarkTheme.first);
+        QCOMPARE(pOtherCode->textRenderer()->themeName(), mCustomTheme.first);
+        QCOMPARE(firstEditorChanges.size(), 1);
+        QCOMPARE(otherEditorChanges.size(), 1);
+        QVERIFY(!HostDialogs::of(pOtherHost).mpDlgProfilePreferences);
+
+        systemScheme(false);
+        TestPixels::settle();
+        QCOMPARE(pCode->textRenderer()->themeName(), mLightTheme.first);
+        QCOMPARE(pOtherCode->textRenderer()->themeName(), mLightTheme.first);
+        verifyThemeChoices(mLightTheme, mDarkTheme);
     }
 };
 
