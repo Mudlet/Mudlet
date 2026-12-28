@@ -165,6 +165,7 @@ private:
     void buildFoot();
     void buildIconRow();
     void buildAssetsRow();
+    void updateTabOrder();
     void applyPackageExporterShellStyle();
     void restoreColumnSplit();
     void showSelectionCount(const int itemsToExport);
