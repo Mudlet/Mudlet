@@ -23,6 +23,7 @@
 #include "MudletApp.h"
 #include "TBuffer.h"
 #include "TConsole.h"
+#include "TConsoleAnnouncements.h"
 #include "TConsoleModel.h"
 #include "TDocumentView.h"
 #include "TTextEdit.h"
@@ -89,6 +90,10 @@ TDocumentPanes::TDocumentPanes(TConsole* pConsole, QSplitter* pSplitter, QScroll
         pView->setFocusProxy(pConsole->mUpperPane->focusProxy());
         pView->hide();
         connect(pView, &TDocumentView::selectionStarted, this, [this, pView]() {
+            // Every selection starts with this, so the other view has had nothing to clear since it last came here
+            if (mpLastSelected == pView) {
+                return;
+            }
             TDocumentView* pOther = pView == mpUpper ? mpLower.data() : mpUpper.data();
             if (pOther) {
                 pOther->stopDragScroll();
@@ -113,6 +118,7 @@ TDocumentPanes::TDocumentPanes(TConsole* pConsole, QSplitter* pSplitter, QScroll
     pSplitter->setStretchFactor(pSplitter->indexOf(mpUpper), 6);
     pSplitter->setStretchFactor(pSplitter->indexOf(mpLower), 1);
     mpUpper->installEventFilter(this);
+    connect(mpUpper, &TDocumentView::rowWanted, this, &TDocumentPanes::showRow);
     connect(mpUpper, &TDocumentView::scrolled, this, [this]() {
         updateScrollBar();
         if (mShown && mpUpper->atTail()) {
@@ -155,6 +161,9 @@ void TDocumentPanes::setShown(const bool shown)
         restyle();
         mpUpper->scrollToTail();
         afterScroll();
+        // What is already on screen is not read out on showing
+        mAnnouncedUpTo = mpConsole->buffer.getLastLineNumber() + mpConsole->buffer.linesTrimmedTotal();
+        emit splitChanged();
         return;
     }
     closeSplit();
@@ -234,6 +243,37 @@ void TDocumentPanes::scrollTo(const int line, const int column)
     updateScrollBar();
 }
 
+void TDocumentPanes::showRow(const int row, const int column)
+{
+    if (!mShown || row < 0 || row >= static_cast<int>(mpConsole->buffer.lineBuffer.size())) {
+        return;
+    }
+    auto span = mpUpper->rowSpan(row);
+    // A row taller than the pane cannot have both its ends on screen, so the caret's own line is what is shown
+    if (column >= 0 && span.second - span.first > mpUpper->height()) {
+        span = mpUpper->rowSpan(row, column);
+    }
+    const auto [top, bottom] = span;
+    const qint64 offset = mpUpper->scrollOffset();
+    if (top >= offset && bottom <= offset + mpUpper->height()) {
+        return;
+    }
+    if (top < offset) {
+        if (mpLower->isHidden()) {
+            openSplit();
+        }
+        mpUpper->scrollToOffset(top);
+        afterScroll();
+        return;
+    }
+    mpUpper->scrollToOffset(bottom - mpUpper->height());
+    if (mpUpper->atTail()) {
+        clearSplit();
+        return;
+    }
+    afterScroll();
+}
+
 void TDocumentPanes::clearSplit()
 {
     closeSplit();
@@ -248,6 +288,7 @@ void TDocumentPanes::openSplit()
     }
     mpLower->show();
     mpSplitter->refresh();
+    emit splitChanged();
     if (!mSplitSized) {
         // The first time, as the grid's panes start; after that the splitter keeps the size the player dragged it to
         mSplitSized = true;
@@ -273,6 +314,7 @@ void TDocumentPanes::closeSplit()
     mpLower->hide();
     mpSplitter->refresh();
     reportSize();
+    emit splitChanged();
 }
 
 bool TDocumentPanes::followsNewLines() const
@@ -363,6 +405,20 @@ void TDocumentPanes::showNewLines()
     mpLower->showNewLines();
     if (mpUpper->atTail()) {
         setCursorLine(mpConsole->buffer.size());
+    }
+    announceNewLines();
+}
+
+void TDocumentPanes::announceNewLines()
+{
+    TBuffer& buffer = mpConsole->buffer;
+    const qint64 trimmed = buffer.linesTrimmedTotal();
+    const int lastLine = buffer.getLastLineNumber();
+    const int previous = static_cast<int>(std::max<qint64>(0, mAnnouncedUpTo - trimmed));
+    mAnnouncedUpTo = lastLine + trimmed;
+    if (mpConsole->mpHost && consoleAnnouncements::wanted(*mpConsole->mpHost, mpConsole->getType() == TConsole::MainConsole)) {
+        // A removal moves the caret of the view it is raised on to the end: the live one, as on the grid
+        consoleAnnouncements::announceNewLines(mpLower->isVisible() ? mpLower.data() : mpUpper.data(), buffer, previous, lastLine);
     }
 }
 

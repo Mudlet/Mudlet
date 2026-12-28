@@ -27,6 +27,7 @@
 #include "TCaretNavigation.h"
 #include "TCaretPane.h"
 #include "TConsole.h"
+#include "TDocumentView.h"
 #include "TTextEdit.h"
 #include "TTextSelection.h"
 #include "Host.h"
@@ -44,6 +45,10 @@ QAccessibleInterface* TAccessibleTextEdit::textEditFactory(const QString& classn
     if (classname == QLatin1String("TTextEdit")) {
         if (auto* pEdit = qobject_cast<TTextEdit*>(object)) {
             return new TAccessibleTextEdit(pEdit);
+        }
+    } else if (classname == QLatin1String("TDocumentView")) {
+        if (auto* pView = qobject_cast<TDocumentView*>(object)) {
+            return new TAccessibleTextEdit(pView);
         }
     }
     return nullptr;
