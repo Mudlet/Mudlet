@@ -2458,7 +2458,7 @@ void TTextEdit::contextMenuEvent(QContextMenuEvent* event)
     static const QRegularExpression profileTag(qsl("^\\[(?:[A-Z]|\\?|\\x{2731})\\]\\s*"));
     selection.remove(profileTag);
 
-    // Not on the stack: a script can close the profile or Mudlet, and with it this window, while the menu is open
+    // On the heap: a script can destroy this window while the menu is open
     auto* menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
 

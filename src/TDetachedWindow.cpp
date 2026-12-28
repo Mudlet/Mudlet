@@ -803,7 +803,7 @@ void TDetachedWindow::showTabContextMenu(const QPoint& position)
 
     QString profileName = mpTabBar->tabData(tabIndex).toString();
 
-    // Not on the stack: a script can close the profile or Mudlet, and with it this window, while the menu is open
+    // On the heap: a script can destroy this window while the menu is open
     auto* contextMenu = new QMenu(this);
     contextMenu->setAttribute(Qt::WA_DeleteOnClose);
 
@@ -1758,7 +1758,7 @@ void TDetachedWindow::slot_showDetachedToolBarContextMenu(const QPoint& position
         return;
     }
 
-    // Not on the stack: a script can close the profile or Mudlet, and with it this window, while the menu is open
+    // On the heap: a script can destroy this window while the menu is open
     auto* menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
 

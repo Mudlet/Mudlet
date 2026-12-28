@@ -325,6 +325,7 @@ private slots:
         QVERIFY(pTabBar);
 
         bool menuWasOpen = false;
+        // On a timer, so that it would also run inside a menu's exec()
         QTimer::singleShot(0ms, this, [this, &menuWasOpen]() {
             menuWasOpen = qobject_cast<QMenu*>(QApplication::activePopupWidget());
             mudlet::self()->slot_tabReattachRequested(mSecondHostname);
@@ -495,33 +496,18 @@ private:
 
     QStringList popupItemTexts(const std::function<void()>& openMenu)
     {
-        bool seen = false;
-        QStringList texts;
-        QTimer popupReader;
-        popupReader.setInterval(0);
-        connect(&popupReader, &QTimer::timeout, this, [&]() {
-            auto* pMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
-            if (!pMenu) {
-                return;
-            }
-            seen = true;
-            const auto actions = pMenu->actions();
-            for (const QAction* pAction : actions) {
-                texts << pAction->text();
-            }
-            pMenu->close();
-        });
-        popupReader.start();
         openMenu();
-        QTest::qWaitFor(
-                [&seen]() {
-                    return seen;
-                },
-                2000ms);
-        popupReader.stop();
-        if (!seen) {
+        auto* pMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        if (!pMenu) {
             QTest::qFail("no menu opened", __FILE__, __LINE__);
+            return {};
         }
+        QStringList texts;
+        const auto actions = pMenu->actions();
+        for (const QAction* pAction : actions) {
+            texts << pAction->text();
+        }
+        pMenu->close();
         return texts;
     }
 

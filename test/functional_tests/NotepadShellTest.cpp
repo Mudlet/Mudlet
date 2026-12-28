@@ -44,7 +44,6 @@
 #include <QToolButton>
 #include <QtTest/QtTest>
 
-#include <utility>
 
 #include "Host.h"
 #include "HostDialogs.h"
@@ -65,7 +64,7 @@ class NotepadShellTest : public QObject
 private:
     TestProfile::Session mSession;
     Host* mpHost = nullptr;
-    dlgNotepad* mpNotepad = nullptr;
+    QPointer<dlgNotepad> mpNotepad;
     const QString mProfileName = qsl("NotepadShell-Test-Profile");
 
     // Per channel: a styled fill is composited rather than blitted
@@ -831,17 +830,17 @@ private slots:
     // As when a script closes the profile while the menu is open. Last, as it takes the notepad
     void test_theNotepadCanGoWhileATabsMenuIsOpen()
     {
-        const QPointer<dlgNotepad> pNotepad = mpNotepad;
-        QTabBar* pTabBar = pNotepad->tabWidget->tabBar();
+        QTabBar* pTabBar = mpNotepad->tabWidget->tabBar();
         bool menuWasOpen = false;
+        // On a timer, so that it would also run inside a menu's exec()
         QTimer::singleShot(0ms, this, [this, &menuWasOpen]() {
             menuWasOpen = qobject_cast<QMenu*>(QApplication::activePopupWidget());
-            delete std::exchange(mpNotepad, nullptr);
+            delete mpNotepad;
         });
 
         emit pTabBar->customContextMenuRequested(pTabBar->tabRect(0).center());
 
-        QTRY_VERIFY(!pNotepad);
+        QTRY_VERIFY(!mpNotepad);
         QVERIFY2(menuWasOpen, "no menu was open as the notepad went");
         QVERIFY(!QApplication::activePopupWidget());
     }

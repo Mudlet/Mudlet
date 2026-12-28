@@ -7956,7 +7956,7 @@ void mudlet::synchronizeToolBarVisibility(bool visible)
 
 void mudlet::slot_showTabContextMenu(const QPoint& position)
 {
-    // Not on the stack: a script can close the profile or Mudlet, and with it this window, while the menu is open
+    // On the heap: a script can destroy this window while the menu is open
     auto* contextMenu = new QMenu(this);
     contextMenu->setAttribute(Qt::WA_DeleteOnClose);
 

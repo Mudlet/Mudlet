@@ -658,7 +658,7 @@ void dlgNotepad::slot_tabContextMenu(const QPoint& pos)
 {
     const int tabIndex = tabWidget->tabBar()->tabAt(pos);
 
-    // Not on the stack: a script can close the profile or Mudlet, and with it this window, while the menu is open
+    // On the heap: a script can destroy this window while the menu is open
     auto* menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
     menu->setStyleSheet(uiDesign::menuStyleSheet(uiDesign::themeTokens()));
