@@ -269,6 +269,34 @@ private slots:
         QVERIFY2(pFolder->child(0)->flags() & Qt::ItemIsDragEnabled, "the module's own items can no longer be dragged");
     }
 
+    void test_theModuleFolderShowsNoFormToTypeInto()
+    {
+        QTreeWidgetItem* pFolder = moduleFolderItem();
+        QVERIFY(pFolder);
+        QCOMPARE(pFolder->childCount(), 1);
+
+        // As a package's item leaves it: the warning's close button turns package warnings off
+        mpEditor->showPackageWarning(qsl("qaPackage"));
+        QVERIFY(mpEditor->mpSystemMessageArea->isVisibleTo(mpEditor));
+
+        mpEditor->treeWidget_triggers->setCurrentItem(pFolder);
+        mpEditor->slot_triggerSelected(pFolder);
+        QVERIFY2(mpEditor->mpTriggersMainArea->isHidden(), "the module's folder shows trigger fields whose contents are never saved");
+        QVERIFY2(mpEditor->mpSourceEditorArea->isHidden(), "the module's folder shows a script editor whose contents are never saved");
+        QVERIFY2(mpEditor->mpSystemMessageArea->isVisibleTo(mpEditor), "nothing says why the module's folder has no form");
+
+        mpEditor->mpSystemMessageArea->messageAreaCloseButton->click();
+        QVERIFY(!mpEditor->mpSystemMessageArea->isVisibleTo(mpEditor));
+        QVERIFY2(!mpEditor->mPackageWarningsDismissed, "closing the module folder's note turned package warnings off");
+        mpEditor->mWarnedPackages.remove(qsl("qaPackage"));
+
+        QTreeWidgetItem* pTrigger = pFolder->child(0);
+        mpEditor->treeWidget_triggers->setCurrentItem(pTrigger);
+        mpEditor->slot_triggerSelected(pTrigger);
+        QVERIFY2(!mpEditor->mpTriggersMainArea->isHidden(), "a module's own trigger no longer shows its fields");
+        QVERIFY2(!mpEditor->mpSourceEditorArea->isHidden(), "a module's own trigger no longer shows its script");
+    }
+
     void test_deletingTheModuleFolderCanBeCancelled()
     {
         QTreeWidgetItem* pFolder = moduleFolderItem();
