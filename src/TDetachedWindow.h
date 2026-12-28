@@ -160,6 +160,7 @@ private slots:
     void slot_showPackageManagerDialog();
     void slot_showModuleManagerDialog();
     void slot_showPackageExporterDialog();
+    void slot_exportToMudletWeb();
     void slot_muteMedia();
     void slot_muteAPI();
     void slot_muteGame();
@@ -271,6 +272,7 @@ private:
     QAction* mpMenuMuteMediaAction{nullptr};
     QAction* mpMenuMuteAPIAction{nullptr};
     QAction* mpMenuMuteGameAction{nullptr};
+    QAction* mpMenuSilenceSpeechAction{nullptr};
     QAction* mpMenuMultiViewAction{nullptr};
 
     // Toolbar buttons

@@ -5,7 +5,7 @@
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2015-2020, 2022-2023, 2025 by Stephen Lyons             *
- *                                               - slysven@virginmedia.com *
+ *                                                        - slysven1@pm.me *
  *   Copyright (C) 2016 by Ian Adkins - ieadkins@gmail.com                 *
  *   Copyright (C) 2018 by Huadong Qi - novload@outlook.com                *
  *                                                                         *
@@ -96,6 +96,12 @@ class MMCPServer;
 class dlgIRC;
 class TIrcClient;
 class cTelnet;
+
+// Forward-declared: EditorCommand.h, which defines it, pulls in the undo stack.
+namespace EditorViewTypes {
+enum class EditorViewType : int;
+}
+using EditorViewTypes::EditorViewType;
 
 class stopWatch
 {
@@ -297,6 +303,9 @@ public:
     bool hasAutoLoginCredentials() const { return !mLogin.isEmpty() && (!mPass.isEmpty() || (mSecuredPasswordPending && !mPassGiven)); }
     // At the auto-login's password step, by when the connection dialog has handed over any password typed into it
     void reportUnreadableSavedPassword();
+    // At the auto-login's password step, while the keychain lookup is still out, for a game a later password cannot be
+    // typed at: takes the encrypted file's copy now, which the lookup itself only falls back to at its deadline
+    void useEncryptedFilePasswordWhileKeychainIsSilent();
     // True once the user has sent any command to the game on the current connection. It gates whether
     // an unsolicited GMCP sign-in address may auto-open the browser: one that arrives only after the
     // player acted (e.g. chose a provider on the game's own sign-in screen) is a consequence of their
@@ -460,6 +469,8 @@ public:
     void setMainConsoleView(TMainConsole* view);
     // Keeps TMainConsole's translation context, so the existing translations still apply.
     static QString loggingAnnouncementText(const bool isLogging, const QString& logFileName);
+    // Where a listed module's file is now, for one listed by a path inside the profile or on another computer
+    static QString locateModuleFile(const QString& profileHome, const QString& module, const QString& filePath);
     // Colorizer triggers: select a run of the current line, paint it, restore the format. Model state
     // only, so these run with no view; the two colour ones repaint the
     // lines they touched when there is one.
@@ -743,6 +754,17 @@ public:
     // Every package or module that could own the code a Lua chunk came from, by
     // the "Script: name" style item names or a file's package folder; "" is the profile
     QSet<QString> packagesOwningChunk(const QString& chunkName);
+    // An item a "Script: name" style chunk can have come from: one that has code and is not temporary
+    struct ChunkItem
+    {
+        EditorViewType view{};
+        int id = 0;
+        // Of its top folder; "" is the profile's own
+        QString package;
+    };
+    // Of the chunk's items, the first in one of the packages, or the profile's own when none is given; failing that
+    // the only item of the name, wherever it is now. None for a file, or for a name no such item has now.
+    std::optional<ChunkItem> itemOfChunk(const QString& chunkName, const QStringList& packages);
     // Whether a package's, or else a module's, details say its interface suits a phone's screen too: a mobile of
     // "yes" or "true" in any case
     bool packageDeclaresMobile(const QString& name) const;
@@ -822,6 +844,23 @@ public:
     QList<int> getMapViewIds() const;
 
     void setDebugShowAllProblemCodepoints(const bool);
+    // --- Custom In-Band Escape Sequence Hook ---
+    // Registers custom in-band delimiters (e.g., "\x1b<", "\x1b>", "\x1b|") for this profile.
+    // Disabled by default so standard ANSI/GMCP MUDs incur zero overhead.
+    void setCustomEscapeDelimiters(const QString& openSeq, const QString& closeSeq, const QString& argSep = QString(), const TBuffer::CustomVisualCodes& visualCodes = TBuffer::CustomVisualCodes{});
+
+
+    // Disables custom escape interception and clears stored delimiters.
+    void clearCustomEscapeDelimiters();
+
+    // Fast inline check called by TBuffer on every incoming network chunk.
+    bool hasCustomEscapeDelimiters() const { return mCustomEscapeEnabled; }
+
+    QString getCustomEscapeOpen() const { return mCustomEscapeOpen; }
+    QString getCustomEscapeClose() const { return mCustomEscapeClose; }
+    QString getCustomEscapeArgSep() const { return mCustomEscapeArgSep; }
+    const TBuffer::CustomVisualCodes& getCustomVisualCodes() const { return mCustomVisualCodes; }
+
     bool debugShowAllProblemCodepoints() const { return mDebugShowAllProblemCodepoints; }
     void setCompactInputLine(const bool state);
     bool getCompactInputLine() const { return mCompactInputLine; }
@@ -984,7 +1023,10 @@ public:
     // {} for no such command line.
     std::optional<QString> commandLineText(const QString& name) const;
     std::optional<QString> commandLineStyleSheet(const QString& name) const;
+    std::optional<QString> commandLinePlaceholder(const QString& name) const;
     std::optional<bool> commandLineSavesHistory(const QString& name) const;
+    // The main command line's placeholder until a script sets one, in the language in use now
+    static QString defaultCommandLinePlaceholder();
     // {} for no such text box.
     std::optional<QString> textBoxText(const QString& name) const;
     std::optional<QFont> textBoxFont(const QString& name) const;
@@ -1130,6 +1172,14 @@ private:
     // Clears itself when the view is destroyed, which is what makes handing
     // out mpConsoleFrontend safe.
     QPointer<TMainConsole> mpConsole;
+
+    // Custom in-band escape delimiter configuration (disabled unless enabled via Lua API).
+    bool mCustomEscapeEnabled = false;
+    QString mCustomEscapeOpen;   // Opening delimiter, e.g., "\x1b<"
+    QString mCustomEscapeClose;  // Closing delimiter, e.g., "\x1b>"
+    QString mCustomEscapeArgSep; // Optional argument separator, e.g., "\x1b|"
+    TBuffer::CustomVisualCodes mCustomVisualCodes;
+
     // The same object, as core code drives it; read only while mpConsole is set.
     TConsoleFrontend* mpConsoleFrontend = nullptr;
     // What consoleFrontend() hands out while mpConsole is not set.
@@ -1149,6 +1199,7 @@ public:
     bool mAllowToSendCommand = true;
     bool mAutoClearCommandLineAfterSend = false;
     bool mHighlightHistory = true;
+    bool mHighlightAliasesInInput = true;
 
     // Set in constructor and used in (bool) TScript::setScript(const QString&)
     // to prevent compilation of the script that was being set therein, cleared
@@ -1187,7 +1238,8 @@ public:
     bool mFORCE_SAVE_ON_EXIT = true;
 
     bool mSslTsl = false;
-    // A game's telnets:// link asks for TLS until the profile closes; unlike mSslTsl it is never saved
+    // TLS for the address a telnets:// link or an accepted secure port offer on another game dialled, kept until
+    // something dials elsewhere; unlike mSslTsl it is never saved
     bool mUseTlsThisSession = false;
     bool mSslIgnoreExpired = false;
     bool mSslIgnoreSelfSigned = false;
@@ -1603,6 +1655,9 @@ signals:
     void signal_packageListChanged();
     void signal_profileStyleSheetChanged(const QString& styleSheet);
     void signal_consoleFontChanged(const QFont& font);
+    // A script set or cleared the main command line's sheet. Emitted on every call, as the packages that set it can
+    // change while the sheet stays the same
+    void signal_mainCommandLineStyleSheetChanged();
     // With no view: the main console's grid, or where its text goes, may have changed
     void signal_mainAreaLaidOut();
     void signal_adaptiveLayoutChanged(bool adaptive);
@@ -1667,6 +1722,8 @@ private slots:
 
 private:
     QString packageOwningFile(const QString& fileName);
+    // In the order the units hold them; none for a file's chunk
+    QList<ChunkItem> itemsOfChunk(const QString& chunkName);
     // Inserts at the console's cursor, or appends when no line follows it.
     void pasteClipboardInto(TConsoleModel& model);
     // Repaints the lines holding the console's selection, when it is on screen.
@@ -1677,6 +1734,7 @@ private:
     void changeSetting(bool& setting, const bool state, const QString& settingName);
     void setBorders(const QMargins);
     void recheckCommandLineSpelling();
+    void announceEmergencyStop(const QString& text);
     // Whether any font of the package is registered afterwards
     bool installPackageFonts(const QString& packageName);
     void processGMCPDiscordStatus(const QJsonObject& discordInfo);
@@ -1835,6 +1893,8 @@ private:
     QString mPassFilledInByDialog;
     // The store refused the saved password, as against having none or not being there at all
     bool mSecuredPasswordUnreadable = false;
+    // mPass came from the encrypted file at the password step, ahead of a keychain that may hold a newer one
+    bool mPassTakenFromFileAheadOfKeychain = false;
 
     int mPort;
 

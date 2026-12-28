@@ -1,7 +1,6 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
- *   Copyright (C) 2013-2016, 2018-2026 by Stephen Lyons                   *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2013-2016, 2018-2026 by Stephen Lyons - slysven1@pm.me  *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2021-2022 by Piotr Wilczynski - delwing@gmail.com       *
  *   Copyright (C) 2022-2025 by Lecker Kebap - Leris@mudlet.org            *
@@ -48,6 +47,7 @@
 #include "TMapViewManager.h"
 #include "TRoom.h" // For DIR_XXX defines
 #include "TRoomDB.h"
+#include "dlgAreaProperties.h"
 #include "dlgMapper.h"
 #include "dlgRoomExits.h"
 #include "dlgRoomProperties.h"
@@ -2352,17 +2352,8 @@ void T2DMap::slot_showPropertiesDialog()
         roomIdsSet.insert(roomId);
         isAtLeastOneRoom = true;
 
-        // Scan and count all the different names used
-        if (!room->name.isEmpty()) {
-            const QString thisName = QString(room->name);
-            if (!thisName.isEmpty()) {
-                if (usedNames.contains(thisName)) {
-                    (usedNames[thisName])++;
-                } else {
-                    usedNames[thisName] = 1;
-                }
-            }
-        }
+        // No name counts as a name of its own, or the dialog would show the named rooms' one as everyone's
+        ++usedNames[room->name];
 
         // Scan and count all the different room colors used
         const int thisColor = room->environment;
@@ -2998,6 +2989,9 @@ void T2DMap::slot_configureAreas()
     auto* createBtn = new QPushButton(tr("Create"), buttonBar);
     //: "Configure Areas" buttons: rename existing area
     auto* renameBtn = new QPushButton(tr("Rename"), buttonBar);
+    //: "Configure Areas" buttons: open the chosen area's properties, such as the area it is nested in
+    auto* propertiesBtn = new QPushButton(tr("Properties..."), buttonBar);
+    propertiesBtn->setObjectName(qsl("configureAreasProperties"));
     //: "Configure Areas" buttons: delete existing area
     auto* deleteBtn = new QPushButton(tr("Delete"), buttonBar);
     //: "Configure Areas" buttons: close the dialog
@@ -3008,19 +3002,24 @@ void T2DMap::slot_configureAreas()
     const bool initialDeleteEnabled = initialHasSelection && initialAreaId != -1;
     renameBtn->setEnabled(initialRenameEnabled);
     deleteBtn->setEnabled(initialDeleteEnabled);
+    // The default area cannot be nested; an area that so far only has a name can, as a continent often has no rooms
+    propertiesBtn->setEnabled(initialHasSelection && initialAreaId > 0);
     hbox->addStretch(1);
     hbox->addWidget(createBtn);
     hbox->addWidget(renameBtn);
+    hbox->addWidget(propertiesBtn);
     hbox->addWidget(deleteBtn);
     hbox->addWidget(closeBtn);
     layout->addWidget(buttonBar);
 
-    connect(listWidget, &QListWidget::currentItemChanged, this, [renameBtn, deleteBtn, this](QListWidgetItem* current, QListWidgetItem*) {
+    connect(listWidget, &QListWidget::currentItemChanged, this, [renameBtn, deleteBtn, propertiesBtn, this](QListWidgetItem* current, QListWidgetItem*) {
         if (!current) {
             renameBtn->setEnabled(false);
             deleteBtn->setEnabled(false);
+            propertiesBtn->setEnabled(false);
             return;
         }
+        propertiesBtn->setEnabled(current->data(Qt::UserRole).toInt() > 0);
 
         const int areaId = current->data(Qt::UserRole).toInt();
         // default area (-1) must not be renamed or deleted
@@ -3081,6 +3080,15 @@ void T2DMap::slot_configureAreas()
         if (mpMap && mpMap->getViewManager()) {
             mpMap->getViewManager()->updateAllViews();
         }
+    });
+
+    connect(propertiesBtn, &QPushButton::clicked, this, [this, dialog, listWidget]() {
+        auto* item = listWidget->currentItem();
+        if (!item || !mpMap || item->data(Qt::UserRole).toInt() < 1 || !mpMap->mpRoomDB->getAreaNamesMap().contains(item->data(Qt::UserRole).toInt())) {
+            return;
+        }
+        auto* pProperties = new dlgAreaProperties(mpMap, item->data(Qt::UserRole).toInt(), dialog);
+        pProperties->open();
     });
 
     connect(createBtn, &QPushButton::clicked, this, [this, dialog, listWidget, repopulate]() {

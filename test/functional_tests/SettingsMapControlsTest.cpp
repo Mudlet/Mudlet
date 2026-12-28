@@ -32,16 +32,19 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QLabel>
 #include <QLineEdit>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
+#include <QAbstractButton>
 #include <QApplication>
 #include <QImage>
 #include <QPointer>
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QSpinBox>
+#include <QTextDocument>
 #include <QTimer>
 
 #include "MudletApp.h"
@@ -89,6 +92,54 @@ private:
         mpPreferences->resize(1060, 760);
         mpPreferences->show();
         return QTest::qWaitForWindowExposed(mpPreferences);
+    }
+
+    // As displayed, which for rich text is not what text() returns
+    static QString shownText(const QLabel* pLabel)
+    {
+        const bool rich = pLabel->textFormat() == Qt::RichText || (pLabel->textFormat() == Qt::AutoText && Qt::mightBeRichText(pLabel->text()));
+        if (!rich) {
+            return pLabel->text();
+        }
+        QTextDocument document;
+        document.setHtml(pLabel->text());
+        return document.toPlainText();
+    }
+
+    // Reports rather than asserting, like openPreferences(). Typed rather than selectFile(), which given a path into a
+    // missing folder keeps only the name
+    bool chooseInMapFileDialog(QAbstractButton* pButton, const QString& directory, const QString& name)
+    {
+        // A native dialog has no file name field to type into
+        const bool priorNative = QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, true);
+        const auto restoreNative = qScopeGuard([priorNative]() {
+            QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, priorNative);
+        });
+        pButton->click();
+        // An earlier dialog of this window can still be a hidden child
+        QFileDialog* pDialog = nullptr;
+        const bool shown = QTest::qWaitFor(
+                [&]() {
+                    const auto dialogs = mpPreferences->findChildren<QFileDialog*>();
+                    const auto it = std::find_if(dialogs.cbegin(), dialogs.cend(), [](const QFileDialog* pFound) {
+                        return pFound->isVisible();
+                    });
+                    pDialog = it == dialogs.cend() ? nullptr : *it;
+                    return pDialog != nullptr;
+                },
+                5s);
+        auto* pName = shown ? pDialog->findChild<QLineEdit*>(qsl("fileNameEdit")) : nullptr;
+        if (!pName) {
+            return false;
+        }
+        pDialog->setDirectory(directory);
+        pName->setText(name);
+        if (!pDialog->selectedFiles().value(0).endsWith(name)) {
+            return false;
+        }
+        static_cast<QDialog*>(pDialog)->accept();
+        return true;
     }
 
     // An extra map window draws with settings of its own, so the controls must reach it
@@ -371,27 +422,7 @@ private slots:
         auto& console = mpHost->mainConsoleView()->buffer;
         const int mark = std::max(0, console.getLastLineNumber());
 
-        // A native dialog has no file name field to type into
-        const bool priorNative = QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
-        QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, true);
-        const auto restoreNative = qScopeGuard([priorNative]() {
-            QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, priorNative);
-        });
-        mpPreferences->pushButton_saveMap->click();
-        QFileDialog* pDialog = nullptr;
-        QVERIFY(QTest::qWaitFor(
-                [&]() {
-                    pDialog = mpPreferences->findChild<QFileDialog*>();
-                    return pDialog && pDialog->isVisible();
-                },
-                5s));
-        // Typed, as selectFile() given a path into a missing folder keeps only the name
-        auto* pName = pDialog->findChild<QLineEdit*>(qsl("fileNameEdit"));
-        QVERIFY(pName);
-        pDialog->setDirectory(dir.path());
-        pName->setText(name);
-        QVERIFY2(pDialog->selectedFiles().value(0).endsWith(name), qPrintable(pDialog->selectedFiles().value(0)));
-        static_cast<QDialog*>(pDialog)->accept();
+        QVERIFY2(chooseInMapFileDialog(mpPreferences->pushButton_saveMap, dir.path(), name), "the file dialog never took the name");
 
         // As one line, since the console wraps long messages
         const auto shown = [&]() {
@@ -407,6 +438,35 @@ private slots:
         QVERIFY2(QTest::qWaitFor(saysWhy, 5s), qPrintable(qsl("the console does not say why: '%1'").arg(shown())));
         // Spaces dropped, since a wrap can fall inside the path
         QVERIFY2(shown().remove(QChar::Space).contains(qsl("/%1\"").arg(name)), qPrintable(qsl("the console does not show the path as typed: '%1'").arg(shown())));
+        QCOMPARE(shownText(mpPreferences->label_mapFileActionResult), qsl("Could not save map to %1/%2.").arg(dir.path(), name));
+    }
+
+    void test_aMapFileShowsItsPathAsTyped_data()
+    {
+        QTest::addColumn<QString>("folder");
+        QTest::newRow("an ampersand") << qsl("a&b");
+        // "&lt;" makes a label that guesses its format take the text as markup; "<" is not allowed in a Windows path
+        QTest::newRow("an ampersand and an entity") << qsl("a&b &lt;c");
+    }
+
+    void test_aMapFileShowsItsPathAsTyped()
+    {
+        QFETCH(QString, folder);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QVERIFY(QDir(dir.path()).mkpath(folder));
+        const QString saved = qsl("%1/saved.dat").arg(folder);
+        const QString missing = qsl("%1/missing.dat").arg(folder);
+        QVERIFY2(openPreferences(), "the settings dialog never appeared");
+        QVERIFY2(chooseInMapFileDialog(mpPreferences->pushButton_saveMap, dir.path(), saved), "the save dialog never took the name");
+        QVERIFY2(QFileInfo::exists(dir.filePath(saved)), "the map was not saved");
+        QCOMPARE(shownText(mpPreferences->label_mapFileActionResult), qsl("Saved map to %1.").arg(dir.filePath(saved)));
+
+        QVERIFY2(chooseInMapFileDialog(mpPreferences->pushButton_loadMap, dir.path(), saved), "the load dialog never took the name");
+        QCOMPARE(shownText(mpPreferences->label_mapFileActionResult), qsl("Loaded map from %1.").arg(dir.filePath(saved)));
+
+        QVERIFY2(chooseInMapFileDialog(mpPreferences->pushButton_loadMap, dir.path(), missing), "the load dialog never took the name");
+        QCOMPARE(shownText(mpPreferences->label_mapFileActionResult), qsl("Could not load map from %1.").arg(dir.filePath(missing)));
     }
 
     // The map re-centres on the player after any load, so a list left on the area shown before names the wrong one

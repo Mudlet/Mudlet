@@ -56,6 +56,9 @@ bool EventLoopPump::pumpFor(const int timeoutMs, const std::function<bool()>& st
 
     QElapsedTimer pass;
     while (true) {
+        // Read before the pass so the last one starts after the deadline; a stall between a pass and the check
+        // would otherwise skip a timer that came due meanwhile
+        const bool lastPass = deadline.hasExpired();
         pass.start();
         const int pumpsBeforePass = pumpsStarted;
         QCoreApplication::processEvents(QEventLoop::AllEvents);
@@ -66,7 +69,7 @@ bool EventLoopPump::pumpFor(const int timeoutMs, const std::function<bool()>& st
         if (stopCondition && stopCondition()) {
             return true;
         }
-        if (deadline.hasExpired()) {
+        if (lastPass) {
             return false;
         }
         // A pass returns as soon as nothing is pending, so without this the loop

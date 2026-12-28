@@ -2,7 +2,7 @@
  *   Copyright (C) 2012-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2015, 2017-2022, 2024-2025 by Stephen Lyons             *
- *                                               - slysven@virginmedia.com *
+ *                                                        - slysven1@pm.me *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -1162,6 +1162,8 @@ void dlgPackageExporter::setModuleCreationMode(bool isModule)
 
         // In this mode startOver() puts back the module template, not the package one
         mFreshDescription = ui->textEdit_description->toPlainText();
+        // Shown on focus-in and exported, so the package template must not stay behind it
+        mPlainDescription = mFreshDescription;
         refreshStartOverButton();
 
         // Focus on the module name input

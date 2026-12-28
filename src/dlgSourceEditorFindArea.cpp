@@ -32,8 +32,6 @@
 #include <algorithm>
 
 namespace {
-constexpr int scmFindBarPadding = 6;
-constexpr int scmFindBarSpacing = 4;
 // After Find next and after Replace all, so the bar reads as three groups: find, replace, close
 constexpr int scmFindBarGroupGap = 6;
 constexpr int scmFindBarFieldWidth = 190;
@@ -48,8 +46,8 @@ dlgSourceEditorFindArea::dlgSourceEditorFindArea(QWidget* pParentWidget)
     // A plain QWidget paints no background from a sheet without it
     setAttribute(Qt::WA_StyledBackground);
 
-    horizontalLayout->setContentsMargins(scmFindBarPadding, scmFindBarPadding, scmFindBarPadding, scmFindBarPadding);
-    horizontalLayout->setSpacing(scmFindBarSpacing);
+    horizontalLayout->setContentsMargins(uiDesign::scmFindBarPadding, uiDesign::scmFindBarPadding, uiDesign::scmFindBarPadding, uiDesign::scmFindBarPadding);
+    horizontalLayout->setSpacing(uiDesign::scmFindBarSpacing);
     horizontalLayout->insertSpacing(horizontalLayout->indexOf(lineEdit_replaceText), scmFindBarGroupGap);
     horizontalLayout->insertSpacing(horizontalLayout->indexOf(pushButton_close), scmFindBarGroupGap);
     nameControls();

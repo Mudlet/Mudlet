@@ -957,7 +957,7 @@ private slots:
         settle();
         mpEditor = HostDialogs::of(mpHost).mpEditorDialog;
         QVERIFY2(mpEditor, "the editor did not open");
-        // Wide enough for the sidebar's names, so its toggle is enabled and takes the keyboard
+        // Wide enough for the sidebar's names, so its toggle is showing and takes the keyboard
         mpEditor->resize(1300, 900);
         mpEditor->show();
         mpEditor->activateWindow();
