@@ -749,6 +749,24 @@ private slots:
         QCOMPARE(box()->geometry(), line()->geometry());
     }
 
+    void test_thePasswordBoxFollowsItsUserWindowsSheet()
+    {
+        QVERIFY(openUserWindow());
+        const auto restore = qScopeGuard([this]() {
+            runLua(qsl("setUserWindowStyleSheet('%1', '')").arg(mUserWindowName));
+        });
+        QCOMPARE(luaResults(qsl("setMainCommandLineGeometry('%1', 5, 5, 200, 40)").arg(mUserWindowName)), qsl("true"));
+        TestPixels::settle();
+        mpHost->setRemoteEchoingActive(true);
+        QTRY_VERIFY2(box(), "no box opened");
+        QVERIFY2(!box()->styleSheet().isEmpty(), "the password box did not take the command line's colours in a user window without a sheet");
+
+        QVERIFY(runLua(qsl("setUserWindowStyleSheet('%1', [[QLineEdit { background-color: rgb(1, 2, 3); }]])").arg(mUserWindowName)));
+        QVERIFY2(box()->styleSheet().isEmpty(), "the open password box kept a sheet of its own over its user window's sheet naming QLineEdit");
+        QVERIFY(runLua(qsl("setUserWindowStyleSheet('%1', '')").arg(mUserWindowName)));
+        QVERIFY2(!box()->styleSheet().isEmpty(), "the open password box did not take the command line's colours once its user window's sheet went");
+    }
+
     void test_theKeyboardStaysWithTheLine()
     {
         activateMainWindow();

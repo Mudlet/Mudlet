@@ -147,6 +147,7 @@
         <file>icons/editor-undo.svg</file>
         <file>icons/editor-variables.svg</file>
         <file>icons/editor-variables-fill.svg</file>
+        <file>icons/efferdland_120x30.png</file>
         <file>icons/errors.png</file>
         <file>icons/export.png</file>
         <file>icons/fablerift_480x120.png</file>
@@ -304,6 +305,7 @@
         <file>icons/tools-report-bug.png</file>
         <file>icons/tools-wizard.png</file>
         <file>icons/utilities-file-archiver.png</file>
+        <file>icons/vampirewars_480x120.png</file>
         <file>icons/variables.png</file>
         <file>icons/view-restore.png</file>
         <file>icons/view-statistics.png</file>

@@ -248,10 +248,18 @@ end
 
 describe("fuzz: SGR decoding on the ingest worker and the main thread", function()
   local baseline, parsedAheadBefore
+  local starterUiReadsVitals, dockWasShowing
 
   setup(function()
     print(string.format("[IngestSgrFuzz] seed=%d rounds=%d", SEED, ROUNDS))
     parsedAheadBefore = getProfileStats().linesParsedAhead
+    -- The starter UI docks on a vitals-looking word like "HP:100", narrowing the main console's wrap,
+    -- so passes after that one would wrap differently from the passes they are compared with
+    if BaseUI then
+      starterUiReadsVitals = next(BaseUI.vitalsTriggerIds) ~= nil
+      dockWasShowing = BaseUI.onScreen()
+      BaseUI.killVitalsTriggers()
+    end
     -- without a GA the telnet layer holds an unfinished line back, so a cut read is never seen as one
     feed("<T_IAC><T_GA>")
     feed("\27[0m\27]8;;\27\\\r\n")
@@ -265,6 +273,12 @@ describe("fuzz: SGR decoding on the ingest worker and the main thread", function
     print(string.format("[IngestSgrFuzz] lines parsed ahead: %s", after and parsedAheadBefore and after - parsedAheadBefore or "unknown"))
     deselect("main")
     feed("\27\\\27]8;;\27\\\27[0m\r\n")
+    if starterUiReadsVitals then
+      BaseUI.createVitalsTriggers()
+    end
+    if BaseUI and not dockWasShowing and BaseUI.onScreen() then
+      BaseUI.putAway()
+    end
   end)
 
   -- with the worker off, every round below would compare the main thread with itself

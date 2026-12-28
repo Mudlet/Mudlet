@@ -122,7 +122,8 @@ public:
 #endif
 
     void initializeCaret();
-    void setCaretPosition(int line, int column);
+    // Any move but Up, Down, PageUp and PageDown picks a column, so it drops the one they keep for a longer line
+    void setCaretPosition(int line, int column, bool keepBankedColumn = false);
     // Onto the first or the last link, where Tab leaving the script buttons lands; nowhere new with no links
     void moveCaretToLink(bool first);
     QString linkAnnouncement(int linkIndex) const;
@@ -147,6 +148,7 @@ public:
     int mOldCaretColumn = 0;
 
     friend class AnalyseCharactersTest;
+    friend class ConsoleSearchBarTest;
     friend class CopyAsImageTest;
     friend class CommandLineKeyHandlingTest;
     friend class SplitCharacterFormatTest;
@@ -228,6 +230,7 @@ private:
     void slideScreenWindow(int deviceRows);
     bool backgroundIsOpaque() const;
     void paintNothing(const QRect&);
+    int fallbackScreenWidth() const;
     // Coalescing replacement for update() on the paths that new output drives.
     // Those paints run inside the receive loop, so one per network packet
     // delays the next packet; capping them at one per paintPaceMs() lets a

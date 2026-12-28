@@ -37,7 +37,9 @@
 #include "ProfileTestHelper.h"
 #include "Host.h"
 #include "MudletInstanceCoordinator.h"
+#include "TLabel.h"
 #include "TLuaInterpreter.h"
+#include "TMainConsole.h"
 #include "TelnetServerStub.h"
 #include "ctelnet.h"
 #include "dlgConnectionProfiles.h"
@@ -292,6 +294,38 @@ private slots:
         QVERIFY2(luaTrue(host, qsl("BaseUI.sections.vitals.hidden")), "standing aside for the game's own interface left the floating bars on screen");
     }
 
+    // The phone layout moves bars the dock already had into a strip made after
+    // them, and a moved widget keeps its place among its siblings. No Lua function
+    // reads that stacking order, so a spec cannot see the strip covering them.
+    void test_thePhoneLayoutShowsTheBarsOverItsStrip()
+    {
+        Host* host = startProfileWithGauges();
+        QVERIFY(host);
+        TMainConsole* console = host->mainConsoleView();
+        QVERIFY(console);
+        QVERIFY(runLua(host, qsl("__baseUiRealInfo = getMainWindowInfo")));
+
+        for (int round = 1; round <= 2; ++round) {
+            QVERIFY(runLua(host,
+                           qsl("_G.getMainWindowInfo = function() return { widthClass = 'compact', heightClass = 'medium', pixelScale = 1 } end\n"
+                               "BaseUI.fitDock()")));
+            QVERIFY2(luaTrue(host, qsl("BaseUI.laidOutCompact and BaseUI.gauges.hp.container == BaseUI.vitalsBar.Inside")), "the bars did not move into the phone layout's strip");
+            QWidget* strip = console->labelWidget(qsl("BaseUI_vitals_baradjLabel"));
+            QVERIFY(strip);
+            const QObjectList siblings = strip->parentWidget()->children();
+            for (const QString& gauge : {qsl("hp"), qsl("mp")}) {
+                for (const QString& part : {qsl("back"), qsl("front"), qsl("text")}) {
+                    QWidget* label = console->labelWidget(qsl("BaseUI_%1_gauge_%2").arg(gauge, part));
+                    QVERIFY(label);
+                    QCOMPARE(label->parentWidget(), strip->parentWidget());
+                    QVERIFY2(siblings.indexOf(label) > siblings.indexOf(strip), qPrintable(qsl("round %1: the %2 bar's %3 is under the strip").arg(round).arg(gauge, part)));
+                }
+            }
+            QVERIFY(runLua(host, qsl("_G.getMainWindowInfo = __baseUiRealInfo\nBaseUI.fitDock()")));
+            QVERIFY2(luaTrue(host, qsl("not BaseUI.laidOutCompact")), "the phone layout did not give the dock back");
+        }
+    }
+
     // A save that fails is what loses the player's own settings, so it has to
     // say so. table.save reports a path it cannot write by returning a message
     // rather than by raising, so the pcall around it never sees that by itself.
@@ -376,10 +410,7 @@ private:
         return result;
     }
 
-    void deleteProfileDirectory(const QString& profileName)
-    {
-        TestProfile::removeProfileDirectory(profileName);
-    }
+    void deleteProfileDirectory(const QString& profileName) { TestProfile::removeProfileDirectory(profileName); }
 };
 
 #include "StarterUiGaugePanelTest.moc"

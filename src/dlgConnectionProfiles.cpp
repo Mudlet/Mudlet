@@ -46,6 +46,7 @@
 #include <QRegularExpression>
 #include <QDataStream>
 #include <QSaveFile>
+#include <QScopedValueRollback>
 #include <QScrollBar>
 #include <QtConcurrentRun>
 #include <QtMath>
@@ -135,6 +136,7 @@ QColor ProfileChipDelegate::chosenInk() const
 }
 
 static constexpr int scmChipHaloRoom = ProfileChipDelegate::scmChipHaloGap + ProfileChipDelegate::scmChipHaloWidth;
+static constexpr QSize scmChipCellSize{scmProfileChipWidth + 2 * scmChipHaloRoom, scmProfileChipHeight + 2 * scmChipHaloRoom};
 
 // Not the style's decoration rectangle: that lays the picture against the top of a
 // taller row, leaving no room under it for the halo
@@ -157,8 +159,12 @@ QRect ProfileChipDelegate::chipRect(const QListView* pView, const QModelIndex& i
 QSize ProfileChipDelegate::sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const
 {
     Q_UNUSED(option)
-    Q_UNUSED(index)
-    return {scmProfileChipWidth + 2 * scmChipHaloRoom, scmProfileChipHeight + 2 * scmChipHaloRoom};
+    // An entry with no icon, such as the self-test one, is invisible, so it takes no width either - not
+    // even a style sheet's padding. It keeps a row's height: the list scrolls by its first item's height
+    if (index.data(Qt::DecorationRole).value<QIcon>().isNull()) {
+        return {0, scmChipCellSize.height()};
+    }
+    return scmChipCellSize;
 }
 
 void ProfileChipDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const
@@ -504,23 +510,16 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     // Use textChanged with timer debouncing to avoid saving on every keystroke
     connect(character_password_entry, &QLineEdit::textChanged, this, &dlgConnectionProfiles::slot_passwordTextChanged);
 
-    // Listen for password migration completion to refresh the form
-    connect(mudlet::self(), &mudlet::signal_passwordsMigratedToSecure, this, [this]() {
-        // Refresh the current profile's password field after migration; this
-        // is not the user picking a game so keep the welcome message up
+    // Refresh the current profile's password field after a migration; this
+    // is not the user picking a game so keep the welcome message up
+    const auto refreshAfterPasswordMigration = [this]() {
         mProgrammaticProfileSelection = true;
         slot_itemClicked(listWidget_profiles->currentItem());
         mProgrammaticProfileSelection = false;
-    });
-
-    // Listen for character password migration completion to refresh the form
-    connect(mudlet::self(), &mudlet::signal_characterPasswordsMigrated, this, [this]() {
-        // Refresh the current profile's password field after migration; this
-        // is not the user picking a game so keep the welcome message up
-        mProgrammaticProfileSelection = true;
-        slot_itemClicked(listWidget_profiles->currentItem());
-        mProgrammaticProfileSelection = false;
-    });
+    };
+    connect(mudlet::self(), &mudlet::signal_passwordsMigratedToSecure, this, refreshAfterPasswordMigration);
+    connect(mudlet::self(), &mudlet::signal_passwordsMigratedToProfiles, this, refreshAfterPasswordMigration);
+    connect(mudlet::self(), &mudlet::signal_characterPasswordsMigrated, this, refreshAfterPasswordMigration);
 
     connect(mud_description_textedit, &QPlainTextEdit::textChanged, this, &dlgConnectionProfiles::slot_updateDescription);
     connect(listWidget_profiles, &QListWidget::currentItemChanged, this, &dlgConnectionProfiles::slot_itemClicked);
@@ -815,6 +814,10 @@ void dlgConnectionProfiles::slot_load()
 
 void dlgConnectionProfiles::ensurePasswordLoadedThenConnect(bool alsoConnect)
 {
+    if (mProfileLoadStarted) {
+        return;
+    }
+
     const QString profile_name = profile_name_entry->text().trimmed();
 
     if (profile_name.isEmpty()) {
@@ -834,8 +837,15 @@ void dlgConnectionProfiles::ensurePasswordLoadedThenConnect(bool alsoConnect)
     }
 
     // No pending keychain operations, proceed immediately
+    hideAndLoadProfile(alsoConnect);
+}
+
+void dlgConnectionProfiles::hideAndLoadProfile(bool alsoConnect)
+{
+    mProfileLoadStarted = true;
     setVisible(false);
-    // This is needed to make the above take effect as fast as possible:
+    // This is needed to make the above take effect as fast as possible - the profile load below
+    // is synchronous, so without this the hidden dialog is still on screen throughout it:
     qApp->processEvents();
 
     loadProfile(alsoConnect);
@@ -896,13 +906,7 @@ bool dlgConnectionProfiles::completePendingProfileLoad(const QString& profileNam
     // the dialog stayed up while the keychain was busy, so this is where the wait ends and the
     // dialog goes away
     clearKeychainWait();
-    setVisible(false);
-    // This is needed to make the above take effect as fast as possible - the profile load below
-    // is synchronous, so without this the hidden dialog is still on screen throughout it:
-    qApp->processEvents();
-
-    loadProfile(shouldConnect);
-    QDialog::accept();
+    hideAndLoadProfile(shouldConnect);
     return true;
 }
 
@@ -1335,6 +1339,16 @@ void dlgConnectionProfiles::slot_saveName()
     continueProfileSave(pItem, newProfileName, newProfileHost, newProfilePort, newProfileSslTsl);
 }
 
+// An icon-mode list resizes a changed item where it stands, which would draw an entry that took no room over the next one
+static void setListedIcon(QListWidgetItem* pItem, const QIcon& icon)
+{
+    const bool tookNoRoom = pItem->icon().isNull();
+    pItem->setIcon(icon);
+    if (tookNoRoom && pItem->listWidget()) {
+        pItem->listWidget()->doItemsLayout();
+    }
+}
+
 void dlgConnectionProfiles::continueProfileSave(QListWidgetItem* pItem, const QString& newProfileName, const QString& newProfileHost, const QString& newProfilePort, const int newProfileSslTsl)
 {
     const QString currentProfileEditName = pItem->data(csmNameRole).toString();
@@ -1401,7 +1415,15 @@ void dlgConnectionProfiles::continueProfileSave(QListWidgetItem* pItem, const QS
         slot_itemClicked(pRestoredItems.first());
     } else {
         setItemName(pItem, newProfileName);
-        pItem->setIcon(customIcon(newProfileName, std::nullopt));
+        if (pItem->icon().isNull() && QApplication::mouseButtons() != Qt::NoButton) {
+            // A click on another game commits the rename before the click is placed, so an entry that took no room
+            // goes last, moving no game from under the pointer. Blocked, or its neighbour would fill the form
+            const QSignalBlocker blocker(listWidget_profiles);
+            listWidget_profiles->takeItem(listWidget_profiles->row(pItem));
+            listWidget_profiles->addItem(pItem);
+            listWidget_profiles->setCurrentItem(pItem);
+        }
+        setListedIcon(pItem, customIcon(newProfileName, std::nullopt));
     }
 }
 
@@ -1468,7 +1490,7 @@ void dlgConnectionProfiles::slot_addProfile()
         return;
     }
     setItemName(pItem, newname);
-    // without an icon the item is an invisible blank in the list
+    // without an icon the item is invisible and takes no room in the list
     pItem->setIcon(customIcon(newname, std::nullopt));
 
     // insert the new entry at the top of the list - appending would bury it
@@ -2288,8 +2310,7 @@ void dlgConnectionProfiles::fitGamesListToItsColumns()
     QScrollBar* pScrollBar = pList->verticalScrollBar();
     const int wrapRoom = pStyle->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, pScrollBar) + 1;
     const int scrollBarRoom = qMax(wrapRoom, pScrollBar->sizeHint().width());
-    const int cellWidth = mpProfileChipDelegate->sizeHint(QStyleOptionViewItem(), QModelIndex()).width();
-    pList->setMinimumWidth(columns * cellWidth + 2 * pList->frameWidth() + scrollBarRoom + frameAroundContents);
+    pList->setMinimumWidth(columns * scmChipCellSize.width() + 2 * pList->frameWidth() + scrollBarRoom + frameAroundContents);
 }
 
 // A QTextBrowser reports the same size hint whatever it holds, so shrinking the
@@ -2428,7 +2449,7 @@ void dlgConnectionProfiles::setIconOfListedProfile(const QString& profileName, c
     if (pItems.isEmpty()) {
         return;
     }
-    pItems.first()->setIcon(icon);
+    setListedIcon(pItems.first(), icon);
 }
 
 // Empty when nothing is selected. The context-menu actions re-check rather than
@@ -2629,12 +2650,16 @@ void dlgConnectionProfiles::slot_copyProfile()
         }
         if (!pCopiedItems.isEmpty()) {
             auto* pCopiedItem = pCopiedItems.first();
+            // A quick copy refills within slot_itemClicked()'s double-click guard of its first pick
+            const QScopedValueRollback programmaticSelection(mProgrammaticProfileSelection, true);
             if (listWidget_profiles->currentItem() == pCopiedItem) {
                 slot_itemClicked(pCopiedItem);
             } else {
                 // reaches slot_itemClicked() through currentItemChanged
                 listWidget_profiles->setCurrentItem(pCopiedItem);
             }
+            // slot_itemClicked() cleared copyProfileWidget()'s selection, which lets typing rename the copy
+            profile_name_entry->selectAll();
         }
 
         // restore the password, which won't be copied by the disk copy if stored in the credential manager
@@ -2980,7 +3005,12 @@ void dlgConnectionProfiles::slot_copyOnlySettingsOfProfile()
     copyProfileSettingsOnly(oldname, profile_name);
 
     mProfileList << profile_name;
-    slot_itemClicked(pItem);
+    {
+        // copyProfileWidget() picked this item a moment ago, so the double-click guard would drop this refill
+        const QScopedValueRollback programmaticSelection(mProgrammaticProfileSelection, true);
+        slot_itemClicked(pItem);
+        profile_name_entry->selectAll();
+    }
 
     mCopyingProfile = fullCopyRunning;
     // before the password is saved, as it clears the notification a failed save shows
@@ -3553,7 +3583,7 @@ void dlgConnectionProfiles::setupMudProfile(QListWidgetItem* pItem, const QStrin
 
     listWidget_profiles->addItem(pItem);
     // Only the "Mudlet self-test" entry has no catalog artwork, and it is deliberately kept out of
-    // players' way (https://github.com/Mudlet/Mudlet/issues/6443), so a blank row is fine. Named
+    // players' way (https://github.com/Mudlet/Mudlet/issues/6443), so leaving it invisible is fine. Named
     // artwork that won't load gets a name plate and a warning, as nothing else would show it is broken
     bool iconLoaded = true;
     if (hasCustomIcon(mudServer)) {

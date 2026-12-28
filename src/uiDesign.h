@@ -36,6 +36,7 @@
 #include <functional>
 
 class QAbstractButton;
+class QAbstractItemView;
 class QAbstractScrollArea;
 class QAction;
 class QBoxLayout;
@@ -64,6 +65,8 @@ inline constexpr char scmProp_searchKeywords[] = "searchKeywords";
 inline constexpr char scmProp_rail[] = "settingsRail";
 // A QSS ::item rule cannot ask whether its list holds the keyboard focus
 inline constexpr char scmProp_focused[] = "settingsFocused";
+// Nor whether the keyboard rather than a click is driving it: set by showRowFocusFromKeyboard()
+inline constexpr char scmProp_keyboardFocus[] = "uiKeyboardFocus";
 // A stylesheet fills the editor's columns and the palette knows nothing of it, so a splitter handle reads each
 // neighbour's tone from this
 inline constexpr char scmProp_paneTone[] = "uiPaneTone";
@@ -114,7 +117,8 @@ ThemeTokens themeTokens();
 // with, read off a fresh one, since a stylesheet freezes the palette of the widget it is set on
 ThemeTokens themeTokens(const QPalette& themePalette);
 
-// The deepest accent wash anything is drawn on: accentText is walked to read on it, so it holds on every lighter one.
+// The deepest accent wash anything is drawn on: accentText is walked to read on it over every surface, and on the
+// soft wash over the field, which a pale accent can leave the darker of the two.
 // A pressed primary button lays the hover wash over it and inks itself with primaryPressedInk()
 inline constexpr qreal scmAccentWashStrength = 0.24;
 
@@ -167,8 +171,13 @@ QString scrollBarGapStyleSheet(const QString& scrollAreaSelector, const Qt::Layo
 void keepRoomForVerticalScrollBar(QAbstractScrollArea* pArea);
 
 // The view's delegate must paint the accent bar with paintAccentBar(): a coloured border-left bends into an arc at
-// the corner radius, so the border here is only a transparent gutter. rowGutter includes the bar's width.
+// the corner radius, so the border here is a transparent gutter but for the focus frame. rowGutter includes the bar's
+// width. The frame round the current row shows only once showRowFocusFromKeyboard() has been called on the view.
 QString itemRowStyleSheet(const QString& viewSelector, const ThemeTokens& tokens, const QColor& surface, const int rowGutter);
+
+// A click gives a view the keyboard too, and a frame left by each would read as a second selection, so a Tab, a
+// shortcut or a key shows it and a press or a plain setFocus() hides it. Call once, when the view is built.
+void showRowFocusFromKeyboard(QAbstractItemView* pView);
 
 // Separate from choiceStyleSheet() only because a view's indicator is a sub-control of the view
 QString itemCheckMarkStyleSheet(const QString& viewSelector, const ThemeTokens& tokens);
@@ -340,8 +349,11 @@ void keepClickFocusOffControls(QWidget* pRoot);
 
 // The platform reads WA_TranslucentBackground only when it first creates a popup's surface, so call this before a
 // combo box or menu is first shown, including ones built later. Only where menuStyleSheet() reaches: a menu with
-// nothing painting its surface turns see-through all over.
+// nothing painting its surface turns see-through all over. It also keeps a combo box's popup margins in step with the
+// focus frame, so a short list is not cut off at its last row.
 void letPopupsTakeTheFieldsCorner(QWidget* pRoot);
+// False on X11 with no compositing manager running, where a translucent window's see-through pixels are drawn black
+bool seeThroughWindowsShow();
 
 inline constexpr int scmInputContentHeight = 22;
 // A colour well beside a form's controls shows a value rather than taking one in, so it is smaller than a field
@@ -407,6 +419,9 @@ inline constexpr qreal scmDisabledBarMinimumRatio = 2.0;
 
 // fallback when the lightness walk runs out before minimumRatio
 QColor readableOn(const QColor& background, const QColor& wanted, const QColor& fallback, const qreal minimumRatio);
+// For a field in a profile's input colours, set after its Base and Text: Qt leaves a placeholder at the application's, or
+// the text at half its alpha, which is unreadable on the dim pairs a profile can pick, the default grey on black among them
+void setReadablePlaceholder(QPalette& palette);
 
 // QLayout::setAlignment() does not look in child layouts, and cards nest controls in them
 bool alignInLayoutTree(QLayout* pLayout, const QWidget* pWidget, const Qt::Alignment alignment);
@@ -536,6 +551,8 @@ struct IdentityColour
     qreal hue = -1.0;
     qreal saturation = 0.0;
     qreal lightness = 0.0;
+    // Whether the colour also washes the glyph's shapes under its line
+    bool filled = true;
 };
 inline constexpr IdentityColour scmIdentity_connect{0.097, 0.86, 0.56};
 inline constexpr IdentityColour scmIdentity_triggers{0.065, 0.81, 0.53};
@@ -547,8 +564,10 @@ inline constexpr IdentityColour scmIdentity_map{0.586, 0.54, 0.49};
 inline constexpr IdentityColour scmIdentity_manual{0.139, 0.94, 0.60};
 inline constexpr IdentityColour scmIdentity_packages{0.103, 0.38, 0.53};
 inline constexpr IdentityColour scmIdentity_reconnect{0.125, 0.85, 0.50};
-inline constexpr IdentityColour scmIdentity_add{0.333, 0.85, 0.36};
-inline constexpr IdentityColour scmIdentity_addGroup{0.591, 0.46, 0.59};
+// Add and Add Group share the old folder's blue, and Save takes the green of the old plus, so that the green at the
+// bar's end draws the eye to Save rather than to Add. Save is drawn as its line alone
+inline constexpr IdentityColour scmIdentity_add{0.591, 0.46, 0.59};
+inline constexpr IdentityColour scmIdentity_save{0.333, 0.85, 0.36, false};
 inline constexpr IdentityColour scmIdentity_activate{0.129, 0.92, 0.45};
 inline constexpr IdentityColour scmIdentity_delete{0.003, 0.79, 0.43};
 inline constexpr IdentityColour scmIdentity_transfer{0.333, 0.77, 0.34};
@@ -575,7 +594,7 @@ QColor identityFill(const IdentityColour& identity, const ThemeTokens& tokens);
 // The glyph's shapes filled in with no line, for a wash under it. A glyph whose lines leave a shape open beside
 // <name>.svg ships a <name>-fill.svg holding the shape to fill instead. Empty for a raster file.
 QPixmap glyphFillPixmap(const QString& file);
-// The glyph's line in identityInk() over its wash in identityFill(), and its dots of paint
+// The glyph's line in identityInk() over its wash in identityFill() where the identity is filled, and its dots of paint
 QPixmap identityGlyph(const QString& file, const IdentityColour& identity, const ThemeTokens& tokens);
 // The colour in every state but unavailable: it is what the player looks for, and the surface under a hovered,
 // chosen or switched-on button already shows which

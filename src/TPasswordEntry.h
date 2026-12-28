@@ -49,6 +49,8 @@ public:
     // change it here, so it may go back to the command line if the box closes untouched
     void takeTypedAhead(const QString& typedAhead);
     bool holdsOnlyTypedAhead() const { return mHoldsOnlyTypedAhead; }
+    // Its background, text and hint are the command line's; called again when the profile's colours change
+    void followCommandLineColours();
 
 signals:
     void submitted();

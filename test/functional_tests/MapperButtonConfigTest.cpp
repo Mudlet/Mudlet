@@ -144,6 +144,21 @@ private slots:
         QVERIFY2(mpHost->mpMap->mapper(), "default mode no longer lets the map button create the mapper");
     }
 
+    // The scripts run again from nothing on a reset, so one that took the
+    // button has to take it again, as at profile load
+    void test_aResetPutsTheButtonBackToDefault()
+    {
+        QVERIFY(runLua(qsl("assert(setConfig('mapperButton', 'disabled'))")));
+        QVERIFY2(!mudlet::self()->dactionShowMap->isEnabled(), "disabled mode did not grey out the Show Map action, so this covers nothing");
+
+        QVERIFY(mpHost->resetProfile_phase1());
+        QTRY_VERIFY2_WITH_TIMEOUT(!mpHost->profileResetInProgress(), "the profile reset did not finish", 10000);
+        QVERIFY2(runLua(qsl("assert(getConfig('mapperButton') == 'default')")), "the map button kept the mode a script set before the reset");
+        QVERIFY2(mudlet::self()->dactionShowMap->isEnabled(), "a reset left the Show Map action greyed out");
+        mudlet::self()->slot_mapper();
+        QVERIFY2(mpHost->mpMap->mapper(), "after a reset the map button still did not create the mapper");
+    }
+
 private:
     bool runLua(const QString& code) const { return mpHost->getLuaInterpreter()->compileAndExecuteScript(code); }
 

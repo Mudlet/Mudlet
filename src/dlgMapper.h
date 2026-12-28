@@ -143,6 +143,7 @@ private:
     QPointer<Host> mpHost;
     QPointer<QMenu> mpInfoMenu;
     QFrame* mpEmptyStateOverlay = nullptr;
+    QLabel* mpEmptyStateLabel = nullptr;
     QPushButton* mpEmptyStateDownloadButton = nullptr;
     QFrame* mpProgressOverlay = nullptr;
     QLabel* mpProgressLabel = nullptr;

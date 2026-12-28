@@ -1071,18 +1071,36 @@ void TConsole::resizeEvent(QResizeEvent* event)
     if (!(mType & (MainConsole | UserWindow))) {
         return;
     }
-    // QMainWindow::restoreState() resizes windows part way through rearranging the docks, and a
-    // handler that docks, floats, shows or hides one then leaves freed items in Qt's dock layout
-    if (mudlet* const app = mudlet::self(); app && app->restoringLayout()) {
-        // Dropped if the window has been resized since, as that resize reports the newer size
-        app->callAfterLayoutRestore(this, [this, x, y, heldSize = event->size()]() {
-            if (size() == heldSize) {
+    const bool hold = mustHoldResizeEvents();
+    mLaidOutSize = size();
+    if (hold) {
+        // Dropped if the window has been resized since, as that resize reports the newer size, or its profile has closed
+        mudlet::self()->callAfterDockLayout(this, [this, x, y, heldSize = event->size()]() {
+            if (mpHost && size() == heldSize) {
                 raiseResizeEvents(x, y);
             }
         });
         return;
     }
     raiseResizeEvents(x, y);
+}
+
+// Qt resizes docked windows part way through rearranging the docks, and a handler that docks, floats, shows or hides one
+// then leaves freed items in Qt's dock layout
+bool TConsole::mustHoldResizeEvents() const
+{
+    const mudlet* const app = mudlet::self();
+    if (!app) {
+        return false;
+    }
+    if (app->restoringLayout()) {
+        return true;
+    }
+    if (mpDockWidget) {
+        return !mpDockWidget->isFloating() && size() != mLaidOutSize;
+    }
+    // Qt resizes the main console after the docks, so scripts are told of it after them too
+    return (mType & MainConsole) && app->callsWaitForDockLayout();
 }
 
 void TConsole::raiseResizeEvents(const int overallWidth, const int overallHeight)
@@ -1355,7 +1373,7 @@ void TConsole::changeColors()
             commandLinePalette.setColor(QPalette::HighlightedText, QColor(Qt::white));
             commandLinePalette.setColor(QPalette::Base, mpHost->mCommandLineBgColor);
             commandLinePalette.setColor(QPalette::Window, mpHost->mCommandLineBgColor);
-            TCommandLine::setReadablePlaceholder(commandLinePalette);
+            uiDesign::setReadablePlaceholder(commandLinePalette);
             setCommandLinePalette(mpCommandLine, commandLinePalette);
             setPaletteWhileUnpolished(mpButtonMainLayer, commandLinePalette);
             mpCommandLine->mRegularPalette = commandLinePalette;
@@ -2421,7 +2439,7 @@ void TConsole::focusOnSearchResultAndAnnounce(int searchX, int searchY)
 void TConsole::slot_searchBufferUp()
 {
     if (mpHost->getF3SearchEnabled()) {
-        buffer.clearSearchHighlights();
+        slot_clearSearchResults();
     }
 
     // The search term entry box is one widget that does not pass a mouse press
@@ -2435,7 +2453,7 @@ void TConsole::slot_searchBufferUp()
 
     if (mSearchQuery != mpBufferSearchBox->text()) {
         mSearchQuery = mpBufferSearchBox->text();
-        buffer.clearSearchHighlights();
+        slot_clearSearchResults();
         mCurrentSearchResult = buffer.lineBuffer.size();
     } else {
         // make sure the line to search from does not exceed the buffer, which can grow and shrink dynamically
@@ -2474,11 +2492,11 @@ void TConsole::slot_searchBufferUp()
 void TConsole::slot_searchBufferDown()
 {
     if (mpHost->getF3SearchEnabled()) {
-        buffer.clearSearchHighlights();
+        slot_clearSearchResults();
     }
     if (mSearchQuery != mpBufferSearchBox->text()) {
         mSearchQuery = mpBufferSearchBox->text();
-        buffer.clearSearchHighlights();
+        slot_clearSearchResults();
         mCurrentSearchResult = buffer.lineBuffer.size();
     }
     if (mSearchQuery.isEmpty() || buffer.lineBuffer.empty()) {
@@ -3180,14 +3198,20 @@ void TConsole::clearSplit()
 
 void TConsole::raiseMudletResizeEvent()
 {
-    // Held while Qt restores the layout, as in resizeEvent(), and measured when delivered
-    if (mudlet* const app = mudlet::self(); app && app->restoringLayout()) {
-        app->callAfterLayoutRestore(this, [this]() {
-            raiseMudletResizeEvent();
-        });
+    if (!mustHoldResizeEvents()) {
+        raiseConsoleSizeEvent();
         return;
     }
+    // Held as in resizeEvent(), and measured when delivered
+    mudlet::self()->callAfterDockLayout(this, [this]() {
+        if (mpHost) {
+            raiseConsoleSizeEvent();
+        }
+    });
+}
 
+void TConsole::raiseConsoleSizeEvent()
+{
     // Hiding the TConsole - particularly the main one, multiview is not active
     // and the profile is being switched away from causes a zero column count
     // even though the TConsole is not actually resized - so don't raise the

@@ -2951,12 +2951,7 @@ noViewTimeStampReport = table.concat(noViewTimeStampProblems, '; ')
         QVERIFY(host->mainConsoleShowsTimeStamps());
 
         host->mTelnet.connectIt(mLocalhost, mPort.toInt());
-        QVERIFY2(QTest::qWaitFor(
-                         [host]() {
-                             return host->mTelnet.getConnectionState() == QAbstractSocket::ConnectedState;
-                         },
-                         5s),
-                 "The view-less profile did not connect.");
+        QVERIFY2(TestProfile::waitForConnection(host), "The view-less profile did not connect.");
         // IAC DO NAWS
         mpServer->sendRaw(QByteArray("\xFF\xFD\x1F", 3));
         QVERIFY2(QTest::qWaitFor(
@@ -2992,12 +2987,7 @@ noViewTimeStampReport = table.concat(noViewTimeStampProblems, '; ')
         };
 
         host->mTelnet.connectIt(mLocalhost, mPort.toInt());
-        QVERIFY2(QTest::qWaitFor(
-                         [host]() {
-                             return host->mTelnet.getConnectionState() == QAbstractSocket::ConnectedState;
-                         },
-                         5s),
-                 "The view-less profile did not connect.");
+        QVERIFY2(TestProfile::waitForConnection(host), "The view-less profile did not connect.");
         // IAC DO NAWS
         mpServer->sendRaw(QByteArray("\xFF\xFD\x1F", 3));
         QVERIFY2(nawsReaches(0), "The view-less profile never reported its size with no timestamps.");
@@ -5344,11 +5334,7 @@ private:
         if (!host) {
             QFAIL("The profile did not load.");
         }
-        if (!QTest::qWaitFor(
-                    [host]() {
-                        return host->mTelnet.getConnectionState() == QAbstractSocket::ConnectedState;
-                    },
-                    5s)) {
+        if (!TestProfile::waitForConnection(host)) {
             QFAIL("Could not connect with the host.");
         }
     }

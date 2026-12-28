@@ -1708,10 +1708,10 @@ void TDetachedWindow::updateDockWidgetVisibilityForProfile(const QString& profil
 #endif
 }
 
-// showNormal() would also drop a maximized state, so only the full-screen bit is flipped; changeEvent() syncs the checkmarks
+// changeEvent() syncs the checkmarks
 void TDetachedWindow::slot_toggleFullScreenView()
 {
-    setWindowState((windowState() & ~Qt::WindowActive) ^ Qt::WindowFullScreen);
+    mudlet::toggleFullScreen(this);
 }
 
 void TDetachedWindow::slot_toggleAlwaysOnTop()
@@ -2897,6 +2897,7 @@ void TDetachedWindow::slot_showMapperDialog()
     //: This is to create a new docked mapper widget for a profile in a detached Mudlet window. %1 is the name of the profile.
     auto newMapDockWidget = new QDockWidget(tr("Map - %1").arg(mCurrentProfileName), this);
     newMapDockWidget->setObjectName(qsl("dockMap_%1_detached").arg(mCurrentProfileName));
+    newMapDockWidget->setAttribute(Qt::WA_ShowWithoutActivating);
 
     // Store the main window's mapper temporarily so we can restore it later
     QPointer<dlgMapper> mainMapper = pMap->mapper();
@@ -3419,9 +3420,9 @@ void TDetachedWindow::slot_updateShowMapActionText()
     // mudlet::slot_showMapperDialog(), which is not a plain toggle: a map dock
     // living in a detached window is closed there and shown in the main window
     // instead. So the label cannot come from where the mapper happens to be
-    // shown - it has to predict that slot's outcome: an embedded mapper is
-    // toggled in place, and otherwise only a visible main window map dock gets
-    // hidden; anything else ends with a map on screen.
+    // shown - it has to predict that slot's outcome: an embedded mapper its
+    // script has not hidden is toggled in place, and otherwise only a visible
+    // main window map dock gets hidden; anything else ends with a map on screen.
     Host* pHost = nullptr;
     auto pMudlet = mudlet::self();
     if (!mCurrentProfileName.isEmpty() && pMudlet) {
@@ -3429,7 +3430,7 @@ void TDetachedWindow::slot_updateShowMapActionText()
     }
     bool willHide = false;
     if (pHost) {
-        if (pHost->mainConsoleView() && pHost->mainConsoleView()->mpMapper) {
+        if (pHost->mainConsoleView() && pHost->mainConsoleView()->mapButtonTogglesEmbeddedMapper()) {
             willHide = pHost->mapperShown();
         } else {
             auto mainMapDock = pMudlet->getMainWindowDockWidget(qsl("map_%1").arg(mCurrentProfileName));

@@ -270,6 +270,10 @@ public:
     static int getAreaConnections(lua_State*);
     static int setMergeTables(lua_State*);
     static int addSupportedTelnetOption(lua_State*);
+    //****ai snippet
+    static int setCustomEscapeDelimiters(lua_State* L);
+    static int clearCustomEscapeDelimiters(lua_State* L);
+    //end of ai snippet
     static int setDoor(lua_State*);
     static int getDoors(lua_State*);
     static int setExitWeight(lua_State*);

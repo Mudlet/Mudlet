@@ -37,6 +37,7 @@
 #include "PortableModeTestHelper.h"
 #include "ProfileTestHelper.h"
 #include "TLuaInterpreter.h"
+#include "TMainConsole.h"
 #include "TelnetServerStub.h"
 #include "dlgProfilePreferences.h"
 #include "mudlet.h"
@@ -271,6 +272,30 @@ private slots:
         QCOMPARE(preferences->lineEdit_logFileFolder->text(), QString());
         QVERIFY(!preferences->pushButton_resetLogDir->isEnabled());
         QCOMPARE(lastFileDialogLocation(), lastDir);
+    }
+
+    // Kept last: without the fix it closes the profile the other cases share
+    void test_aCloseAskedForWhileTheDialogIsUpLeavesTheProfileOpen()
+    {
+        const QString file = qsl("%1/close-picked.txt").arg(mPickDir.path());
+        QFile touch(file);
+        QVERIFY(touch.open(QIODevice::WriteOnly));
+        touch.close();
+        const QPointer<Host> host(mpHost);
+        const QPointer<TMainConsole> console(mpHost->mainConsoleView());
+        QVERIFY(console);
+
+        answerNextFileDialog(file);
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(
+                qsl("tempTimer(0, function() _closeAsked = tostring(closeProfile()) end) _picked = invokeFileDialog(true, 'Pick a file', [[%1]])").arg(mPickDir.path())));
+
+        QCOMPARE(luaString(qsl("_closeAsked")), qsl("true"));
+        QVERIFY2(console, "the main console was deleted while the script that put the dialog up was still running");
+        QCOMPARE(luaString(qsl("_picked")), file);
+        // Time for a close that had gone ahead to delete the profile
+        QTest::qWait(500);
+        QVERIFY2(host, "the profile closed from under the dialog");
+        QVERIFY(console);
     }
 };
 

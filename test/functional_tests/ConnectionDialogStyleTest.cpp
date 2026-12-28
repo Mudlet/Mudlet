@@ -449,6 +449,9 @@ private slots:
     // actions on every press: only a menu that exists between presses can be styled
     void test_theCopyMenuIsDrawnFromTheDesign()
     {
+        if (!uiDesign::seeThroughWindowsShow()) {
+            QSKIP("no compositing manager is running, so the menu is left opaque with square corners");
+        }
         auto* pDialog = dialog();
         QVERIFY2(pDialog, "No connection dialog to test against");
 

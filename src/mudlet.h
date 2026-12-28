@@ -114,6 +114,7 @@ class mudlet : public QMainWindow, public Ui::main_window, public TAppFrontend
     Q_OBJECT
     friend class ConnectionDialogOfflineProfileTest;
     friend class ConsoleSearchBarTest;
+    friend class DetachedWindowPlacementTest;
 
 public:
     Q_DISABLE_COPY(mudlet)
@@ -141,6 +142,7 @@ public:
 
     void showEvent(QShowEvent*) override;
     void hideEvent(QHideEvent*) override;
+    void resizeEvent(QResizeEvent*) override;
 
 
     void init();
@@ -199,6 +201,7 @@ public:
     // Out of line so mudlet.h needs no more than a forward declaration -
     // converting the QPointer this returns wants the complete type
     QDockWidget* getMainWindowDockWidget(const QString& mapKey) const;
+    void removeMainWindowMapDock(const QString& profileName);
     // The profile container's size once profileName is in front, from its size now
     QSize profileContainerSizeFor(const QString& profileName, QSize containerSize, QSize consoleLeastSize) const;
     // Profiles hidden by a tab switch get no resize events of their own
@@ -218,8 +221,11 @@ public:
     bool loadWindowLayout() override;
     bool layoutLoading() const override { return mIsLoadingLayout; }
     bool restoringLayout() const { return mRestoringLayout; }
-    // While restoringLayout(), holds callback until Qt has finished, and drops it if context is gone by then
-    void callAfterLayoutRestore(QObject* context, std::function<void()> callback);
+    // Holds callback until Qt has finished laying out the docks, and drops it if context is gone by then
+    void callAfterDockLayout(QObject* context, std::function<void()> callback);
+    bool callsWaitForDockLayout() const { return !mCallsAfterDockLayout.isEmpty(); }
+    // For a script call that had Qt lay out the docks, so that the handlers have run by the time it returns
+    void runCallsAfterDockLayout();
     enums::controlsVisibility menuBarVisibility() const { return mMenuBarVisibility; }
     bool canHideToolBar() const { return mMenuBarVisibility != enums::visibleNever; }
     bool migratePasswordsToProfileStorage();
@@ -345,6 +351,7 @@ public:
     static QString gameDiscordLabel(const QString& gameName);
     // Plain text, for a status tip as it is; escape it before putting it in a rich text tooltip
     static QString gameDiscordToolTip(const QString& gameName);
+    static void toggleFullScreen(QWidget* pWindow);
     void updateMultiViewControls();
     void writeSettings() override;
 #ifdef INCLUDE_MCPSERVER
@@ -611,7 +618,6 @@ private slots:
     void slot_replayOver();
     void slot_replaySpeedChanged(int speed);
     void slot_replayStarted();
-    void slot_passwordMigratedToPortableStorage(QKeychain::Job*);
     void slot_passwordMigratedToSecureStorage(QKeychain::Job*);
 #if defined(INCLUDE_UPDATER)
     void slot_reportIssue();
@@ -660,6 +666,9 @@ private:
     // For the menu bar or toolbar setting. Not const: HostManager::getHostCount() is not
     bool controlShouldBeVisible(enums::controlsVisibility);
     void reshowRequiredMainConsoles();
+    void migrateNextPasswordToProfile();
+    void migratePasswordToProfile(const QString& profile);
+    void finishProfilePasswordMigration(const QString& profile);
     void updateReplayTimeLabel();
     QString replayTimeLabelText(const QString& time, const bool paused) const;
     void fitReplayPauseButton();
@@ -678,7 +687,7 @@ private:
 
     inline static QPointer<mudlet> smpSelf = nullptr;
 
-    QList<std::pair<QPointer<QObject>, std::function<void()>>> mCallsAfterLayoutRestore;
+    QList<std::pair<QPointer<QObject>, std::function<void()>>> mCallsAfterDockLayout;
 
     QString mDefaultStyle;
     // The portable.txt that named a data directory Mudlet could not use, and the
@@ -716,6 +725,7 @@ private:
     bool mCloseRequestedDuringProfileLoad = false;
     // From armForceClose() until the close it queued has run
     bool mForceClosePending = false;
+    bool mForceCloseWaitReported = false;
     // Whether multi-view is in effect:
     enums::controlsVisibility mMenuBarVisibility = enums::visibleAlways;
     // Used to ensure that mudlet::slot_updateShortcuts() only runs once each
@@ -789,6 +799,7 @@ private:
     // a list of profiles currently being migrated to secure or profile storage
     QStringList mProfilePasswordsToMigrate;
     QStringList mPasswordsNotMigratedToProfiles;
+    bool mMigratingPasswordToProfile = false;
     // a list of character passwords currently being migrated to secure storage
     QList<QPair<QString, QString>> mCharacterPasswordsToMigrate;
     QPointer<QShortcut> mpShortcutCloseProfile;
@@ -979,7 +990,7 @@ private:
 
     // Helper methods for detached windows
     void closeHostOfClosedDetachedWindow(const QString& profileName);
-    void detachTab(int tabIndex, const QPoint& position);
+    void detachTab(int tabIndex, std::optional<QPoint> position);
     void reattachTab(const QString& profileName, int insertIndex = -1);
     TMainConsole* removeConsoleFromSplitter(const QString& profileName);
     void addConsoleToSplitter(TMainConsole* console, int index = -1);

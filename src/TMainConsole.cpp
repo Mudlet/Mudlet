@@ -825,6 +825,7 @@ bool TMainConsole::placeUserWindow(const QString& name, bool loadLayout, bool au
         dockwidget->hasLayoutAlready = true;
     }
     dockwidget->show();
+    mudlet::self()->runCallsAfterDockLayout();
     if (gone()) {
         return false;
     }
@@ -847,6 +848,7 @@ bool TMainConsole::placeUserWindow(const QString& name, bool loadLayout, bool au
         dockwidget->setFloating(false);
         mudlet::self()->addDockWidget(Qt::BottomDockWidgetArea, dockwidget);
     }
+    mudlet::self()->runCallsAfterDockLayout();
     return !gone();
 }
 
@@ -1915,6 +1917,7 @@ std::pair<bool, QString> TMainConsole::createMapper(const QString& windowname, i
         }
         mpHost->mpMap->mpHost = mpHost;
         mpHost->mpMap->setMapper(mpMapper);
+        mudlet::self()->removeMainWindowMapDock(mpHost->getName());
 
         if (mpHost->mpMap->mpRoomDB->isEmpty()) {
             // Don't load a map if we already have one around!
@@ -1944,6 +1947,17 @@ std::pair<bool, QString> TMainConsole::createMapper(const QString& windowname, i
         mapOpenedEvent.mArgumentList.append(QLatin1String("sysMapWindowOpened"));
         mapOpenedEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
         mpHost->raiseEventWithOldName(mapOpenedEvent);
+    } else if (QDockWidget* mapDock = (width > 0 && height > 0) ? mudlet::self()->getMainWindowDockWidget(qsl("map_%1").arg(mpHost->getName())) : nullptr) {
+        // Shown again by its script, after the Map button opened a map dock while it was hidden at no size. The dock
+        // goes, and the map comes back here unless a detached window's dock has borrowed it since.
+        const dlgMapper* activeMapper = mpHost->mpMap->mapper();
+        const bool borrowed = activeMapper && activeMapper != mpMapper && activeMapper != mapDock->widget();
+        mudlet::self()->removeMainWindowMapDock(mpHost->getName());
+        if (!borrowed) {
+            mpHost->restoreOwnMapper();
+            // Map cues reach only the mapper drawing the map, so this one missed those the dock's mapper got
+            showLoadedMap();
+        }
     } else if (!mpHost->mpMap->mapper()) {
         // Nothing draws the map: the widget removed above did, or a borrower of TMap::mpMapper never gave it back.
         mpHost->restoreOwnMapper();
@@ -3552,6 +3566,14 @@ void TMainConsole::closeSubConsole(const QString& name)
     pC->close();
 }
 
+void TMainConsole::changeColors()
+{
+    TConsole::changeColors();
+    if (mpPasswordEntry) {
+        mpPasswordEntry->followCommandLineColours();
+    }
+}
+
 void TMainConsole::changeSubConsoleColors(const QString& name)
 {
     if (auto pC = mSubConsoleMap.value(name)) {
@@ -3567,6 +3589,7 @@ bool TMainConsole::showSubConsole(const QString& name)
     if (auto pD = mDockWidgetMap.value(name)) {
         pD->update();
         pD->show();
+        mudlet::self()->runCallsAfterDockLayout();
     }
     return showWindow(name);
 }
@@ -4327,6 +4350,7 @@ void TMainConsole::createMapperDock(const QString& title, const QString& objectN
 {
     mpDockableMapWidget = new QDockWidget(title);
     mpDockableMapWidget->setObjectName(objectName);
+    mpDockableMapWidget->setAttribute(Qt::WA_ShowWithoutActivating);
     // Arrange for TMap member values to be copied from the Host masters so they
     // are in place when the 2D mapper is created:
     mpHost->getPlayerRoomStyleDetails(mpHost->mpMap->mPlayerRoomStyle,
@@ -4461,7 +4485,8 @@ bool TMainConsole::mapperShown() const
         // button counts as not shown.
         return mapper->parentWidget()->isVisible();
     }
-    return mapper->isVisible();
+    // Geyser.Mapper hides an embedded mapper by giving it no size
+    return mapper->isVisible() && !mapper->size().isEmpty();
 }
 
 void TMainConsole::setMapperShown(const bool shown)
@@ -4571,6 +4596,12 @@ void TMainConsole::restoreOwnMapper()
 #endif
 }
 
+// Not while its script has it hidden at no size, as Geyser.Mapper hides one, since showing that shows nothing
+bool TMainConsole::mapButtonTogglesEmbeddedMapper() const
+{
+    return mpMapper && !mpMapper->size().isEmpty();
+}
+
 dlgMapper* TMainConsole::dockedMapper() const
 {
     if (!mpDockableMapWidget) {
@@ -4590,6 +4621,7 @@ void TMainConsole::redockMapWidget(Qt::DockWidgetArea area)
     const bool moving = mpDockableMapWidget->isFloating() || mudlet::self()->dockWidgetArea(mpDockableMapWidget) != area;
     mpDockableMapWidget->setFloating(false);
     dockMapWidget(area);
+    mudlet::self()->runCallsAfterDockLayout();
     if (moving) {
         mudlet::self()->growDockToSizeHint(mpDockableMapWidget, false);
     }
@@ -4603,6 +4635,7 @@ std::pair<bool, QString> TMainConsole::placeMapWidget(const QString& area, int x
     }
 
     pM->show();
+    mudlet::self()->runCallsAfterDockLayout();
     if (area.isEmpty()) {
         return {true, QString()};
     }

@@ -4254,9 +4254,32 @@ describe("Tests UI functions", function()
         assertOnRightBorder()
         assert.is_false(shown(BaseUI.vitalsBar))
         assert.is_false(shown(BaseUI.chatButtonRow))
-        assert.are.equal(BaseUI.sections.vitals, BaseUI.gauges.hp.container)
-        assert.are.equal(BaseUI.sections.chat, BaseUI.chats.all.container)
+        assert.are.equal(BaseUI.sections.vitals.Inside, BaseUI.gauges.hp.container)
+        assert.are.equal(BaseUI.sections.chat.Inside, BaseUI.chats.all.container)
         assert.is_true(shown(BaseUI.chats[BaseUI.activeChatTab]))
+      end)
+
+      it("should put the bars back under the vitals header and the chat under its tabs each time", function()
+        if BaseUI.compactWindow() then
+          pending("this window is itself compact")
+          return
+        end
+        withBars({ "hp", "mp" })
+        local vitals, tab = BaseUI.sections.vitals, BaseUI.chatTabLabels.all
+        local function placed()
+          local hp, pane = BaseUI.gauges.hp, BaseUI.chats[BaseUI.activeChatTab]
+          return { hp:get_y(), hp:get_height(), pane:get_y(), pane:get_height() }
+        end
+        local before = placed()
+        for round = 1, 2 do
+          sizedAs("compact", "medium")
+          _G.getMainWindowInfo = realInfo
+          BaseUI.fitDock()
+          local hp, pane = BaseUI.gauges.hp, BaseUI.chats[BaseUI.activeChatTab]
+          assert.is_true(hp:get_y() >= vitals.Inside:get_y(), "round " .. round .. ": the HP bar is over the vitals header")
+          assert.is_true(pane:get_y() >= tab:get_y() + tab:get_height(), "round " .. round .. ": the chat is over its tabs")
+          assert.are.same(before, placed())
+        end
       end)
 
       it("should leave a dock the player moved where they put it", function()
@@ -9508,6 +9531,107 @@ describe("Main window size and saved layout", function()
       assert.is_true(loadWindowLayout())
       assert.is_truthy(resized, "the load resized neither window")
       assert.are.same({getUserWindowSize(resized)}, reported[resized])
+    end)
+
+    -- the geometry of every named window as the handlers of each resize event find it, by event then window. All are kept,
+    -- as the last one can be right after an earlier one was not
+    local function watchGeometries(names)
+      local seen, handlers = {}, {}
+      -- the argument each event names the window in
+      for event, nameArgument in pairs({sysUserWindowResizeEvent = 4, sysConsoleSizeChanged = 2}) do
+        seen[event] = {}
+        handlers[#handlers + 1] = registerAnonymousEventHandler(event, function(...)
+          local name = select(nameArgument, ...)
+          if not table.contains(names, name) then
+            return
+          end
+          local geometries = {}
+          for _, window in ipairs(names) do
+            geometries[window] = {getWindowGeometry(window)}
+          end
+          seen[event][name] = seen[event][name] or {}
+          table.insert(seen[event][name], geometries)
+        end)
+      end
+      return seen, handlers
+    end
+
+    it("a resize handler finds every docked window already in place when the main window is resized", function()
+      -- getMousePosition() has no answer only when there is no main window, whose docks this is about
+      if not getMousePosition() then
+        pending("there is no main window to dock user windows in")
+      end
+      if not resizableWindowAvailable() then
+        return
+      end
+      -- a handler that docks or floats a window part way through Qt's layout corrupts it when windows are tabbed together
+      local names = {"dockResizedLeft", "dockResizedBottom"}
+      local seen, handlers = {}, {}
+      finally(function()
+        for _, handler in ipairs(handlers) do
+          killAnonymousEventHandler(handler)
+        end
+        for _, name in ipairs(names) do
+          deleteMiniConsole(name)
+        end
+        restoreMainWindowSize()
+      end)
+      openUserWindow(names[1], false, true, "left")
+      openUserWindow(names[2], false, true, "bottom")
+      setMainWindowSize(900, 700)
+      pumpEvents(300)
+      seen, handlers = watchGeometries(names)
+      local toldOfDocksFirst
+      handlers[#handlers + 1] = registerAnonymousEventHandler("sysWindowResizeEvent", function()
+        if toldOfDocksFirst == nil then
+          toldOfDocksFirst = seen.sysUserWindowResizeEvent[names[1]] ~= nil
+        end
+      end)
+      setMainWindowSize(1200, 900)
+      local placed = {}
+      for _, name in ipairs(names) do
+        placed[name] = {getWindowGeometry(name)}
+      end
+      -- not pumped, as scripts may count on the handlers having run once setMainWindowSize() returns
+      for event, byWindow in pairs(seen) do
+        for _, name in ipairs(names) do
+          assert.is_truthy(byWindow[name], "no " .. event .. " for " .. name)
+          for _, geometries in ipairs(byWindow[name]) do
+            assert.are.same(placed, geometries, event .. " for " .. name)
+          end
+        end
+      end
+      assert.is_true(toldOfDocksFirst, "sysWindowResizeEvent came before those of the docked windows")
+    end)
+
+    it("showWindow has the handlers of the windows it resizes run before it returns", function()
+      -- getMousePosition() has no answer only when there is no main window, whose docks this is about
+      if not getMousePosition() then
+        pending("there is no main window to dock user windows in")
+      end
+      local names = {"dockShownNeighbour", "dockShown"}
+      local seen, handlers = {}, {}
+      finally(function()
+        for _, handler in ipairs(handlers) do
+          killAnonymousEventHandler(handler)
+        end
+        for _, name in ipairs(names) do
+          deleteMiniConsole(name)
+        end
+      end)
+      openUserWindow(names[1], false, true, "left")
+      openUserWindow(names[2], false, true, "left")
+      pumpEvents(300)
+      hideWindow(names[2])
+      pumpEvents(300)
+      seen, handlers = watchGeometries(names)
+      assert.is_true(showWindow(names[2]))
+      for event, byWindow in pairs(seen) do
+        assert.is_truthy(byWindow[names[1]], event)
+        for _, geometries in ipairs(byWindow[names[1]]) do
+          assert.are.same({getWindowGeometry(names[1])}, geometries[names[1]], event)
+        end
+      end
     end)
 
     it("openUserWindow refuses a window a handler deletes or replaces as it is made or as the layout loads", function()

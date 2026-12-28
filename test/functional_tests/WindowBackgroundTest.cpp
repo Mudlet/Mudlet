@@ -376,6 +376,47 @@ private slots:
         QCOMPARE(installedBackgroundBrush().toImage(), installed);
     }
 
+    // modes 1-3 put the path in a style sheet, which takes a missing file without complaint
+    void test_unloadableStyleSheetImageIsReported()
+    {
+        const QString goodPath = writeImage(qsl("console.png"), QSize(64, 64), Qt::green);
+        QVERIFY(!goodPath.isEmpty());
+        const QString missingPath = mImageDir.filePath(qsl("no-such-file.png"));
+
+        runLua(qsl("bgOk = setBackgroundImage('main', [[%1]], 'center')").arg(goodPath));
+        QVERIFY(!luaNil(qsl("bgOk")));
+        QCOMPARE(mpHost->mainConsoleView()->mBgImagePath, goodPath);
+
+        runLua(qsl("bgOk, bgError = setBackgroundImage('main', [[%1]], 'center')").arg(missingPath));
+        QVERIFY(luaNil(qsl("bgOk")));
+        QVERIFY2(luaString(qsl("bgError")).contains(qsl("could not be loaded as an image")), qPrintable(luaString(qsl("bgError"))));
+        QCOMPARE(mpHost->mainConsoleView()->mBgImagePath, goodPath);
+
+        runLua(qsl("bgOk = setBackgroundImage('main', [[%1]], 'tile')").arg(mImageDir.path()));
+        QVERIFY2(luaNil(qsl("bgOk")), "a folder was accepted as a background image");
+
+        runLua(qsl("createMiniConsole('lowerConsole', 10, 10, 200, 100)"));
+        runLua(qsl("bgOk = setBackgroundImage('lowerConsole', [[%1]], 'border')").arg(missingPath));
+        QVERIFY2(luaNil(qsl("bgOk")), "a missing file was accepted for a miniconsole");
+
+        // an empty path is how scripts cleared the image before resetBackgroundImage() existed
+        runLua(qsl("bgOk = setBackgroundImage('main', '')"));
+        QVERIFY2(!luaNil(qsl("bgOk")), "an empty path did not clear the main console's background image");
+        QCOMPARE(mpHost->mainConsoleView()->mBgImagePath, QString());
+        runLua(qsl("bgOk = setBackgroundImage('lowerConsole', '')"));
+        QVERIFY2(!luaNil(qsl("bgOk")), "an empty path did not clear a miniconsole's background image");
+
+        runLua(qsl("bgOk = setBackgroundImage('main', [[%1]], 'border', true)").arg(missingPath));
+        QVERIFY2(luaNil(qsl("bgOk")), "a missing file was accepted as the full window background");
+        QCOMPARE(mpHost->mainConsoleView()->mWindowBgImageMode, 0);
+
+        // 'style' takes a style sheet fragment, not a file
+        runLua(qsl("bgOk = setBackgroundImage('main', [[background-color: rgb(1, 2, 3);]], 'style')"));
+        QVERIFY(!luaNil(qsl("bgOk")));
+
+        runLua(qsl("resetBackgroundImage('main')"));
+    }
+
     void test_coverBrushFollowsAWindowResize()
     {
         const QString imagePath = writeImage(qsl("resize.png"), QSize(3000, 100), Qt::darkRed);

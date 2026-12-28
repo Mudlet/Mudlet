@@ -17,9 +17,9 @@ describe("Tests TBuffer OSC sequence handling", function()
     return nil
   end
 
-  -- the colour a word on that line ended up with, for the cases where the text
+  -- the format a word on that line ended up with, for the cases where the text
   -- coming out right is not enough and the formatting has to be checked too
-  local function foregroundOf(needle, word)
+  local function formatOf(needle, word)
     local lastLine = getLastLineNumber("main")
     local first = math.max(0, lastLine - 15)
     local lines = getLines("main", first, lastLine + 1)
@@ -27,12 +27,22 @@ describe("Tests TBuffer OSC sequence handling", function()
       if lines[i]:find(needle, 1, true) then
         moveCursor("main", 0, first + i - 1)
         assert.are_not.equal(-1, selectString("main", word, 1))
-        local foreground = getTextFormat("main").foreground
+        local format = getTextFormat("main")
         moveCursorEnd("main")
-        return foreground
+        return format
       end
     end
     return nil
+  end
+
+  local function foregroundOf(needle, word)
+    local format = formatOf(needle, word)
+    return format and format.foreground
+  end
+
+  local function backgroundOf(needle, word)
+    local format = formatOf(needle, word)
+    return format and format.background
   end
 
   describe("Tests the protection against buffer underflow in OSC sequences", function()
@@ -347,6 +357,77 @@ describe("Tests TBuffer OSC sequence handling", function()
       -- the defaults dlgProfilePreferences' reset button also restores
       assert.are.same({ 128, 0, 0 }, ansiColor(1))
       assert.are.same({ 255, 255, 255 }, ansiColor(15))
+    end)
+
+    it("should keep the current colours across a redefinition of a colour not in use", function()
+      setConfig("serverMayRedefineColors", true)
+      local green, blue = ansiColor(2), ansiColor(4)
+      assert.is_true(feedTriggers("\027[32;44mOSCPAL2(before \027]P1102030\027\\after)OSCPAL2\027[0m\n"))
+      assert.are.same(green, foregroundOf("OSCPAL2", "after"))
+      assert.are.same(blue, backgroundOf("OSCPAL2", "after"))
+    end)
+
+    it("should draw the rest of the text in the default palette after OSC R", function()
+      setConfig("serverMayRedefineColors", true)
+      redefine(2, unpack(testColor(2)))
+      redefine(4, unpack(testColor(4)))
+      assert.is_true(feedTriggers("\027[32;44mOSCPAL3(before \027]R\027\\after)OSCPAL3\027[0m\n"))
+      assert.are.same(testColor(2), foregroundOf("OSCPAL3", "before"))
+      assert.are.same(testColor(4), backgroundOf("OSCPAL3", "before"))
+      assert.are.same({ 0, 128, 0 }, foregroundOf("OSCPAL3", "after"))
+      assert.are.same({ 0, 0, 128 }, backgroundOf("OSCPAL3", "after"))
+    end)
+
+    it("should draw the rest of the text in a colour redefined while it is in use", function()
+      setConfig("serverMayRedefineColors", true)
+      local green, blue = ansiColor(2), ansiColor(4)
+      assert.is_true(feedTriggers("\027[32;44mOSCPAL4(before " .. string.format("\027]P2%02x%02x%02x\027\\", unpack(testColor(2)))
+        .. "middle " .. string.format("\027]P4%02x%02x%02x\027\\", unpack(testColor(4))) .. "after)OSCPAL4\027[0m\n"))
+      assert.are.same(green, foregroundOf("OSCPAL4", "before"))
+      assert.are.same(blue, backgroundOf("OSCPAL4", "before"))
+      assert.are.same(testColor(2), foregroundOf("OSCPAL4", "middle"))
+      assert.are.same(blue, backgroundOf("OSCPAL4", "middle"))
+      assert.are.same(testColor(2), foregroundOf("OSCPAL4", "after"))
+      assert.are.same(testColor(4), backgroundOf("OSCPAL4", "after"))
+    end)
+
+    it("should draw bold text in the redefined bright colour", function()
+      setConfig("serverMayRedefineColors", true)
+      assert.is_true(feedTriggers("\027[1;31mOSCPAL5(before " .. string.format("\027]P9%02x%02x%02x\027\\", unpack(testColor(9)))
+        .. "after)OSCPAL5\027[0m\n"))
+      assert.are.same(testColor(9), foregroundOf("OSCPAL5", "after"))
+    end)
+
+    it("should keep a 24-bit colour across a redefinition", function()
+      setConfig("serverMayRedefineColors", true)
+      assert.is_true(feedTriggers("\027[38;2;10;20;30;48;2;40;50;60mOSCPAL6(before \027]P1102030\027\\after)OSCPAL6\027[0m\n"))
+      assert.are.same({ 10, 20, 30 }, foregroundOf("OSCPAL6", "after"))
+      assert.are.same({ 40, 50, 60 }, backgroundOf("OSCPAL6", "after"))
+    end)
+
+    it("should keep a 256-colour cube or grey colour across a redefinition", function()
+      setConfig("serverMayRedefineColors", true)
+      -- the 31;41 first leave an ANSI colour behind for a stale index to bring back
+      assert.is_true(feedTriggers("\027[31;41;38;5;100;48;5;240mOSCPAL8(before \027]P1102030\027\\after)OSCPAL8\027[0m\n"))
+      assert.are.same({ 135, 135, 0 }, foregroundOf("OSCPAL8", "after"))
+      assert.are.same({ 88, 88, 88 }, backgroundOf("OSCPAL8", "after"))
+      assert.is_true(feedTriggers("\027[31;41;38;5;240;48;5;100mOSCPAL9(before \027]P1203040\027\\after)OSCPAL9\027[0m\n"))
+      assert.are.same({ 88, 88, 88 }, foregroundOf("OSCPAL9", "after"))
+      assert.are.same({ 135, 135, 0 }, backgroundOf("OSCPAL9", "after"))
+    end)
+
+    it("should leave text in the default colours alone after a colour reset", function()
+      setConfig("serverMayRedefineColors", true)
+      local function osc(index, color)
+        return string.format("\027]P%X%02x%02x%02x\027\\", index, unpack(color))
+      end
+      assert.is_true(feedTriggers("\027[32;44mOSCPAL7(green\027[0m reset " .. osc(2, testColor(2)) .. osc(4, testColor(4))
+        .. "after\027[32;44m blue \027[39;49mdefault " .. osc(2, testColor(3)) .. osc(4, testColor(5)) .. "later)OSCPAL7\027[0m\n"))
+      local plainForeground, plainBackground = foregroundOf("OSCPAL7", "reset"), backgroundOf("OSCPAL7", "reset")
+      assert.are.same(plainForeground, foregroundOf("OSCPAL7", "after"))
+      assert.are.same(plainBackground, backgroundOf("OSCPAL7", "after"))
+      assert.are.same(plainForeground, foregroundOf("OSCPAL7", "later"))
+      assert.are.same(plainBackground, backgroundOf("OSCPAL7", "later"))
     end)
 
     it("should ignore OSC R while the server may not redefine colours", function()

@@ -19,6 +19,7 @@
 
 #include "LabelInteractionHandler.h"
 
+#include "CustomLineEditHandler.h"
 #include "TArea.h"
 #include "TMap.h"
 #include "TMapLabel.h"
@@ -62,8 +63,9 @@ bool LabelInteractionHandler::matches(const T2DMap::MapInteractionContext& conte
             return false;
         }
 
+        // Alt and the left button pan the map while editing too
         if (context.button == Qt::LeftButton) {
-            return !context.isMapViewOnly;
+            return !context.isMapViewOnly && !context.modifiers.testFlag(Qt::AltModifier);
         }
 
         if (context.button == Qt::RightButton) {
@@ -110,17 +112,30 @@ bool LabelInteractionHandler::handleMousePress(T2DMap::MapInteractionContext& co
         return false;
     }
 
-    std::optional<bool> roomUnderClick;
-    // A label drawn under the rooms is their backdrop, so a room in front of it takes the click -
+    std::optional<bool> coveredHere;
+    // A label drawn under the rooms is their backdrop, so a room or custom line in front of it takes the click -
     // but not from a label being moved from its menu, which stays under the mouse
-    const auto yieldsToRoom = [&](const TMapLabel& label) {
+    const auto yields = [&](const TMapLabel& label) {
         if (label.showOnTop || (label.highlight && mMapWidget.mMoveLabel)) {
             return false;
         }
-        if (!roomUnderClick) {
-            roomUnderClick = mMapWidget.roomIdAtWidgetPosition(context.widgetPosition, area).has_value();
+        if (!coveredHere) {
+            coveredHere = mMapWidget.roomIdAtWidgetPosition(context.widgetPosition, area).has_value() || CustomLineEditHandler::lineAt(mMapWidget, *area, context.mapPoint).has_value();
         }
-        return *roomUnderClick;
+        return *coveredHere;
+    };
+    // The one drawn last of those under the click: by id, those above the rooms after those below
+    const auto frontLabel = [&]() {
+        std::optional<int> front;
+        for (const auto& [id, label] : area->mMapLabels.asKeyValueRange()) {
+            if (label.pos.z() != mMapWidget.mMapCenterZ || (front && !label.showOnTop && area->mMapLabels[*front].showOnTop)) {
+                continue;
+            }
+            if (labelClickRect(mMapWidget, label).contains(context.widgetPosition) && !yields(label)) {
+                front = id;
+            }
+        }
+        return front;
     };
 
     if (context.button == Qt::LeftButton) {
@@ -144,68 +159,63 @@ bool LabelInteractionHandler::handleMousePress(T2DMap::MapInteractionContext& co
             return true;
         }
 
-        if (area->mMapLabels.isEmpty()) {
+        if (area->mMapLabels.isEmpty() || mMapWidget.isLabelMovedInAnotherView()) {
             return false;
         }
 
-        QMutableMapIterator<int, TMapLabel> iterator(area->mMapLabels);
-        while (iterator.hasNext()) {
-            iterator.next();
-            auto mapLabel = iterator.value();
-            if (mapLabel.pos.z() != mMapWidget.mMapCenterZ) {
-                continue;
-            }
-
-            // A picked-up label is still put down by a click over a room
-            if (labelClickRect(mMapWidget, mapLabel).contains(context.widgetPosition) && (mapLabel.highlight || !yieldsToRoom(mapLabel))) {
-                mapLabel.highlight = !mapLabel.highlight;
-                mMapWidget.mLabelHighlighted = mapLabel.highlight;
-                context.isLabelHighlighted = mMapWidget.mLabelHighlighted;
-                iterator.setValue(mapLabel);
-                mMapWidget.update();
-                return true;
+        // A picked-up label under the click is put down, also over a room or another label; otherwise the front one
+        // is picked up. Either way no other label stays picked up, as all of them would follow the mouse.
+        std::optional<int> clicked;
+        for (const auto& [id, mapLabel] : area->mMapLabels.asKeyValueRange()) {
+            if (mapLabel.highlight && mapLabel.pos.z() == mMapWidget.mMapCenterZ && labelClickRect(mMapWidget, mapLabel).contains(context.widgetPosition)) {
+                clicked = id;
+                break;
             }
         }
-
-        mMapWidget.mLabelHighlighted = false;
-        context.isLabelHighlighted = false;
+        if (!clicked) {
+            clicked = frontLabel();
+        }
+        bool pickedUp = false;
+        for (auto it = area->mMapLabels.begin(); it != area->mMapLabels.end(); ++it) {
+            TMapLabel& mapLabel = it.value();
+            if (clicked && it.key() == *clicked) {
+                mapLabel.highlight = !mapLabel.highlight;
+                pickedUp = mapLabel.highlight;
+                mGrabOffset = QPointF(context.mapX - mapLabel.pos.x(), context.mapY - mapLabel.pos.y());
+            } else {
+                mapLabel.highlight = false;
+            }
+        }
+        mMapWidget.mLabelHighlighted = pickedUp;
+        context.isLabelHighlighted = pickedUp;
         mMapWidget.update();
-
-        return false;
+        return clicked.has_value();
     }
 
     if (context.button == Qt::RightButton) {
-        bool highlightChanged = false;
-        bool labelFound = false;
-
-        QMutableMapIterator<int, TMapLabel> iterator(area->mMapLabels);
-        while (iterator.hasNext()) {
-            iterator.next();
-            auto mapLabel = iterator.value();
-
-            const bool isSameZLevel = qRound(mapLabel.pos.z()) == mMapWidget.mMapCenterZ;
-            bool shouldHighlight = false;
-            if (isSameZLevel) {
-                shouldHighlight = labelClickRect(mMapWidget, mapLabel).contains(context.widgetPosition) && !yieldsToRoom(mapLabel);
-            }
-
-            if (mapLabel.highlight != shouldHighlight) {
-                mapLabel.highlight = shouldHighlight;
-                iterator.setValue(mapLabel);
-                highlightChanged = true;
-            }
-
-            if (shouldHighlight) {
-                labelFound = true;
+        // The menu about to open is the selected line's, so a click on another line selects that one first
+        if (mMapWidget.mCustomLineSelectedRoom != 0) {
+            const auto hit = CustomLineEditHandler::lineAt(mMapWidget, *area, context.mapPoint);
+            if (hit && (hit->roomId != mMapWidget.mCustomLineSelectedRoom || hit->exit != mMapWidget.mCustomLineSelectedExit)) {
+                mMapWidget.mCustomLineSelectedRoom = hit->roomId;
+                mMapWidget.mCustomLineSelectedExit = hit->exit;
+                mMapWidget.mCustomLineSelectedPoint = hit->point;
+                mMapWidget.update();
             }
         }
+        if (mMapWidget.isLabelMovedInAnotherView()) {
+            return false;
+        }
 
+        // Move and Delete act on every highlighted label
+        const std::optional<int> clicked = frontLabel();
+        const bool labelFound = clicked.has_value();
+        for (auto it = area->mMapLabels.begin(); it != area->mMapLabels.end(); ++it) {
+            it->highlight = labelFound && it.key() == *clicked;
+        }
         mMapWidget.mLabelHighlighted = labelFound;
         context.isLabelHighlighted = labelFound;
-
-        if (highlightChanged || !labelFound) {
-            mMapWidget.update();
-        }
+        mMapWidget.update();
 
         if (!labelFound) {
             return false;
@@ -257,6 +267,28 @@ bool LabelInteractionHandler::handleMousePress(T2DMap::MapInteractionContext& co
     return false;
 }
 
+std::optional<int> LabelInteractionHandler::pickedUpLabel() const
+{
+    const TArea* area = mMapWidget.mpMap && mMapWidget.mpMap->mpRoomDB ? mMapWidget.mpMap->mpRoomDB->getArea(mMapWidget.mAreaID) : nullptr;
+    if (area) {
+        for (const auto& [id, label] : area->mMapLabels.asKeyValueRange()) {
+            if (label.highlight) {
+                return id;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+void LabelInteractionHandler::putDown(const int labelId)
+{
+    TArea* area = mMapWidget.mpMap->mpRoomDB->getArea(mMapWidget.mAreaID);
+    if (area && area->mMapLabels.contains(labelId)) {
+        area->mMapLabels[labelId].highlight = false;
+    }
+    mMapWidget.mLabelHighlighted = false;
+}
+
 QList<int> LabelInteractionHandler::belowRoomsLabelsAt(const T2DMap& mapWidget, const TArea& area, const QPoint& widgetPosition)
 {
     QList<int> labelIds;
@@ -293,7 +325,9 @@ bool LabelInteractionHandler::handleMouseMove(T2DMap::MapInteractionContext& con
                 continue;
             }
 
-            mapLabel.pos = QVector3D(static_cast<float>(context.mapX), static_cast<float>(context.mapY), static_cast<float>(mMapWidget.mMapCenterZ));
+            // One moved from its menu has its corner at the mouse, as the menu put it there
+            const QPointF offset = mMapWidget.mMoveLabel ? QPointF() : mGrabOffset;
+            mapLabel.pos = QVector3D(static_cast<float>(context.mapX - offset.x()), static_cast<float>(context.mapY - offset.y()), static_cast<float>(mMapWidget.mMapCenterZ));
             area->mMapLabels[iterator.key()] = mapLabel;
             needUpdate = true;
             if (!mapLabel.temporary) {

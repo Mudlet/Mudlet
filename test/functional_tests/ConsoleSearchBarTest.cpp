@@ -275,6 +275,40 @@ private:
         }
     }
 
+    // Counted in what the pane last drew, which it carries unrepainted rows over from
+    static int highlightedPixelsShownBy(TTextEdit* pane)
+    {
+        const QImage shown = pane->cachedScreen().convertToFormat(QImage::Format_RGB32);
+        const QRgb highlight = pane->mSearchHighlightBgColor.rgb();
+        int count = 0;
+        for (int y = 0; y < shown.height(); ++y) {
+            const auto* row = reinterpret_cast<const QRgb*>(shown.constScanLine(y));
+            for (int x = 0; x < shown.width(); ++x) {
+                if (row[x] == highlight) {
+                    ++count;
+                }
+            }
+        }
+        return count;
+    }
+
+    // Far enough up that finding it splits the screen, so the pane showing it is not the one new text redraws
+    TMainConsole* startSearchWithAMatchScrolledBack()
+    {
+        auto* console = startSearchableProfile();
+        if (!console) {
+            return nullptr;
+        }
+        for (int i = 0; i < 200; ++i) {
+            console->print(qsl("filler line\n"));
+        }
+        console->mpBufferSearchBox->setText(qsl("gorbash"));
+        console->slot_searchBufferUp();
+        // paints are paced, so give the match a few frames to reach the screen
+        QTest::qWait(300ms);
+        return console;
+    }
+
 private slots:
     void initTestCase()
     {
@@ -637,6 +671,34 @@ private slots:
 
         QVERIFY2(lineHolding(console, qsl("No search results, sorry!")) > -1, "a search that matched nothing did not say so");
         QCOMPARE(markedLineCount(console), 0);
+    }
+
+    void test_aNewSearchTakesTheOldMarksOffTheScreen_data()
+    {
+        QTest::addColumn<QString>("term");
+        QTest::addColumn<bool>("searchUp");
+        QTest::newRow("term nowhere in the buffer") << qsl("dragonfruit") << true;
+        QTest::newRow("term emptied") << QString() << false;
+    }
+
+    void test_aNewSearchTakesTheOldMarksOffTheScreen()
+    {
+        QFETCH(QString, term);
+        QFETCH(bool, searchUp);
+        auto* console = startSearchWithAMatchScrolledBack();
+        QVERIFY2(console, "the profile never started, or the fixture text never reached its buffer - see the warning above");
+        QVERIFY2(highlightedPixelsShownBy(console->mUpperPane) > 0, "the old match was never shown highlighted, so this tests nothing");
+
+        console->mpBufferSearchBox->setText(term);
+        if (searchUp) {
+            console->slot_searchBufferUp();
+        } else {
+            console->slot_searchBufferDown();
+        }
+        QTest::qWait(300ms);
+
+        QCOMPARE(markedLineCount(console), 0);
+        QCOMPARE(highlightedPixelsShownBy(console->mUpperPane), 0);
     }
 
     // An empty box is the state the search bar opens in, so pressing Return in
