@@ -39,7 +39,6 @@
 #include "TLuaInterpreter.h"
 #include "TMainConsole.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgConnectionProfiles.h"
 #include "mudlet.h"
 
@@ -47,11 +46,9 @@ extern "C" {
 #if defined(INCLUDE_VERSIONED_LUA_HEADERS)
 #include <lua5.1/lauxlib.h>
 #include <lua5.1/lua.h>
-#include <lua5.1/lualib.h>
 #else
 #include <lauxlib.h>
 #include <lua.h>
-#include <lualib.h>
 #endif
 }
 
@@ -87,13 +84,16 @@ private:
 
     QDockWidget* userWindow(const QString& name) const { return mpHost->mainConsoleView()->dockWidget(name); }
 
-    static void clickCloseButton(QDockWidget* pDock)
+    // Returns where in the window the press landed
+    static QPoint clickCloseButton(QDockWidget* pDock)
     {
         const QRect geometry = pDock->geometry();
-        const QPoint titleBar(geometry.right() - 5, geometry.top() - 1);
-        QMouseEvent press(QEvent::NonClientAreaMouseButtonPress, pDock->mapFromGlobal(titleBar), titleBar, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        const QPoint closeButton(geometry.right() - 5, geometry.top() - 1);
+        const QPoint pressedAt = pDock->mapFromGlobal(closeButton);
+        QMouseEvent press(QEvent::NonClientAreaMouseButtonPress, pressedAt, closeButton, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
         QCoreApplication::sendEvent(pDock, &press);
         pDock->close();
+        return pressedAt;
     }
 
 private slots:
@@ -181,7 +181,7 @@ private slots:
         QVERIFY(pDock && pDock->isFloating() && pDock->isVisible());
         QVERIFY2(pDock->frameGeometry().top() < pDock->geometry().top(), "the window has no title bar to press");
 
-        clickCloseButton(pDock);
+        const QPoint pressedAt = clickCloseButton(pDock);
         QVERIFY(!pDock->isVisible());
 
         // wide enough that Qt has room to dock the window
@@ -189,9 +189,9 @@ private slots:
         QVERIFY(runLua(qsl("showWindow('closed')")).isNull());
         QVERIFY(pDock->isVisible());
         // Qt looks for a place to dock under the point that was pressed, not under the window's corner
-        const QPoint pressedAt(pDock->width() - 5, -1);
         const QRect mainWindow = mudlet::self()->geometry();
-        pDock->move(QPoint(mainWindow.left() + 10, mainWindow.center().y()) - pressedAt);
+        const QPoint target = QPoint(mainWindow.left() + 10, mainWindow.center().y()) - pressedAt;
+        QVERIFY(runLua(qsl("moveWindow('closed', %1, %2)").arg(target.x()).arg(target.y())).isNull());
         auto pDockingGuide = mudlet::self()->findChild<QRubberBand*>(qsl("qt_rubberband"));
         QVERIFY2(!pDockingGuide || !pDockingGuide->isVisible(), "a window nobody is dragging is offered a place to dock");
 

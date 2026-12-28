@@ -58,9 +58,8 @@ void TDockWidget::closeEvent(QCloseEvent* event)
     if (!mpHost->isClosingDown()) {
         mpHost->hideWindow(mWidgetConsoleName);
         if (isFloating()) {
-            // On Windows the press on the close button starts a title bar drag that only setFloating() can end here:
-            // left open, Qt goes on to free this dock's layout item twice. QDockWidget::closeEvent() would end it too,
-            // but marks the dock as closed in saved layouts
+            // On Windows the press on the close button starts a title bar drag; if it never ends, Qt frees this dock's layout item twice.
+            // QDockWidget::closeEvent() would end it as setFloating() does, but marks the dock as closed in saved layouts
             const QRect whereItWas = geometry();
             setFloating(true);
             setGeometry(whereItWas);
