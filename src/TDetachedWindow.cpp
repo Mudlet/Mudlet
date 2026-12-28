@@ -2897,6 +2897,7 @@ void TDetachedWindow::slot_showMapperDialog()
     //: This is to create a new docked mapper widget for a profile in a detached Mudlet window. %1 is the name of the profile.
     auto newMapDockWidget = new QDockWidget(tr("Map - %1").arg(mCurrentProfileName), this);
     newMapDockWidget->setObjectName(qsl("dockMap_%1_detached").arg(mCurrentProfileName));
+    newMapDockWidget->setAttribute(Qt::WA_ShowWithoutActivating);
 
     // Store the main window's mapper temporarily so we can restore it later
     QPointer<dlgMapper> mainMapper = pMap->mapper();
