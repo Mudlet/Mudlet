@@ -2862,12 +2862,15 @@ void cTelnet::installDownloadedGUIPackage(const QString& packagePath, const QStr
     // installPackage() would postpone the install past a running save and answer true at once,
     // so the version would be recorded and the package announced before it was installed, or at all
     if (mpHost->currentlySavingProfile()) {
+        mGUIPackageAwaitsInstall = true;
         connect(
                 mpHost,
                 &Host::profileSaveFinished,
                 this,
                 [this, packagePath, packageVersion]() {
+                    mGUIPackageAwaitsInstall = false;
                     installDownloadedGUIPackage(packagePath, packageVersion);
+                    startNextGUIPackageDownload();
                 },
                 static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
         return;
@@ -5478,7 +5481,7 @@ void cTelnet::startNextGUIPackageDownload()
     if (!mpHost->mAcceptServerGUI || mpHost->closeStarted()) {
         mWaitingGUIPackages.clear();
     }
-    while (!mpPackageDownloadReply && !mWaitingGUIPackages.isEmpty()) {
+    while (!mpPackageDownloadReply && !mGUIPackageAwaitsInstall && !mWaitingGUIPackages.isEmpty()) {
         const bool upgrade = mpHost->mInstalledPackages.contains(mWaitingGUIPackages.constFirst().packageName);
         // The old copy of an upgraded package cannot be removed while the profile is being saved, as it is after an install
         if (upgrade && mpHost->currentlySavingProfile()) {
