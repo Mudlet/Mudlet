@@ -24,6 +24,7 @@
  */
 
 #include "Host.h"
+#include "HostDialogs.h"
 #include "HostManager.h"
 #include "MudletApp.h"
 #include "MudletInstanceCoordinator.h"
@@ -31,7 +32,10 @@
 #include "TLuaInterpreter.h"
 #include "TMap.h"
 #include "TTabBar.h"
+#include "dlgTriggerEditor.h"
 #include "mudlet.h"
+
+#include "edbee/models/textdocument.h"
 
 #include "GroupedTest.h"
 
@@ -205,6 +209,42 @@ private slots:
             }
         }
         QVERIFY2(saved, "the close did not save the change made after the running save began");
+    }
+
+    void test_whatIsBeingTypedInTheEditorIsSavedAtTheClose()
+    {
+        const QString name = mProfileNames.first();
+        QVERIFY(provisionProfileOnDisk(name));
+        mWindow->startAutoLogin({name}, true);
+        QPointer<Host> host = HostManager::self()->getHost(name);
+        QVERIFY2(host, "the profile did not load");
+        host->waitForProfileSave();
+        QVERIFY(host->getLuaInterpreter()->compileAndExecuteScript(qsl("permAlias('forceclose-open-alias', '', '^forceclose$', '')")));
+        mWindow->slot_showEditorDialog();
+        dlgTriggerEditor* pEditor = HostDialogs::of(host).mpEditorDialog;
+        QVERIFY(pEditor);
+        // Being shown puts the editor on a view of its own once events run
+        QCoreApplication::processEvents();
+        pEditor->slot_showAliases();
+        QCoreApplication::processEvents();
+        const QList<QTreeWidgetItem*> rows = pEditor->treeWidget_aliases->findItems(qsl("forceclose-open-alias"), Qt::MatchExactly | Qt::MatchRecursive, 0);
+        QCOMPARE(rows.size(), 1);
+        pEditor->treeWidget_aliases->setCurrentItem(rows.first());
+        QCoreApplication::processEvents();
+        QCOMPARE(pEditor->mCurrentView, EditorViewType::cmAliasView);
+        const QString typed = qsl("-- forceclose-typed-text");
+        pEditor->mpSourceEditorEdbeeDocument->setText(typed);
+
+        mWindow->forceClose();
+
+        QTRY_VERIFY2_WITH_TIMEOUT(mWindow.isNull(), "forceClose() never closed the window", 30s);
+        const QDir current(MudletApp::getMudletPath(enums::profileXmlFilesPath, name));
+        bool saved = false;
+        for (const auto& entry : current.entryList(QStringList{qsl("*.xml")}, QDir::Files)) {
+            QFile file(current.absoluteFilePath(entry));
+            saved = saved || (file.open(QFile::ReadOnly | QFile::Text) && QString::fromUtf8(file.readAll()).contains(typed));
+        }
+        QVERIFY2(saved, "the text being typed in the editor was lost at the close");
     }
 
     // Closing would take the dialog down inside its own exec(), so closeMudlet() waits for the player to close it
