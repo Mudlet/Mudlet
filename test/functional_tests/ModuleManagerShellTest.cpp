@@ -32,6 +32,7 @@
 #include <QToolButton>
 #include <QtTest/QtTest>
 
+#include "AccessibleNameTestHelper.h"
 #include "Host.h"
 #include "PixelTestHelper.h"
 #include "ProfileSessionTestHelper.h"
@@ -120,6 +121,8 @@ private slots:
         QVERIFY2(sheet.contains(qsl("QTableWidget#moduleTable QHeaderView::section:!last { border-right: 1px solid %1; }").arg(tokens.separator.name())),
                  "no line stands between the headings, so the sort chevron reads as the next column's");
     }
+
+    void test_screenReadersCanNameTheModuleTable() { QCOMPARE(TestAccessibility::unnamedItemViews(mpDialog), QStringList()); }
 
     void test_theButtonsCarryTheirGlyphs()
     {

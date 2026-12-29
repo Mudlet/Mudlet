@@ -22,6 +22,7 @@
 #include "Host.h"
 #include "HostDialogs.h"
 #include "MudletApp.h"
+#include "TGameDetails.h"
 #include "TMap.h"
 #include "TRoomDB.h"
 #include "dlgTriggerEditor.h"
@@ -38,6 +39,8 @@
 #include <QHash>
 #include <QtConcurrentRun>
 
+#include <pugixml.hpp>
+#include <sstream>
 #include <zip.h>
 
 const QString MudletWebExport::scmMudletWebUrl = qsl("https://web.mudlet.org/");
@@ -82,6 +85,32 @@ bool alreadyCompressed(const QString& name)
 bool isArchive(const QString& path)
 {
     return path.endsWith(qsl(".mpackage"), Qt::CaseInsensitive) || path.endsWith(qsl(".zip"), Qt::CaseInsensitive);
+}
+
+// Lists each module by its place in the archive: imported beside the original, the copy
+// would otherwise find the original's files at their old paths and share them
+void relistModules(QByteArray& save, const QHash<QString, QString>& places)
+{
+    // Only this element is parsed: a save can be many megabytes of scripts, none of which can hold a bare tag
+    const QByteArray endTag = QByteArrayLiteral("</mInstalledModules>");
+    const qsizetype start = save.indexOf("<mInstalledModules>");
+    const qsizetype end = save.indexOf(endTag, start);
+    if (start < 0 || end < 0) {
+        return;
+    }
+    const qsizetype length = end + endTag.size() - start;
+    pugi::xml_document list;
+    if (!list.load_buffer(save.constData() + start, static_cast<size_t>(length))) {
+        return;
+    }
+    for (auto key : list.first_child().children("key")) {
+        if (const QString place = places.value(QString::fromUtf8(key.text().get())); !place.isEmpty()) {
+            key.next_sibling("filepath").text().set(place.toUtf8().constData());
+        }
+    }
+    std::ostringstream relisted;
+    list.save(relisted, "", pugi::format_raw | pugi::format_no_declaration);
+    save.replace(start, length, QByteArray::fromStdString(relisted.str()));
 }
 
 } // namespace
@@ -220,10 +249,27 @@ void MudletWebExport::writeArchive(const QString& profileXmlPathFileName)
         finish(false, tr("The profile could not be saved to \"%1\" - check that the disk has room and the folder can be written to.").arg(profileXmlPathFileName));
         return;
     }
-    snapshot(qsl("current/%1").arg(profileXml.fileName()), profileXml.absoluteFilePath());
+    const QString saveName = qsl("current/%1").arg(profileXml.fileName());
+    snapshot(saveName, profileXml.absoluteFilePath());
+
+    // The folder of a game from the catalog holds only the details the player changed, and
+    // under another name or in Mudlet Web nothing would fill in the rest
+    const auto catalogDetails = TGameDetails::profileData(profileName);
+    for (const auto& [item, value] : catalogDetails) {
+        if (value.isEmpty() || !MudletApp::readProfileData(profileName, item).isEmpty()) {
+            continue;
+        }
+        QByteArray bytes;
+        QDataStream stream(&bytes, QIODevice::WriteOnly);
+        stream.setVersion(QDataStream::Qt_5_12);
+        stream << value;
+        blobs.insert(item, bytes);
+        files.remove(item);
+    }
 
     // Mudlet Web looks for each module at "<name>/<its file name>". Desktop reloads an
     // archive module from its archive, so that goes; the unpacked copy covers a lost one.
+    QHash<QString, QString> modulePlaces;
     for (const auto& [moduleName, entry] : mpHost->mInstalledModules.asKeyValueRange()) {
         const QString source = entry.value(0);
         const QFileInfo sourceInfo(source);
@@ -241,11 +287,12 @@ void MudletWebExport::writeArchive(const QString& profileXmlPathFileName)
             mWarnings << tr("Module \"%1\" was left out: its name is one Mudlet Web keeps for the profile's own folders.").arg(moduleName);
             continue;
         }
-        if (const QString inProfile = included.value(sourceInfo.canonicalFilePath()); !inProfile.isEmpty()) {
-            snapshot(inProfile, sourceInfo.absoluteFilePath());
-            continue;
-        }
-        snapshot(target, sourceInfo.absoluteFilePath());
+        const QString place = included.value(sourceInfo.canonicalFilePath(), target);
+        snapshot(place, sourceInfo.absoluteFilePath());
+        modulePlaces.insert(moduleName, place);
+    }
+    if (const auto save = blobs.find(saveName); save != blobs.end()) {
+        relistModules(*save, modulePlaces);
     }
 
     // The map in memory carries what was mapped since the last autosave. An empty one

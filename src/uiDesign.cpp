@@ -40,6 +40,7 @@
 #include <QEvent>
 #include <QFile>
 #include <QFileInfo>
+#include <QFocusEvent>
 #include <QFontComboBox>
 #include <QFontDatabase>
 #include <QFontInfo>
@@ -48,6 +49,7 @@
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QIconEngine>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLayout>
 #include <QLineEdit>
@@ -812,6 +814,102 @@ protected:
 private:
     QScrollBar* mpBar = nullptr;
 };
+
+class RowFocusFromKeyboard : public QObject
+{
+public:
+    explicit RowFocusFromKeyboard(QAbstractItemView* pView)
+    : QObject(pView)
+    , mpView(pView)
+    {
+        pView->installEventFilter(this);
+        pView->viewport()->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject* pWatched, QEvent* pEvent) override
+    {
+        switch (pEvent->type()) {
+        case QEvent::FocusIn:
+            if (pWatched == mpView) {
+                followFocusReason(static_cast<QFocusEvent*>(pEvent)->reason());
+            }
+            break;
+        // A shortcut is taken before its key press reaches the view, and may hand the view the keyboard it already has
+        case QEvent::ShortcutOverride:
+        case QEvent::KeyPress:
+            if (pWatched == mpView && !modifierOnly(static_cast<QKeyEvent*>(pEvent)->key())) {
+                setShown(true);
+            }
+            break;
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonDblClick:
+            if (pWatched == mpView->viewport()) {
+                setShown(false);
+            }
+            break;
+        default:
+            break;
+        }
+        return QObject::eventFilter(pWatched, pEvent);
+    }
+
+private:
+    void followFocusReason(const Qt::FocusReason reason)
+    {
+        switch (reason) {
+        case Qt::TabFocusReason:
+        case Qt::BacktabFocusReason:
+        case Qt::ShortcutFocusReason:
+            setShown(true);
+            return;
+        case Qt::MouseFocusReason:
+        // A window handing a view the keyboard from code mostly does so after a click, and a key brings it back
+        case Qt::OtherFocusReason:
+            setShown(false);
+            return;
+        default:
+            // Coming back from another window or a menu keeps what was shown before
+            return;
+        }
+    }
+
+    static bool modifierOnly(const int key)
+    {
+        switch (key) {
+        case Qt::Key_Shift:
+        case Qt::Key_Control:
+        case Qt::Key_Meta:
+        case Qt::Key_Alt:
+        case Qt::Key_AltGr:
+        case Qt::Key_CapsLock:
+        case Qt::Key_NumLock:
+        case Qt::Key_ScrollLock:
+        // The Windows key, on X11 and Wayland
+        case Qt::Key_Super_L:
+        case Qt::Key_Super_R:
+        case Qt::Key_Hyper_L:
+        case Qt::Key_Hyper_R:
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    void setShown(const bool shown)
+    {
+        if (mpView->property(scmProp_keyboardFocus).toBool() == shown) {
+            return;
+        }
+        mpView->setProperty(scmProp_keyboardFocus, shown);
+        // Unpolishing hands the view back the palette it had before its sheet, and the windows ink their rows after it
+        const QPalette inks = mpView->palette();
+        repolish(mpView);
+        mpView->setPalette(inks);
+    }
+
+    QAbstractItemView* mpView = nullptr;
+};
 } // namespace
 
 void keepRoomForVerticalScrollBar(QAbstractScrollArea* pArea)
@@ -830,6 +928,11 @@ void keepRoomForVerticalScrollBar(QAbstractScrollArea* pArea)
     pBar->setVisible(pBar->maximum() > pBar->minimum());
 }
 
+void showRowFocusFromKeyboard(QAbstractItemView* pView)
+{
+    new RowFocusFromKeyboard(pView);
+}
+
 QString itemRowStyleSheet(const QString& viewSelector, const ThemeTokens& tokens, const QColor& surface, const int rowGutter)
 {
     const QColor selectedRow = blend(surface, tokens.accent, scmAccentWashStrength);
@@ -838,7 +941,14 @@ QString itemRowStyleSheet(const QString& viewSelector, const ThemeTokens& tokens
            + qsl(" { border-radius: %1px; border-left: %2px solid transparent; padding: %3px %4px %3px %5px; }")
                      .arg(QString::number(scmRadiusPanel), QString::number(scmAccentBarWidth), QString::number(scmItemRowPaddingVertical))
                      .arg(QString::number(scmItemRowPaddingTrailing), QString::number(rowGutter - scmAccentBarWidth))
-           + row + qsl(":hover { background-color: %1; }").arg(tokens.hoverSoft) + row + qsl(":selected { color: %1; background-color: %2; }").arg(tokens.accentText.name(), selectedRow.name());
+           + row + qsl(":hover { background-color: %1; }").arg(tokens.hoverSoft) + row
+           + qsl(":selected { color: %1; background-color: %2; }").arg(tokens.accentText.name(), selectedRow.name())
+           // Border and padding keep their width on every side, so a row's contents stay put as it takes the focus; a
+           // view's own ::item padding outranks this rule, and its delegate then lays the row out from its rectangle
+           + viewSelector
+           + qsl("[%1=\"true\"]::item:focus { border: %2px solid %3; padding: %4px %5px %4px %6px; }")
+                     .arg(QLatin1StringView(scmProp_keyboardFocus), QString::number(scmFocusBorderWidth), tokens.focus.name(), QString::number(scmItemRowPaddingVertical - scmFocusBorderWidth))
+                     .arg(QString::number(scmItemRowPaddingTrailing - scmFocusBorderWidth), QString::number(rowGutter - scmFocusBorderWidth));
 }
 
 QString sidebarStyleSheet(const QString& listName, const QString& separatorName, const QColor& itemColor, const SidebarMetrics& metrics, const ThemeTokens& tokens)
@@ -3153,14 +3263,16 @@ QString cardIndicatorStyleSheet(const char* cardProperty, const ThemeTokens& tok
     return choiceMarkRules(qsl("QGroupBox[%1=\"true\"]::indicator").arg(QLatin1StringView(cardProperty)), scmChoiceBoxRadius, inks.tick, inks.dash, inks.quietTick, inks.quietDash, inks, tokens);
 }
 
-static QRect measuredCardTitleRect(QWidget* pParent, const QString& indicatorRules, const char* cardProperty, const bool checkable)
+static QRect measuredCardTitleRect(QWidget* pShell, const QString& indicatorRules, const char* cardProperty, const bool checkable)
 {
-    QGroupBox box(pParent);
+    // Beside the shell, not in it: the shell's sheet is the one being built, and from the second restyle on it still
+    // holds the last card rules, which would be measured too
+    QGroupBox box(pShell->parentWidget());
     box.setProperty(cardProperty, true);
     box.setCheckable(checkable);
     // Never shown, but a box with no title has no label to place
     box.setTitle(qsl("Aa"));
-    // Not the shell's stylesheet, which is the string being built; bold, as the title's line height is measured
+    // Bold, as the title's line height is measured
     box.setStyleSheet(indicatorRules + qsl("QGroupBox[%1=\"true\"] { font-weight: bold; }").arg(QString::fromLatin1(cardProperty)));
     QStyleOptionGroupBox option;
     option.initFrom(&box);
@@ -3176,10 +3288,10 @@ static QRect measuredCardTitleRect(QWidget* pParent, const QString& indicatorRul
     return box.style()->subControlRect(QStyle::CC_GroupBox, &option, QStyle::SC_GroupBoxLabel, &box);
 }
 
-int measuredCardTitleHeight(QWidget* pParent, const QString& indicatorRules, const char* cardProperty)
+int measuredCardTitleHeight(QWidget* pShell, const QString& indicatorRules, const char* cardProperty)
 {
     // A checkable title is as tall as its indicator when the type is smaller than the box
-    return qMax(measuredCardTitleRect(pParent, indicatorRules, cardProperty, true).height(), measuredCardTitleRect(pParent, indicatorRules, cardProperty, false).height());
+    return qMax(measuredCardTitleRect(pShell, indicatorRules, cardProperty, true).height(), measuredCardTitleRect(pShell, indicatorRules, cardProperty, false).height());
 }
 
 QString inlineGlyph(const QPixmap& glyph)
@@ -3432,6 +3544,15 @@ TKeySequenceEdit* SettingsSnapshot::editorFor(const QString& key) const
 void SettingsSnapshot::addEditor(const QString& key, TKeySequenceEdit* pEditor)
 {
     mEditors.insert(key, pEditor);
+}
+
+void SettingsSnapshot::clearEditors()
+{
+    for (const auto& pEditor : std::as_const(mEditors)) {
+        if (pEditor) {
+            pEditor->clear();
+        }
+    }
 }
 
 } // namespace uiDesign

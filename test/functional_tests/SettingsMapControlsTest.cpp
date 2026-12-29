@@ -47,6 +47,7 @@
 #include <QTextDocument>
 #include <QTimer>
 
+#include "AccessibleNameTestHelper.h"
 #include "MudletApp.h"
 #include "PortableModeTestHelper.h"
 #include "ProfileTestHelper.h"
@@ -246,6 +247,15 @@ private slots:
         if (mpHost) {
             mpHost->waitForProfileSave();
         }
+    }
+
+    void test_screenReadersCanNameTheMapSymbolUsageTable()
+    {
+        QVERIFY(openPreferences());
+        mpPreferences->slot_showMapGlyphUsage();
+        QVERIFY2(mpPreferences->mpDialogMapGlyphUsage, "the map symbol usage dialog did not open");
+
+        QCOMPARE(TestAccessibility::unnamedItemViews(mpPreferences->mpDialogMapGlyphUsage), QStringList());
     }
 
     // Resetting the map colours has to reach the fields that show them, not

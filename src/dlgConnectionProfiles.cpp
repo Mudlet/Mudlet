@@ -802,6 +802,7 @@ QSize ProfileChipDelegate::sizeHint(const QStyleOptionViewItem& option, const QM
     QFont titleFont = option.font;
     titleFont.setWeight(QFont::DemiBold);
     const QFont subFont = chipCaptionFont(option.font);
+    const bool invisibleEntry = index.data(Qt::DecorationRole).value<QIcon>().isNull();
 
     if (density == Impl::Density::Cards) {
         const int requestedW = property("cardWidth").toInt();
@@ -809,7 +810,17 @@ QSize ProfileChipDelegate::sizeHint(const QStyleOptionViewItem& option, const QM
         const int bannerH = qBound(38, (cardW - 12) / 4, 62);
         const int pillH = qMax(16, QFontMetrics(subFont).height() + 2);
         const int cardH = 6 + bannerH + 8 + QFontMetrics(titleFont).height() + 3 + QFontMetrics(subFont).height() + 6 + pillH + 8;
+        if (invisibleEntry) {
+            // An entry with no icon, such as the self-test one, is invisible, so it takes no width either -
+            // not even a style sheet's padding. It keeps a row's height so grid scrolling stays a row per step
+            return {0, cardH};
+        }
         return {cardW, cardH};
+    }
+
+    if (invisibleEntry) {
+        // In vertical list modes an invisible entry takes neither width nor height so it leaves no blank row
+        return {0, 0};
     }
 
     if (density == Impl::Density::Compact) {
@@ -966,6 +977,11 @@ void ProfileChipDelegate::paint(QPainter* painter, const QStyleOptionViewItem& o
         }
 
         painter->restore();
+        return;
+    }
+
+    // An entry with no icon, such as the self-test one, is deliberately invisible
+    if (index.data(Qt::DecorationRole).value<QIcon>().isNull()) {
         return;
     }
 
@@ -2895,6 +2911,12 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     // field opens focused, where typing a game's name renames a profile instead of picking that game
     listWidget_profiles->setFocus();
 
+    //: Shown in the connection dialog for the Mudlet Tutorial in place of the server address, port and sign-in fields, as the tutorial's game runs inside Mudlet itself
+    mpTutorialBuiltInLabel = new QLabel(tr("Built into Mudlet - no internet needed"), tab_connection_info);
+    mpTutorialBuiltInLabel->setObjectName(qsl("tutorialBuiltInLabel"));
+    mpTutorialBuiltInLabel->hide();
+    gridLayout->addWidget(mpTutorialBuiltInLabel, 1, 1, 1, 2);
+
     if (!mudlet::self()->mOnlyShownPredefinedProfiles.isEmpty()) {
         // dedicated single-game builds only ever show their own game(s), so
         // there is nothing to switch between
@@ -3503,6 +3525,7 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
 
     for (QWidget* pW : {static_cast<QWidget*>(label_profileName),
                         static_cast<QWidget*>(profile_name_entry),
+                        static_cast<QWidget*>(mpTutorialBuiltInLabel),
                         static_cast<QWidget*>(label_serverUrl),
                         static_cast<QWidget*>(host_name_entry),
                         static_cast<QWidget*>(label_port),
@@ -3674,16 +3697,17 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     pCredGrid->addWidget(label_profileName, 0, 0);
     pCredGrid->addWidget(profile_name_entry, 0, 1);
     pCredGrid->addWidget(mpState->pNameErrorLabel, 1, 1);
-    pCredGrid->addWidget(label_serverUrl, 2, 0);
-    pCredGrid->addWidget(host_name_entry, 2, 1);
-    pCredGrid->addWidget(mpState->pHostErrorLabel, 3, 1);
-    pCredGrid->addWidget(label_port, 4, 0);
-    pCredGrid->addLayout(pPortRow, 4, 1);
-    pCredGrid->addWidget(mpState->pPortErrorLabel, 5, 1);
-    pCredGrid->addWidget(label_characterName, 6, 0);
-    pCredGrid->addWidget(login_entry, 6, 1);
-    pCredGrid->addWidget(label_password, 7, 0);
-    pCredGrid->addWidget(character_password_entry, 7, 1);
+    pCredGrid->addWidget(mpTutorialBuiltInLabel, 2, 0, 1, 2);
+    pCredGrid->addWidget(label_serverUrl, 3, 0);
+    pCredGrid->addWidget(host_name_entry, 3, 1);
+    pCredGrid->addWidget(mpState->pHostErrorLabel, 4, 1);
+    pCredGrid->addWidget(label_port, 5, 0);
+    pCredGrid->addLayout(pPortRow, 5, 1);
+    pCredGrid->addWidget(mpState->pPortErrorLabel, 6, 1);
+    pCredGrid->addWidget(label_characterName, 7, 0);
+    pCredGrid->addWidget(login_entry, 7, 1);
+    pCredGrid->addWidget(label_password, 8, 0);
+    pCredGrid->addWidget(character_password_entry, 8, 1);
     pCredCardLayout->addLayout(pCredGrid);
 
     for (QWidget* pW : {static_cast<QWidget*>(autologin_checkBox), static_cast<QWidget*>(auto_reconnect)}) {
@@ -4616,6 +4640,9 @@ void dlgConnectionProfiles::slot_startTutorial()
 // accepting invalid data
 void dlgConnectionProfiles::accept()
 {
+    if (mProfileLoadStarted) {
+        return;
+    }
     if (validName && validUrl && validPort) {
         if (mpState && mpState->creatingNewProfile) {
             mpState->pendingLaunchAfterDraftSave = true;
@@ -4632,6 +4659,9 @@ void dlgConnectionProfiles::accept()
 
 void dlgConnectionProfiles::slot_load()
 {
+    if (mProfileLoadStarted) {
+        return;
+    }
     if (mpState && mpState->creatingNewProfile) {
         if (!validName) {
             return;
@@ -4647,6 +4677,10 @@ void dlgConnectionProfiles::slot_load()
 
 void dlgConnectionProfiles::ensurePasswordLoadedThenConnect(bool alsoConnect)
 {
+    if (mProfileLoadStarted) {
+        return;
+    }
+
     const QString profile_name = profile_name_entry->text().trimmed();
 
     if (profile_name.isEmpty()) {
@@ -4666,8 +4700,15 @@ void dlgConnectionProfiles::ensurePasswordLoadedThenConnect(bool alsoConnect)
     }
 
     // No pending keychain operations, proceed immediately
+    hideAndLoadProfile(alsoConnect);
+}
+
+void dlgConnectionProfiles::hideAndLoadProfile(bool alsoConnect)
+{
+    mProfileLoadStarted = true;
     setVisible(false);
-    // This is needed to make the above take effect as fast as possible:
+    // This is needed to make the above take effect as fast as possible - the profile load below
+    // is synchronous, so without this the hidden dialog is still on screen throughout it:
     qApp->processEvents();
 
     loadProfile(alsoConnect);
@@ -4752,13 +4793,7 @@ bool dlgConnectionProfiles::completePendingProfileLoad(const QString& profileNam
     // the dialog stayed up while the keychain was busy, so this is where the wait ends and the
     // dialog goes away
     clearKeychainWait();
-    setVisible(false);
-    // This is needed to make the above take effect as fast as possible - the profile load below
-    // is synchronous, so without this the hidden dialog is still on screen throughout it:
-    qApp->processEvents();
-
-    loadProfile(shouldConnect);
-    QDialog::accept();
+    hideAndLoadProfile(shouldConnect);
     return true;
 }
 
@@ -5123,13 +5158,23 @@ void dlgConnectionProfiles::slot_updateSslTslPort(int state)
     }
 }
 
-void dlgConnectionProfiles::slot_updateName(const QString& newName)
+void dlgConnectionProfiles::slot_updateName(const QString&)
 {
-    Q_UNUSED(newName)
     if (mpState) {
         mpState->suppressInitialNewProfileErrors = false;
     }
+    presentTutorialAsBuiltIn();
     validateProfile();
+    // A new profile's tile would read "new profile name" until the name is committed; read after
+    // validating, as that strips characters a name cannot have
+    const QString placeholderName = tr("new profile name");
+    const QString placeholderFolder = profileFolderPath(MudletApp::getMudletPath(enums::profilesPath), placeholderName);
+    const bool placeholderSaved = !placeholderFolder.isEmpty() && QDir(placeholderFolder).exists();
+    if (QListWidgetItem* pItem = listWidget_profiles->currentItem(); pItem && !placeholderSaved && pItem->data(csmNameRole).toString() == placeholderName) {
+        const QString shownName = profile_name_entry->text().trimmed();
+        const bool taken = mProfileList.contains(shownName, Qt::CaseInsensitive);
+        pItem->setIcon(customIcon(shownName.isEmpty() || taken ? placeholderName : shownName, std::nullopt));
+    }
 }
 
 void dlgConnectionProfiles::slot_saveName()
@@ -5309,6 +5354,16 @@ void dlgConnectionProfiles::slot_saveName()
     continueProfileSave(pItem, newProfileName, newProfileHost, newProfilePort, newProfileSslTsl);
 }
 
+// An icon-mode list resizes a changed item where it stands, which would draw an entry that took no room over the next one
+static void setListedIcon(QListWidgetItem* pItem, const QIcon& icon)
+{
+    const bool tookNoRoom = pItem->icon().isNull();
+    pItem->setIcon(icon);
+    if (tookNoRoom && pItem->listWidget()) {
+        pItem->listWidget()->doItemsLayout();
+    }
+}
+
 void dlgConnectionProfiles::continueProfileSave(QListWidgetItem* pItem, const QString& newProfileName, const QString& newProfileHost, const QString& newProfilePort, const int newProfileSslTsl)
 {
     const QString currentProfileEditName = pItem->data(csmNameRole).toString();
@@ -5449,7 +5504,15 @@ void dlgConnectionProfiles::continueProfileSave(QListWidgetItem* pItem, const QS
             }
         } else {
             setItemName(pItem, newProfileName);
-            pItem->setIcon(customIcon(newProfileName, std::nullopt));
+            if (pItem->icon().isNull() && QApplication::mouseButtons() != Qt::NoButton) {
+                // A click on another game commits the rename before the click is placed, so an entry that took no room
+                // goes last, moving no game from under the pointer. Blocked, or its neighbour would fill the form
+                const QSignalBlocker blocker(listWidget_profiles);
+                listWidget_profiles->takeItem(listWidget_profiles->row(pItem));
+                listWidget_profiles->addItem(pItem);
+                listWidget_profiles->setCurrentItem(pItem);
+            }
+            setListedIcon(pItem, customIcon(newProfileName, std::nullopt));
             if (wasCreatingNew) {
                 populateItemMetadata(pItem, newProfileName);
                 updateItemAccessibleText(pItem);
@@ -5598,6 +5661,8 @@ void dlgConnectionProfiles::slot_addProfile()
         fillout_form();
     }
     revealConnectionDetails();
+    // The name and address to fill in are on this tab, whichever one the last game was showing
+    tabWidget_connectionInfo->setCurrentWidget(tab_connection_info);
 
     const QString newname = tr("new profile name");
 
@@ -5607,7 +5672,7 @@ void dlgConnectionProfiles::slot_addProfile()
     }
     setItemName(pItem, newname);
     pItem->setData(scmDraftProfileRole, true);
-    // without an icon the item is an invisible blank in the list
+    // without an icon the item is invisible and takes no room in the list
     pItem->setIcon(customIcon(newname, std::nullopt));
 
     if (mpState) {
@@ -5662,6 +5727,7 @@ void dlgConnectionProfiles::slot_addProfile()
         const QSignalBlocker nameBlocker(profile_name_entry);
         profile_name_entry->setText(newname);
     }
+    presentTutorialAsBuiltIn();
     if (mpState && mpState->pInspectorTitleLabel) {
         //: Inspector heading shown while creating a new profile draft
         mpState->pInspectorTitleLabel->setText(tr("New profile"));
@@ -6395,6 +6461,34 @@ void dlgConnectionProfiles::slot_itemClicked(QListWidgetItem* pItem)
     }
     updateConnectButtonAppearance(profile_name);
     updateJumpToSavedControl(profile_name);
+    presentTutorialAsBuiltIn();
+}
+
+// The tutorial's game runs inside Mudlet: an edited address would quietly stop it being the tutorial, and it asks for no sign-in
+void dlgConnectionProfiles::presentTutorialAsBuiltIn()
+{
+    // The catalog's tutorial entry; HostManager installs the tutorial only for this name and "localhost"
+    bool portIsNumber = false;
+    const int port = port_entry->text().trimmed().toInt(&portIsNumber);
+    const bool builtIn =
+            profile_name_entry->text().trimmed() == qsl("Mudlet Tutorial") && host_name_entry->text().trimmed().compare(qsl("localhost"), Qt::CaseInsensitive) == 0 && portIsNumber && port == 0;
+    for (QWidget* pServerDetail :
+         std::initializer_list<QWidget*>{label_serverUrl, host_name_entry, label_port, port_entry, port_ssl_tsl, label_characterName, login_entry, label_password, character_password_entry}) {
+        pServerDetail->setHidden(builtIn);
+    }
+    if (mpState) {
+        if (mpState->pCheckServerButton) {
+            mpState->pCheckServerButton->setHidden(builtIn);
+        }
+        if (builtIn && mpState->cancelServerCheckFn) {
+            mpState->cancelServerCheckFn(true);
+        }
+        if (builtIn) {
+            RedesignState::setInlineError(mpState->pHostErrorLabel, QString());
+            RedesignState::setInlineError(mpState->pPortErrorLabel, QString());
+        }
+    }
+    mpTutorialBuiltInLabel->setVisible(builtIn);
 }
 
 // (re-)creates the dialogs profile list
@@ -6848,7 +6942,7 @@ void dlgConnectionProfiles::setIconOfListedProfile(const QString& profileName, c
     if (pItems.isEmpty()) {
         return;
     }
-    pItems.first()->setIcon(icon);
+    setListedIcon(pItems.first(), icon);
     listWidget_profiles->viewport()->update();
 }
 
@@ -7258,16 +7352,7 @@ void dlgConnectionProfiles::slot_copyProfile()
 // profile's own name will not find the rest in the catalog
 void dlgConnectionProfiles::writeCatalogDetailsTheFolderLacks(const QString& profileName, const QString& catalogName)
 {
-    const auto it = TGameDetails::findGame(catalogName);
-    if (it == TGameDetails::scmDefaultGames.end()) {
-        return;
-    }
-
-    const QList<QPair<QString, QString>> details{{qsl("url"), (*it).hostUrl},
-                                                 {qsl("port"), QString::number((*it).port)},
-                                                 {qsl("ssl_tsl"), QString::number((*it).tlsEnabled ? Qt::Checked : Qt::Unchecked)},
-                                                 {qsl("description"), (*it).description},
-                                                 {qsl("website"), (*it).websiteInfo}};
+    const auto details = TGameDetails::profileData(catalogName);
     for (const auto& [item, value] : details) {
         if (!value.isEmpty() && readProfileData(profileName, item).isEmpty()) {
             writeProfileData(profileName, item, value);
@@ -7909,6 +7994,8 @@ bool dlgConnectionProfiles::validateProfile()
         const QString selectedFolder = profileFolderPath(MudletApp::getMudletPath(enums::profilesPath), selectedName);
         const bool nameIsFolderOnDisk = (name == selectedName.trimmed()) && !selectedFolder.isEmpty() && QDir(selectedFolder).exists();
         const bool nameUnchangedAndOnDisk = nameIsFolderOnDisk && MudletApp::profileNameUsableAsIs(name);
+        // Nothing has been typed over the placeholder New puts in the name field yet
+        const bool unnamedNewProfile = !nameIsFolderOnDisk && selectedName == tr("new profile name") && name == selectedName;
         const QChar invalidChar = nameUnchangedAndOnDisk ? QChar() : MudletApp::firstInvalidProfileNameChar(name);
         if (!invalidChar.isNull()) {
             notificationAreaIconLabelWarning->show();
@@ -8025,13 +8112,26 @@ bool dlgConnectionProfiles::validateProfile()
         const QString url = host_name_entry->text().trimmed();
         check.setHost(url);
 
-        if (url.isEmpty()) {
+        if (unnamedNewProfile) {
+            notificationAreaIconLabelWarning->show();
+            notificationAreaMessageBox->setText(qsl("%1\n%2\n\n")
+                                                        .arg(notificationAreaMessageBox->text(),
+                                                             url.isEmpty()
+                                                                     //: Shown in the connection dialog after New, while the profile still has neither a name of its own nor a game server address
+                                                                     ? tr("Please enter a name for this profile and the address of the game server to connect to it.")
+                                                                     //: Shown in the connection dialog after New, while the profile still has no name of its own
+                                                                     : tr("Please enter a name for this profile.")));
+            validName = false;
+            valid = false;
+        } else if (url.isEmpty()) {
             notificationAreaIconLabelWarning->show();
             notificationAreaMessageBox->setText(
                     qsl("%1\n%2\n\n")
                             .arg(notificationAreaMessageBox->text(),
                                  //: Shown in the connection dialog when a profile has no game server address. "Offline" is the dialog's own button and should be translated the same way it is
                                  tr("Please enter the address of the game server to connect to it. Without one this profile can still be opened with the Offline button.")));
+        }
+        if (url.isEmpty()) {
             hostState = qsl("error");
             //: Inline caption shown under Server address when the host is blank
             hostError = tr("Enter a server address to connect (Offline still works).");
@@ -8245,7 +8345,7 @@ void dlgConnectionProfiles::setupMudProfile(QListWidgetItem* pItem, const QStrin
 
     listWidget_profiles->addItem(pItem);
     // Only the "Mudlet self-test" entry has no catalog artwork, and it is deliberately kept out of
-    // players' way (https://github.com/Mudlet/Mudlet/issues/6443), so a blank row is fine. Named
+    // players' way (https://github.com/Mudlet/Mudlet/issues/6443), so leaving it invisible is fine. Named
     // artwork that won't load gets a name plate and a warning, as nothing else would show it is broken
     bool iconLoaded = true;
     if (hasCustomIcon(mudServer)) {

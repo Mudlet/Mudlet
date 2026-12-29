@@ -167,6 +167,7 @@ set(UNIT_TESTS
     TMediaPathTraversalTest
     TAudioMixerMixTest
     ProfileNameValidationTest
+    DesktopFileNameTest
     XmlImportReaderTest
     TcpRoundTripTimeTest
 )
@@ -344,6 +345,8 @@ set_tests_properties(CrashReportUploadTest PROPERTIES
 set_property(SOURCE DiscordTest.cpp APPEND PROPERTY COMPILE_DEFINITIONS MUDLET_SRC_DIR="${CMAKE_SOURCE_DIR}/src")
 # XmlImportReaderTest reads every package, profile and map XML in the source tree
 set_property(SOURCE XmlImportReaderTest.cpp APPEND PROPERTY COMPILE_DEFINITIONS MUDLET_SRC_DIR="${CMAKE_SOURCE_DIR}/src")
+# DesktopFileNameTest reads mudlet.desktop and the Flatpak manifest
+set_property(SOURCE DesktopFileNameTest.cpp APPEND PROPERTY COMPILE_DEFINITIONS MUDLET_SRC_DIR="${CMAKE_SOURCE_DIR}/src")
 
 # Whether a distribution package's Mudlet notices a newer one installed over it.
 # Built from the one source it covers, which the library only contains when
@@ -449,6 +452,24 @@ target_link_libraries(ReleasePlatformAssetTest PRIVATE Qt6::Test Qt6::Network Qt
 add_test(NAME ReleasePlatformAssetTest COMMAND $<TARGET_FILE:ReleasePlatformAssetTest>)
 set_tests_properties(ReleasePlatformAssetTest PROPERTIES
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0"
+)
+
+# Which kinds of UpdateDialog block the Mudlet window. Built from the updater
+# sources for the same reason as ReleasePlatformAssetTest.
+add_executable(ChangelogDialogModalityTest
+    ChangelogDialogModalityTest.cpp
+    ${CMAKE_SOURCE_DIR}/src/updater/UpdateDialog.cpp
+    ${CMAKE_SOURCE_DIR}/src/updater/update_dialog.ui
+    ${CMAKE_SOURCE_DIR}/src/updater/Feed.cpp
+    ${CMAKE_SOURCE_DIR}/src/updater/Release.cpp
+    ${CMAKE_SOURCE_DIR}/src/updater/ReleaseBuildTime.cpp
+    ${CMAKE_SOURCE_DIR}/src/updater/SemVer.cpp
+)
+set_target_properties(ChangelogDialogModalityTest PROPERTIES AUTOUIC ON)
+target_link_libraries(ChangelogDialogModalityTest PRIVATE Qt6::Test Qt6::Network Qt6::Widgets)
+add_test(NAME ChangelogDialogModalityTest COMMAND $<TARGET_FILE:ChangelogDialogModalityTest>)
+set_tests_properties(ChangelogDialogModalityTest PROPERTIES
+    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0;QT_QPA_PLATFORM=offscreen"
 )
 
 # The $XDG_CONFIG_HOME opt-in recipe the tests isolate themselves with. Reads the

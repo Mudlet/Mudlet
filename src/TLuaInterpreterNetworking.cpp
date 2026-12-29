@@ -90,6 +90,8 @@ int TLuaInterpreter::connectToServer(lua_State* L)
         if (!result.first) {
             return warnArgumentValue(L, __func__, qsl("unable to save port number, reason: %1").arg(result.second));
         }
+        host.setUrl(url);
+        host.setPort(port);
     }
 
     // A telnets:// link's TLS was for the address the player agreed to, not this one

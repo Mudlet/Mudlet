@@ -25,6 +25,7 @@
 #include "utils.h"
 
 #include "EditorAutoCompleteFocusHandler.h"
+#include "EditorInputMethodGuard.h"
 
 #include "edbee/edbee.h"
 #include "edbee/models/textdocument.h"
@@ -63,4 +64,5 @@ dlgSourceEditorArea::dlgSourceEditorArea(QWidget* pParentWidget)
     // keep the keyboard focus with the editor while the autocomplete popup is
     // shown, rather than letting the popup take it (see #5310)
     new EditorAutoCompleteFocusHandler(edbeeEditorWidget, this);
+    new EditorInputMethodGuard(edbeeEditorWidget, this);
 }

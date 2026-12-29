@@ -134,6 +134,7 @@ class dlgTriggerEditor : public QMainWindow, private Ui::trigger_editor
     friend class dlgTriggerEditorUndoRedoTest;
     friend class EditorActivateActionTest;
     friend class EditorAddItemTest;
+    friend class EditorSaveActivationTest;
     friend class EditorBannerViewSwitchTest;
     friend class EditorCaretReadingTest;
     friend class EditorChromeTest;
@@ -255,6 +256,7 @@ public:
     static std::unique_ptr<TConsoleModel> newErrorConsoleModel(Host*);
     static void ensureLuaAutoCompleteProvider();
     static QString takenKeyWarning(Host*, const TKey*);
+    void refreshEditorTheme();
 
     void closeEvent(QCloseEvent* event) override;
     void hideEvent(QHideEvent* event) override;
@@ -282,6 +284,7 @@ public:
     void fitEditorToolBarToItsLength();
     void updateEditorItemActionToolTips();
     void updateEditorActivateAction();
+    [[nodiscard]] bool savingSwitchesChosenItemOn(QTreeWidget* pTree) const;
     void setupEditorPanel();
     void setupEditorCodeHeader();
     [[nodiscard]] QString codeHeaderTitleFor(const EditorViewType view) const;
@@ -375,7 +378,10 @@ public:
     void showWarning(const QString&, bool announce = true);
     // The one place the package banner is raised from
     void showPackageWarning(const QString& packageName, QTreeWidgetItem* pItem = nullptr);
-    void showInfo(const QString&);
+    void showModuleFolder(QWidget* pMainArea, const QString& moduleName);
+    void showInfo(const QString&, bool announce = true);
+    void wireBannerCloseToHide();
+    void showRepairedNotice(const QString& name, const bool groupsOn);
     void children_icon_triggers(QTreeWidgetItem* pWidgetItemParent);
     void children_icon_alias(QTreeWidgetItem* pWidgetItemParent);
     void children_icon_key(QTreeWidgetItem* pWidgetItemParent);
@@ -647,6 +653,8 @@ private:
     void setFolderViewAvailable(const bool);
     bool folderItem(const EditorViewType view, const int id);
     QString moduleOfMasterFolder(const EditorViewType view, const int id) const;
+    QString moduleLoadedFrom(const EditorViewType view, const int id) const;
+    QString moveIntoModuleRefusal(const EditorViewType view, QTreeWidgetItem* pItem, QTreeWidgetItem* pNewParent) const;
     void offerToUninstallModule(const QString& moduleName);
     QTreeWidget* treeForView(const EditorViewType view) const;
     void selectItemInView(const EditorViewType view, QTreeWidgetItem* pItem);
@@ -705,7 +713,7 @@ private:
     void clearVarForm();
 
     void updatePackageItemAccessibility(QTreeWidgetItem* pItem, const QString& currentDescription);
-    void showKeyTakenWarning(QTreeWidgetItem* pItem, const QString& warning, bool announce);
+    void showKeyTakenWarning(QTreeWidgetItem* pItem, Qt::Key key, const QString& warning, bool announce);
     void rewarnAboutCurrentKey();
 
     void expand_child_triggers(TTrigger* pTriggerParent, QTreeWidgetItem* pItem);
@@ -830,6 +838,7 @@ private:
     void clearEditorNotification();
     void runScheduledCleanReset();
     void resetTrees();
+    bool openScriptUnchanged();
     void buildDeferredTrees(const bool asAtLoad);
     void autoSave();
     void setupPatternControls(const int type, dlgTriggerPatternEdit* pItem);
@@ -896,6 +905,7 @@ private:
     TKey* getKeyFromTreeItem(QTreeWidgetItem* item);
     TAction* getActionFromTreeItem(QTreeWidgetItem* item);
     [[nodiscard]] bool sidebarRowChosenByKeyboard() const;
+    [[nodiscard]] Qt::FocusReason viewActionFocusReason() const;
     void updateEditorTabOrder();
     [[nodiscard]] QList<QWidget*> editorFormTabStops(const EditorViewType view) const;
     [[nodiscard]] QWidget* firstScriptEventStop() const;
@@ -1003,6 +1013,8 @@ private:
     bool mEditorSidebarMouseDown = false;
     // While a row reached from the keyboard opens its view, which would otherwise focus that view's tree
     bool mEditorSidebarKeepsFocus = false;
+    // What focusPanelTree() tells the tree: a shortcut's reason shows its focus frame, code's hides it as a click does
+    Qt::FocusReason mPanelTreeFocusReason = Qt::OtherFocusReason;
     // Measuring walks every row, and a resize asks on every frame of a drag
     mutable EditorSidebarWidths mEditorSidebarWidths;
     mutable bool mEditorSidebarWidthsKnown = false;
@@ -1184,8 +1196,8 @@ private:
     bool mCleanResetQueued = false;
     // A reset that arrived before the editor was ever shown, run on first show unless a view switch populated the trees first
     bool mCleanResetDeferred = false;
-    // A reset saves an edit nobody asked to commit, so a trigger it does not compile for stays switched on
-    bool mSavingForReset = false;
+    // The problem a close was last held open to show, so closing again closes
+    QString mCloseRefusedFor;
     // Trigger IDs whose tree row is stale; refreshed in one tree walk on the
     // next event-loop turn, or when the editor is next shown, rather than one
     // O(tree) lookup per Lua toggle.
@@ -1310,6 +1322,7 @@ private:
     QSet<QString> mWarnedPackages;
     bool mPackageWarningsDismissed = false;
     bool mPackageWarningAnnounced = false;
+    bool mModuleFolderAnnounced = false;
 
     // Banner methods
     void handleBannerDismiss();

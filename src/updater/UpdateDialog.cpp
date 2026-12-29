@@ -103,6 +103,10 @@ UpdateDialog::UpdateDialog(Feed* feed, Type type, QSettings* settings, QWidget* 
     Q_ASSERT_X(feed, "UpdateDialog", "Feed object is required");
     Q_ASSERT_X(settings, "UpdateDialog", "QSettings object is required");
     mUi->setupUi(this);
+    // Read at leisure while the profile keeps running; only an update offer may hold the app up
+    if (mType == ManualChangelog) {
+        setModal(false);
+    }
 
     // Captured before the first substitution consumes the placeholders
     for (auto* label : findChildren<QLabel*>()) {
