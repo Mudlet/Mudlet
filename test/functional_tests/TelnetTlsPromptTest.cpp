@@ -808,13 +808,13 @@ private slots:
         const QString url = qsl("http://localhost:%1/game-ui.mpackage").arg(hangingServer.serverPort());
 
         // First server-initiated download: starts reply #1 and progress dialog #1.
-        host->mTelnet.downloadAndInstallGUIPackage(qsl("game-ui"), qsl("game-ui.mpackage"), url, qsl("1"));
+        host->mTelnet.downloadAndInstallGUIPackage({qsl("game-ui"), qsl("game-ui.mpackage"), url, qsl("1")});
         QVERIFY2(host->mTelnet.mpPackageDownloadReply, "The first GUI download did not start a network reply.");
         QCOMPARE(console->findChildren<QProgressDialog*>().count(), 1);
 
         // Second download supersedes the first; reply #2 must take over and stay
         // live rather than being cancelled the instant its dialog replaces #1.
-        host->mTelnet.downloadAndInstallGUIPackage(qsl("game-ui"), qsl("game-ui.mpackage"), url, qsl("1"));
+        host->mTelnet.downloadAndInstallGUIPackage({qsl("game-ui"), qsl("game-ui.mpackage"), url, qsl("1")});
 
         QPointer<QNetworkReply> newReply = host->mTelnet.mpPackageDownloadReply;
         QVERIFY2(newReply, "The superseding GUI download left no active network reply.");
@@ -847,7 +847,7 @@ private slots:
         const QString url = startPackageServer();
         QVERIFY2(!url.isEmpty(), "Could not start the stand-in package server.");
 
-        host->mTelnet.downloadAndInstallGUIPackage(qsl("game-ui"), qsl("game-ui.mpackage"), url, qsl("1"));
+        host->mTelnet.downloadAndInstallGUIPackage({qsl("game-ui"), qsl("game-ui.mpackage"), url, qsl("1")});
         QVERIFY2(host->mTelnet.mpPackageDownloadReply, "The GUI download did not start a network reply.");
         QPointer<QProgressDialog> dialog = console->findChild<QProgressDialog*>();
         QVERIFY2(dialog, "The GUI download did not raise a progress dialog.");
@@ -883,7 +883,7 @@ private slots:
         const QString url = startPackageServer();
         QVERIFY2(!url.isEmpty(), "Could not start the stand-in package server.");
 
-        host->mTelnet.downloadAndInstallGUIPackage(qsl("game-ui"), qsl("game-ui.mpackage"), url, qsl("1"));
+        host->mTelnet.downloadAndInstallGUIPackage({qsl("game-ui"), qsl("game-ui.mpackage"), url, qsl("1")});
         QPointer<QNetworkReply> reply = host->mTelnet.mpPackageDownloadReply;
         QVERIFY2(reply, "The GUI download did not start a network reply.");
         // The reply is deleteLater()ed the moment it finishes, so how it ended
