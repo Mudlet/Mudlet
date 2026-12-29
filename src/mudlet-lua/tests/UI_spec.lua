@@ -2719,6 +2719,14 @@ describe("Tests UI functions", function()
       raiseEvent("sysMainWindowClassChanged")
       assert.are.equal(70, wrap)
     end)
+
+    it("should fit the wrap when the main console's font changes, and only its font", function()
+      BaseUI.fitDock = function() end
+      raiseEvent("sysFontChangeEvent", "someMiniConsole", "Bitstream Vera Sans Mono", 10)
+      assert.are.equal(100, wrap)
+      raiseEvent("sysFontChangeEvent", "main", "Bitstream Vera Sans Mono", 10)
+      assert.are.equal(70, wrap)
+    end)
   end)
 
   describe("Test the starter UI's gauges across a disconnect", function()
