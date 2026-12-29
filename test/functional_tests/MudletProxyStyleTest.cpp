@@ -38,17 +38,14 @@
 #include "utils.h"
 
 #if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+#include "PrivateSessionBusTestHelper.h"
 #include <QDBusAbstractAdaptor>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
-#include <QDBusReply>
-#include <QProcess>
 #include <QRegularExpression>
 #include <QSignalSpy>
-#include <QStandardPaths>
-#include <QTemporaryFile>
 #endif
 
 #include "GroupedTest.h"
@@ -66,30 +63,6 @@ const QString csmPath = qsl("/org/a11y/bus");
 const QString csmStatusInterface = qsl("org.a11y.Status");
 const QString csmPropertiesInterface = qsl("org.freedesktop.DBus.Properties");
 const QString csmStandInConnection = qsl("MudletProxyStyleTest stand-in");
-
-// dbus-daemon's own session.conf less its service directories, so asking for a
-// missing org.a11y.Bus cannot start the real one installed on the machine
-const QByteArray csmDaemonConfig = QByteArrayLiteral("<busconfig>"
-                                                     "<type>session</type>"
-                                                     "<listen>unix:tmpdir=/tmp</listen>"
-                                                     "<auth>EXTERNAL</auth>"
-                                                     "<policy context=\"default\">"
-                                                     "<allow send_destination=\"*\" eavesdrop=\"true\"/>"
-                                                     "<allow eavesdrop=\"true\"/>"
-                                                     "<allow own=\"*\"/>"
-                                                     "</policy>"
-                                                     "</busconfig>");
-
-// Set by initMain(), which runs before the test object exists
-QProcess* spDaemon = nullptr;
-QString sDaemonAddress;
-QString sDaemonProblem;
-
-QString busId(const QDBusConnection& connection)
-{
-    const QDBusReply<QString> reply = connection.call(QDBusMessage::createMethodCall(qsl("org.freedesktop.DBus"), qsl("/org/freedesktop/DBus"), qsl("org.freedesktop.DBus"), qsl("GetId")));
-    return reply.isValid() ? reply.value() : QString();
-}
 #endif
 
 } // namespace
@@ -174,42 +147,17 @@ void MudletProxyStyleTest::cleanup()
 #if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
 void MudletProxyStyleTest::initMain()
 {
-    const QString daemon = QStandardPaths::findExecutable(qsl("dbus-daemon"));
-    if (daemon.isEmpty()) {
-        return;
-    }
-
-    QTemporaryFile config;
-    if (!config.open() || config.write(csmDaemonConfig) != csmDaemonConfig.size() || !config.flush()) {
-        sDaemonProblem = qsl("could not write the dbus-daemon configuration: %1").arg(config.errorString());
-        return;
-    }
-
-    // No QCoreApplication yet, so no event loop: QProcess is only waited on
-    spDaemon = new QProcess();
-    spDaemon->start(daemon, {qsl("--config-file=%1").arg(config.fileName()), qsl("--nofork"), qsl("--print-address=1")});
-    if (!spDaemon->waitForStarted()) {
-        sDaemonProblem = qsl("dbus-daemon did not start: %1").arg(spDaemon->errorString());
-        return;
-    }
-    while (!spDaemon->canReadLine() && spDaemon->waitForReadyRead()) {
-    }
-    sDaemonAddress = QString::fromUtf8(spDaemon->readLine()).trimmed();
-    if (sDaemonAddress.isEmpty()) {
-        sDaemonProblem = qsl("dbus-daemon printed no address: %1").arg(QString::fromLocal8Bit(spDaemon->readAllStandardError()));
-        return;
-    }
-    qputenv("DBUS_SESSION_BUS_ADDRESS", sDaemonAddress.toUtf8());
+    TestSessionBus::start();
 }
 
 void MudletProxyStyleTest::initTestCase()
 {
-    QVERIFY2(sDaemonProblem.isEmpty(), qPrintable(sDaemonProblem));
-    if (!spDaemon) {
+    QVERIFY2(TestSessionBus::sProblem.isEmpty(), qPrintable(TestSessionBus::sProblem));
+    if (!TestSessionBus::spDaemon) {
         return;
     }
 
-    QDBusConnection standIn = QDBusConnection::connectToBus(sDaemonAddress, csmStandInConnection);
+    QDBusConnection standIn = QDBusConnection::connectToBus(TestSessionBus::sAddress, csmStandInConnection);
     QVERIFY2(standIn.isConnected(), qPrintable(standIn.lastError().message()));
     mpStandIn = new StandInA11yStatus(&mStandInObject);
     QVERIFY(standIn.registerObject(csmPath, &mStandInObject));
@@ -217,9 +165,9 @@ void MudletProxyStyleTest::initTestCase()
 
     // Every case below would pass against a desktop with no screen reader, so
     // prove the style's connection is on the private bus before trusting them
-    const QString privateBus = busId(standIn);
+    const QString privateBus = TestSessionBus::busId(standIn);
     QVERIFY(!privateBus.isEmpty());
-    QCOMPARE(busId(QDBusConnection::sessionBus()), privateBus);
+    QCOMPARE(TestSessionBus::busId(QDBusConnection::sessionBus()), privateBus);
 }
 
 void MudletProxyStyleTest::init()
@@ -238,12 +186,7 @@ void MudletProxyStyleTest::cleanupTestCase()
         standIn.unregisterObject(csmPath);
     }
     QDBusConnection::disconnectFromBus(csmStandInConnection);
-    if (spDaemon) {
-        spDaemon->terminate();
-        spDaemon->waitForFinished();
-        delete spDaemon;
-        spDaemon = nullptr;
-    }
+    TestSessionBus::stop();
 }
 
 bool MudletProxyStyleTest::announce(const QVariantMap& changedProperties)
