@@ -8978,6 +8978,9 @@ void mudlet::queueSystemAppearanceUpdate(Qt::ColorScheme scheme)
 
 void mudlet::applyAppearance(const enums::Appearance state, bool dark)
 {
+#if defined(Q_OS_MACOS)
+    const bool schemeChanged = MudletApp::darkMode() != dark;
+#endif
     MudletApp::setDarkMode(dark);
 
     if (needsCustomDarkTheme()) {
@@ -9000,6 +9003,11 @@ void mudlet::applyAppearance(const enums::Appearance state, bool dark)
         qApp->setStyle(new MudletProxyStyle(mDefaultStyle));
     }
 
+#if defined(Q_OS_MACOS)
+    if (schemeChanged) {
+        TConsole::refreshNativeScrollBarAppearance();
+    }
+#endif
     refreshTabBarsAfterStyleChange();
 
     mHostManager.changeAllHostColour(getActiveHost());
