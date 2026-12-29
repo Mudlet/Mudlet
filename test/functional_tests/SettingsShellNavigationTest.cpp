@@ -2039,6 +2039,27 @@ private slots:
         QVERIFY(mpPreferences->code_editor_theme_selection_combobox->accessibleName() != mpPreferences->script_preview_combobox->accessibleName());
     }
 
+    // A field is announced by its accessible name or by the label whose buddy it is
+    void test_everyFieldIsNamedForAScreenReader()
+    {
+        QSet<const QWidget*> labelled;
+        for (const QLabel* pLabel : mpPreferences->findChildren<QLabel*>()) {
+            labelled.insert(pLabel->buddy());
+        }
+        const auto comboOrSpinBox = [](const QWidget* pWidget) {
+            return qobject_cast<const QComboBox*>(pWidget) || qobject_cast<const QAbstractSpinBox*>(pWidget);
+        };
+        QStringList unnamed;
+        for (const QWidget* pField : mpPreferences->findChildren<QWidget*>()) {
+            const bool isField = qobject_cast<const QLineEdit*>(pField) || comboOrSpinBox(pField);
+            const bool insideAnother = comboOrSpinBox(pField->parentWidget());
+            if (isField && !insideAnother && pField->accessibleName().isEmpty() && !labelled.contains(pField)) {
+                unnamed << (pField->objectName().isEmpty() ? QString::fromLatin1(pField->metaObject()->className()) : pField->objectName());
+            }
+        }
+        QVERIFY2(unnamed.isEmpty(), qPrintable(qsl("announced with no name: %1").arg(unnamed.join(qsl(", ")))));
+    }
+
     // Escape means "up a level", and search results are a level of their own:
     // starting a search stows the subpage it interrupted. reject() knew nothing
     // of the search, so Escape read the cleared subpage as "nothing to go up

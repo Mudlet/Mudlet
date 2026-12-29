@@ -5498,6 +5498,7 @@ void dlgProfilePreferences::initWithHost(Host* pHost)
         if (!mpDoubleSpinBox_mapSymbolFontFudge) {
             QLabel* pLabel_mapSymbolFontFudge = new QLabel(tr("2D Map Room Symbol scaling factor:"), groupBox_mapSymbols);
             mpDoubleSpinBox_mapSymbolFontFudge = new QDoubleSpinBox(groupBox_mapSymbols);
+            pLabel_mapSymbolFontFudge->setBuddy(mpDoubleSpinBox_mapSymbolFontFudge);
             mpDoubleSpinBox_mapSymbolFontFudge->setPrefix(qsl("×"));
             mpDoubleSpinBox_mapSymbolFontFudge->setRange(TMap::scmMinimumSymbolFontFudgeFactor, TMap::scmMaximumSymbolFontFudgeFactor);
             mpDoubleSpinBox_mapSymbolFontFudge->setSingleStep(0.01);
