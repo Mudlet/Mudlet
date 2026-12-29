@@ -345,6 +345,7 @@ public:
         QString fileName;
         QString url;
         QString version;
+        bool upgradeDeclined = false;
     };
     // offers made while another package was downloading
     QList<GUIPackageOffer> mWaitingGUIPackages;
@@ -576,7 +577,7 @@ private:
     QString parseGUIUrlFromJSON(const QJsonObject& json);
     bool parseGUIBaseUiDeclinedFromJSON(const QJsonObject& json);
     bool parseGUIUpgradeDeclinedFromJSON(const QJsonObject& json);
-    void handleGUIPackageOffer(const GUIPackageOffer& offer, const bool upgradeDeclined);
+    void handleGUIPackageOffer(const GUIPackageOffer& offer);
     void downloadAndInstallGUIPackage(const GUIPackageOffer& offer);
     void startNextGUIPackageDownload();
     void installDownloadedGUIPackage(const QString& packagePath, const QString& packageVersion);

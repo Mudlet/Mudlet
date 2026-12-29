@@ -1624,6 +1624,29 @@ describe("Tests the Client.GUI package offer", function()
     assert.is_truthy(shownSince(result.mark, "Upgrading the GUI to new version '3'"), displayedSince(result.mark))
   end)
 
+  it("upgrades a Client.GUI package once the save running when it was offered ends", function()
+    local name = "mudlet-spec-upgradedoversavegui"
+    finally(cleanUpServedGuis)
+    assert.same({name}, offerServedGui(name, minimalGuiPackage, "1").guis)
+    waitForSaveToPass()
+
+    assert.is_true(saveProfile())
+    local mark = getLastLineNumber("main")
+    for _ = 1, 2 do
+      feedTelnet('<T_IAC><T_SB><O_GMCP>Client.GUI {"version": "2", "url": "' .. offerUrl(name) .. '"}<T_IAC><T_SE>')
+    end
+    assert.is_true(table.contains(getPackages(), name))
+    for _ = 1, 150 do
+      if shownSince(mark, "Package download failed from '" .. offerUrl(name) .. "'") then
+        break
+      end
+      pumpEvents(20)
+    end
+    assert.is_truthy(shownSince(mark, "Upgrading the GUI to new version '2'"), displayedSince(mark))
+    assert.is_truthy(shownSince(mark, "Package download failed from '" .. offerUrl(name) .. "'"), displayedSince(mark))
+    assert.is_falsy(shownSince(mark, "Could not remove"), displayedSince(mark))
+  end)
+
   -- installing runs the package's scripts, and an offer handled meanwhile must
   -- not be taken for the package that has just installed
   it("records the Client.GUI package that installed, not an offer made while it installed", function()
