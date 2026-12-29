@@ -3119,6 +3119,11 @@ void TLuaInterpreter::pushMapLabelPropertiesToLua(lua_State* L, const TMapLabel&
     lua_pushstring(L, "Temporary");
     lua_pushboolean(L, label.temporary);
     lua_settable(L, -3);
+    if (!label.name.isEmpty()) {
+        lua_pushstring(L, "Name");
+        lua_pushstring(L, label.name.toUtf8().constData());
+        lua_settable(L, -3);
+    }
 
     lua_pushstring(L, "FgColor");
     {
@@ -8120,6 +8125,16 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "setModuleInfo", TLuaInterpreter::setModuleInfo);
     lua_register(pGlobalLua, "setPackageInfo", TLuaInterpreter::setPackageInfo);
     lua_register(pGlobalLua, "createMapImageLabel", TLuaInterpreter::createMapImageLabel);
+    lua_register(pGlobalLua, "setMapLabelClickCallback", TLuaInterpreter::setMapLabelClickCallback);
+    lua_register(pGlobalLua, "setMapLabelDoubleClickCallback", TLuaInterpreter::setMapLabelDoubleClickCallback);
+    lua_register(pGlobalLua, "setMapLabelOnEnter", TLuaInterpreter::setMapLabelOnEnter);
+    lua_register(pGlobalLua, "setMapLabelOnLeave", TLuaInterpreter::setMapLabelOnLeave);
+    lua_register(pGlobalLua, "setMapLabelToolTip", TLuaInterpreter::setMapLabelToolTip);
+    lua_register(pGlobalLua, "setMapLabelCursor", TLuaInterpreter::setMapLabelCursor);
+    lua_register(pGlobalLua, "setMapLabelMenu", TLuaInterpreter::setMapLabelMenu);
+    lua_register(pGlobalLua, "setMapLabelHoverImage", TLuaInterpreter::setMapLabelHoverImage);
+    lua_register(pGlobalLua, "setMapLabelName", TLuaInterpreter::setMapLabelName);
+    lua_register(pGlobalLua, "getMapLabelId", TLuaInterpreter::getMapLabelId);
     lua_register(pGlobalLua, "setMapZoom", TLuaInterpreter::setMapZoom);
     lua_register(pGlobalLua, "getMapZoom", TLuaInterpreter::getMapZoom);
     lua_register(pGlobalLua, "uninstallPackage", TLuaInterpreter::uninstallPackage);
