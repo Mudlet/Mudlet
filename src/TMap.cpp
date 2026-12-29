@@ -57,7 +57,6 @@
 #include <QPixmap>
 #include <QSaveFile>
 #include <QScopeGuard>
-#include <QSvgRenderer>
 #include <QSizeF>
 #include <QTimer>
 #include <QtEndian>
@@ -248,21 +247,26 @@ void TMap::restoreLabelOutlineColorFromUserData(TMapLabel& label, int labelId, Q
     }
 }
 
-// The SVG a label is drawn from is stored base64-encoded, as it may be gzipped, to avoid binary format version changes.
-// Its name is stored the same way.
+// The SVG a label is drawn from is stored as user data, to avoid binary format version changes, and base64-encoded, as it
+// may be in any text encoding. Its name is user data too. Older versions pass both on unread, also once the label they were for is deleted and
+// its id is another's, so they count only for a label with the picture they were saved with.
 void TMap::restoreLabelSvgFromUserData(TMapLabel& label, int labelId, QMap<QString, QString>& userData)
 {
-    const QString svgKey = qsl("system.labelSvg_%1").arg(labelId);
-    if (userData.contains(svgKey)) {
-        const QByteArray svg = QByteArray::fromBase64(userData.take(svgKey).toLatin1());
-        // Checked first, as the renderer opens the files a document names
-        if (TMapLabel::standsAlone(svg) && QSvgRenderer(svg).isValid()) {
-            label.svg = svg;
-        } else {
-            qWarning("TMap: Failed to read the SVG of label %d, it keeps the picture saved with it", labelId);
-        }
+    const QByteArray svg = QByteArray::fromBase64(userData.take(qsl("system.labelSvg_%1").arg(labelId)).toLatin1());
+    const QString name = userData.take(qsl("system.labelName_%1").arg(labelId));
+    const QString fingerprint = userData.take(qsl("system.labelPicture_%1").arg(labelId));
+    if ((svg.isEmpty() && name.isEmpty()) || fingerprint != label.pictureFingerprint()) {
+        return;
     }
-    label.name = userData.take(qsl("system.labelName_%1").arg(labelId));
+    label.name = name;
+    if (svg.isEmpty()) {
+        return;
+    }
+    if (TMapLabel::usableSvg(svg)) {
+        label.svg = svg;
+    } else {
+        qWarning("TMap: Cannot use the SVG of label %d, it keeps the picture saved with it", labelId);
+    }
 }
 
 TMapViewsFrontend* TMap::mapViewsFrontend() const
@@ -1649,6 +1653,9 @@ bool TMap::serialize(QDataStream& ofs, int saveVersion)
             if (!label.name.isEmpty()) {
                 userData.insert(qsl("system.labelName_%1").arg(labelID), label.name);
             }
+            if (!label.svg.isEmpty() || !label.name.isEmpty()) {
+                userData.insert(qsl("system.labelPicture_%1").arg(labelID), label.pictureFingerprint());
+            }
             const QString outlineColorKey = qsl("system.labelOutlineColor_%1").arg(labelID);
             const QString outlineColorValue = qsl("%1|%2|%3|%4").arg(label.outlineColor.red()).arg(label.outlineColor.green()).arg(label.outlineColor.blue()).arg(label.outlineColor.alpha());
             userData.insert(outlineColorKey, outlineColorValue);
@@ -2842,7 +2849,7 @@ int TMap::createMapImageLabel(int area, QString imagePath, float x, float y, flo
     if (TLabelModel::svgCandidate(imagePath)) {
         if (QFile file(imagePath); file.open(QIODevice::ReadOnly)) {
             const QByteArray svg = file.readAll();
-            if (TMapLabel::standsAlone(svg)) {
+            if (TMapLabel::usableSvg(svg)) {
                 label.pix = TMapLabel::renderSvg(svg, pixSize.toSize());
             }
             if (!label.pix.isNull()) {

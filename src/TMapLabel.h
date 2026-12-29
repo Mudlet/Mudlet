@@ -84,6 +84,13 @@ public:
     // Whether the document names no file: one in a map from elsewhere could have any file opened, and one linked to by
     // a relative path is found only when the document is read by its own path. A gzipped one is not looked into.
     static bool standsAlone(const QByteArray& svg);
+    // Whether the document is bounded in what it takes to draw. One of a few lines can take minutes, and a map from
+    // elsewhere can hold it.
+    static bool drawsQuickly(const QByteArray& svg);
+    // Whether a label may be drawn from the document. One that may not is shown by its picture.
+    static bool usableSvg(const QByteArray& svg);
+    // Tells the saved picture from another label's, also after a save and a load
+    QString pictureFingerprint() const;
     // The picture to look a click up in, fine enough also for an SVG that was made small
     QImage hitImage() const;
     static bool isDrawnAt(const QImage& hitImage, const QPointF& fraction);

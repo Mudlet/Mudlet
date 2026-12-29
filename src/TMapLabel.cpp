@@ -26,9 +26,12 @@
 #include "utils.h"
 
 #include <QBuffer>
+#include <QCryptographicHash>
 #include <QDebug>
+#include <QHash>
 #include <QPainter>
 #include <QImageReader>
+#include <QRegularExpression>
 #include <QSvgRenderer>
 #include <QXmlStreamReader>
 
@@ -115,6 +118,168 @@ bool TMapLabel::standsAlone(const QByteArray& svg)
         }
     }
     return !reader.hasError();
+}
+
+namespace {
+
+// How much an SVG document gives the renderer to do, by the length of its markup, that which <use> repeats counted anew
+// each time
+class SvgWork
+{
+public:
+    void open(const QXmlStreamReader& reader)
+    {
+        Element element;
+        // An element is work however short it is
+        element.length = 64;
+        for (const QXmlStreamAttribute& attribute : reader.attributes()) {
+            const QStringView value = attribute.value().trimmed();
+            // What an embedded picture takes goes by its pixels, and a few hundred bytes can hold millions
+            element.length += value.startsWith(QLatin1StringView("data:")) ? 16 * 1024 : attribute.value().size();
+            // Qt has its own order of precedence for more than one of these, so all count
+            if (attribute.name().compare(QLatin1StringView("id"), Qt::CaseInsensitive) == 0) {
+                mElementsById[value.toString()].append(mElements.size());
+            } else if (attribute.qualifiedName().endsWith(QLatin1StringView("href"), Qt::CaseInsensitive) && value.startsWith(QLatin1Char('#'))) {
+                element.repeated.append(value.mid(1).trimmed().toString());
+            }
+        }
+        mOpen.append(mElements.size());
+        mTotalDepth += mOpen.size();
+        mElements.append(element);
+    }
+    void addText(const qint64 length)
+    {
+        if (!mOpen.isEmpty()) {
+            mElements[mOpen.last()].length += length;
+        }
+    }
+    void addStyle(const qint64 length) { mStyleLength += length; }
+    void close() { mElements[mOpen.takeLast()].end = mElements.size(); }
+
+    bool withinLimit()
+    {
+        // Each rule of a stylesheet is tried on each element, and can be on all that are around it
+        constexpr qint64 styleLimit = 20 * 1000 * 1000;
+        return !mElements.isEmpty() && mStyleLength * mTotalDepth <= styleLimit && lengthFrom(0, 0) <= scmLimit;
+    }
+
+private:
+    static constexpr qint64 scmLimit = 256 * 1024;
+
+    struct Element
+    {
+        qint64 length = 0;
+        // Past its last descendant
+        qsizetype end = 0;
+        QStringList repeated;
+    };
+
+    // Past the limit a length is only known to be past it
+    qint64 lengthFrom(const qsizetype start, const int depth)
+    {
+        qint64 total = 0;
+        for (qsizetype i = start; i < mElements.at(start).end && total <= scmLimit; ++i) {
+            total += mElements.at(i).length;
+            for (const QString& id : mElements.at(i).repeated) {
+                total += lengthOf(id, depth + 1);
+            }
+        }
+        return total;
+    }
+    qint64 lengthOf(const QString& id, const int depth)
+    {
+        // Also ends one that repeats itself
+        constexpr int deepest = 50;
+        if (depth > deepest) {
+            return scmLimit + 1;
+        }
+        if (const auto known = mLengths.constFind(id); known != mLengths.cend()) {
+            return *known;
+        }
+        qint64 total = 0;
+        for (const qsizetype start : mElementsById.value(id)) {
+            total += lengthFrom(start, depth);
+        }
+        mLengths.insert(id, total);
+        return total;
+    }
+
+    QList<Element> mElements;
+    QList<qsizetype> mOpen;
+    qint64 mTotalDepth = 0;
+    qint64 mStyleLength = 0;
+    QHash<QString, QList<qsizetype>> mElementsById;
+    QHash<QString, qint64> mLengths;
+};
+
+} // namespace
+
+bool TMapLabel::drawsQuickly(const QByteArray& svg)
+{
+    // A line of any length can be cut into as many dashes as its author likes. Drawing programs write "none" on every
+    // shape. A backslash can spell the property's name in CSS without it being readable here.
+    static const QRegularExpression dashed(qsl(R"(\\|dasharray(?!\s*:\s*none\s*(?:[;!}]|$)))"), QRegularExpression::CaseInsensitiveOption);
+    auto dashes = [](const QStringView text) {
+        return dashed.matchView(text).hasMatch();
+    };
+    SvgWork work;
+    bool stylesheet = false;
+    QXmlStreamReader reader(svg);
+    reader.setNamespaceProcessing(false);
+    while (!reader.atEnd()) {
+        switch (reader.readNext()) {
+        case QXmlStreamReader::StartElement:
+            // Each of these draws a picture of its own, up to as large as the label and larger, for every shape it is on
+            for (const QLatin1StringView slow : {QLatin1StringView("filter"), QLatin1StringView("mask"), QLatin1StringView("pattern"), QLatin1StringView("marker")}) {
+                if (reader.name().compare(slow, Qt::CaseInsensitive) == 0) {
+                    return false;
+                }
+            }
+            for (const QXmlStreamAttribute& attribute : reader.attributes()) {
+                const bool ownDashes = attribute.name() == QLatin1StringView("stroke-dasharray") && attribute.value().trimmed() != QLatin1StringView("none");
+                if (ownDashes || dashes(attribute.value())) {
+                    return false;
+                }
+            }
+            work.open(reader);
+            stylesheet = reader.name().compare(QLatin1StringView("style"), Qt::CaseInsensitive) == 0;
+            break;
+        case QXmlStreamReader::Characters:
+            if (dashes(reader.text())) {
+                return false;
+            }
+            work.addText(reader.text().size());
+            if (stylesheet) {
+                work.addStyle(reader.text().size());
+            }
+            break;
+        case QXmlStreamReader::EndElement:
+            work.close();
+            stylesheet = false;
+            break;
+        default:
+            break;
+        }
+    }
+    return !reader.hasError() && work.withinLimit();
+}
+
+bool TMapLabel::usableSvg(const QByteArray& svg)
+{
+    // The renderer opens the files a document names and measures all it draws, so it comes last
+    return standsAlone(svg) && drawsQuickly(svg) && QSvgRenderer(svg).isValid();
+}
+
+QString TMapLabel::pictureFingerprint() const
+{
+    // The pixels, as the format they are held in differs between a picture made here and one loaded
+    const QImage image = pix.toImage().convertToFormat(QImage::Format_ARGB32);
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    hash.addData(QByteArray::number(image.width()) + 'x' + QByteArray::number(image.height()));
+    for (int y = 0; y < image.height(); ++y) {
+        hash.addData(QByteArrayView(image.constScanLine(y), image.width() * qsizetype(sizeof(QRgb))));
+    }
+    return QString::fromLatin1(hash.result().toHex());
 }
 
 QImage TMapLabel::hitImage() const

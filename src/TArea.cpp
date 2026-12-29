@@ -33,10 +33,10 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <QImageReader>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonValue>
-#include <QSvgRenderer>
 #include <vector>
 
 // Previous direction #defines here did not match the DIR_ defines in TRoom.h,
@@ -936,7 +936,7 @@ void TArea::dropFileOnlyUserData(QMap<QString, QString>& userData)
     };
     userData.removeIf([&labelKey](const QMap<QString, QString>::iterator& it) {
         return it.key() == QLatin1String("system.fallback_map2DZoom") || labelKey(it.key(), QLatin1String("system.labelFont_")) || labelKey(it.key(), QLatin1String("system.labelOutlineColor_"))
-               || labelKey(it.key(), QLatin1String("system.labelSvg_")) || labelKey(it.key(), QLatin1String("system.labelName_"));
+               || labelKey(it.key(), QLatin1String("system.labelSvg_")) || labelKey(it.key(), QLatin1String("system.labelName_")) || labelKey(it.key(), QLatin1String("system.labelPicture_"));
     });
 }
 
@@ -1105,7 +1105,7 @@ void TArea::readJsonLabel(const QJsonObject& labelObj)
         pixmapData.append(image.toString().toLatin1());
     }
     label.pix = convertBase64DataToImage(pixmapData);
-    if (const QByteArray svg = QByteArray::fromBase64(labelObj.value(QLatin1String("svg")).toString().toLatin1()); TMapLabel::standsAlone(svg) && QSvgRenderer(svg).isValid()) {
+    if (const QByteArray svg = QByteArray::fromBase64(labelObj.value(QLatin1String("svg")).toString().toLatin1()); TMapLabel::usableSvg(svg)) {
         label.svg = svg;
     }
     label.name = labelObj.value(QLatin1String("name")).toString();
@@ -1242,8 +1242,13 @@ QList<QByteArray> TArea::convertImageToBase64Data(const QPixmap& pixmap) const
 
 QPixmap TArea::convertBase64DataToImage(const QList<QByteArray>& pixmapArray) const
 {
-    const QByteArray decodedImageArray = QByteArray::fromBase64(pixmapArray.join());
+    QByteArray decodedImageArray = QByteArray::fromBase64(pixmapArray.join());
     QPixmap pixmap;
+    // Mudlet saves a PNG here. An SVG would be drawn whatever that takes.
+    if (QBuffer buffer(&decodedImageArray); buffer.open(QIODevice::ReadOnly) && QImageReader::imageFormat(&buffer).startsWith("svg")) {
+        qWarning() << "TArea::convertBase64DataToImage() ERROR - an SVG is not usable as the picture of a label";
+        return pixmap;
+    }
     if (!pixmap.loadFromData(decodedImageArray)) {
         qWarning() << "TArea::convertBase64DataToImage() ERROR - failed to load pixmap from base64 data, data size:" << decodedImageArray.size() << "bytes";
     }

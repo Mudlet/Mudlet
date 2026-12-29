@@ -29,7 +29,11 @@
  */
 
 #include <QBuffer>
+#include <QDataStream>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QPainter>
 #include <QPixmap>
 #include <QTemporaryDir>
@@ -617,6 +621,199 @@ private slots:
         QVERIFY(map->readJsonMapFile(jsonPath).first);
         QVERIFY(map->mpRoomDB->getArea(areaId)->mMapLabels.value(0).svg.isEmpty());
         QVERIFY(!map->mpRoomDB->getArea(areaId)->mMapLabels.value(0).pix.isNull());
+    }
+
+    // An older version deletes a label but keeps what it does not know of it, and gives its id to the next one
+    void anotherLabelsSvgAndNameAreNotTaken_data()
+    {
+        QTest::addColumn<bool>("replaced");
+        QTest::newRow("the same picture") << false;
+        QTest::newRow("another picture") << true;
+    }
+
+    void anotherLabelsSvgAndNameAreNotTaken()
+    {
+        QFETCH(bool, replaced);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        TMap* map = mpHost->mpMap.data();
+        const int areaId = map->mpRoomDB->addArea(replaced ? qsl("reused label ids") : qsl("kept label ids"));
+        QVERIFY(areaId > 0);
+        const int roomId = map->createNewRoomID();
+        QVERIFY(map->addRoom(roomId));
+        QVERIFY(map->mpRoomDB->getRoom(roomId)->setArea(areaId));
+        TMapLabel label;
+        label.size = QSizeF(2, 2);
+        label.pix = QPixmap(5, 3);
+        label.pix.fill(QColor(200, 30, 10, 90));
+        label.svg = splitSvg();
+        label.name = qsl("gate");
+        map->mpRoomDB->getArea(areaId)->mMapLabels.insert(0, label);
+        const QString datPath = dir.filePath(qsl("map.dat"));
+        QVERIFY(mpHost->saveMapFile(datPath));
+
+        if (replaced) {
+            auto saved = [](const QPixmap& pix) {
+                QByteArray bytes;
+                QDataStream stream(&bytes, QIODevice::WriteOnly);
+                stream.setVersion(QDataStream::Qt_5_12);
+                stream << pix;
+                return bytes;
+            };
+            QPixmap other(5, 3);
+            other.fill(QColor(200, 30, 60, 90));
+            QFile file(datPath);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QByteArray bytes = file.readAll();
+            file.close();
+            QVERIFY(bytes.contains(saved(label.pix)));
+            bytes.replace(saved(label.pix), saved(other));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write(bytes), bytes.size());
+            file.close();
+        }
+
+        QVERIFY(map->restore(datPath));
+        const TArea* area = map->mpRoomDB->getArea(areaId);
+        QVERIFY(area->mMapLabels.contains(0));
+        QCOMPARE(area->mMapLabels.value(0).svg, replaced ? QByteArray() : splitSvg());
+        QCOMPARE(area->mMapLabels.value(0).name, replaced ? QString() : qsl("gate"));
+        for (const QString& key : {qsl("system.labelSvg_0"), qsl("system.labelName_0"), qsl("system.labelPicture_0")}) {
+            QVERIFY2(!area->mUserData.contains(key), qPrintable(key));
+        }
+    }
+
+    // A map from elsewhere may hold a document of a few lines that takes minutes to draw
+    void onlyAnSvgThatDrawsQuicklyIsKept_data()
+    {
+        QTest::addColumn<QByteArray>("svg");
+        QTest::addColumn<bool>("kept");
+        auto document = [](const QByteArray& content) {
+            return QByteArray("<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' xmlns:s='http://www.w3.org/2000/svg' width='8' height='8'>" + content + "</svg>");
+        };
+        auto nestedUse = [](const int levels) {
+            QByteArray content = "<g id='l0'><rect width='8' height='8'/></g>";
+            for (int level = 1; level <= levels; ++level) {
+                content += "<g id='l" + QByteArray::number(level) + "'>" + QByteArray("<use xlink:href='#l" + QByteArray::number(level - 1) + "'/>").repeated(10) + "</g>";
+            }
+            return content;
+        };
+        QTest::newRow("shapes") << splitSvg() << true;
+        QTest::newRow("a symbol used often") << document("<defs><path id='t' d='M0 0L8 8'/></defs>" + QByteArray("<use xlink:href='#t'/>").repeated(200)) << true;
+        QTest::newRow("a use of nothing") << document("<use href='#gone'/>") << true;
+        QTest::newRow("shallow nesting") << document(nestedUse(2)) << true;
+        QTest::newRow("deep nesting") << document(nestedUse(7)) << false;
+        QTest::newRow("deep nesting by xml:id") << document(nestedUse(7).replace("<g id=", "<g xml:id=")) << false;
+        QTest::newRow("deep nesting by padded links") << document(nestedUse(7).replace("'/>", " '/>")) << false;
+        QTest::newRow("deep nesting by the first of two links") << document(nestedUse(7).replace("<use ", "<use href='#gone' ")) << false;
+        QTest::newRow("deep nesting by the last of two links") << document(nestedUse(7).replace("'/>", "' href='#gone'/>")) << false;
+        QTest::newRow("a long stylesheet over nested groups") << document("<style>" + QByteArray("z g{}").repeated(2000) + "</style>" + QByteArray("<g>").repeated(300)
+                                                                          + QByteArray("</g>").repeated(300))
+                                                              << false;
+        QTest::newRow("a short stylesheet") << document("<style>.a{fill:red}</style>" + QByteArray("<g><path class='a' d='M0 0L8 8'/></g>").repeated(200)) << true;
+        QTest::newRow("a use of itself") << document("<g id='a'><use href='#a'/></g>") << false;
+        QTest::newRow("a filter") << document("<filter id='f'/><rect filter='url(#f)' width='8' height='8'/>") << false;
+        QTest::newRow("a filter under a prefix") << document("<s:filter id='f'/>") << false;
+        QTest::newRow("a mask") << document("<mask id='m'/>") << false;
+        QTest::newRow("a pattern") << document("<pattern id='p'/>") << false;
+        QTest::newRow("a marker") << document("<marker id='m'/>") << false;
+        QTest::newRow("dashes") << document("<path stroke-dasharray='.01' d='M0 0L8 8'/>") << false;
+        QTest::newRow("dashes in a style") << document("<path style='stroke:red;stroke-dasharray:.01' d='M0 0L8 8'/>") << false;
+        QTest::newRow("dashes in a stylesheet") << document("<style>path{stroke-dasharray:.01}</style>") << false;
+        QTest::newRow("dashes spelled with an escape") << document("<style>path{stroke-d\\61sharray:.01}</style>") << false;
+        QTest::newRow("no dashes, as Inkscape writes it") << document("<path style='stroke:red;stroke-dasharray:none;stroke-opacity:1' stroke-dasharray='none' d='M0 0L8 8'/>") << true;
+    }
+
+    void onlyAnSvgThatDrawsQuicklyIsKept()
+    {
+        QFETCH(QByteArray, svg);
+        QFETCH(bool, kept);
+        QVERIFY(TMapLabel::standsAlone(svg));
+        QCOMPARE(TMapLabel::drawsQuickly(svg), kept);
+        QCOMPARE(TMapLabel::usableSvg(svg), kept);
+    }
+
+    void aLoadedLabelsSvgMayNotBeSlowToDraw()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        TMap* map = mpHost->mpMap.data();
+        const int areaId = map->mpRoomDB->addArea(qsl("slow labels"));
+        QVERIFY(areaId > 0);
+        const int roomId = map->createNewRoomID();
+        QVERIFY(map->addRoom(roomId));
+        QVERIFY(map->mpRoomDB->getRoom(roomId)->setArea(areaId));
+        TMapLabel label;
+        label.size = QSizeF(2, 2);
+        label.pix = QPixmap(4, 4);
+        label.pix.fill(Qt::red);
+        label.svg = "<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><filter id='f'/><rect width='8' height='8'/></svg>";
+        label.name = qsl("slow");
+        map->mpRoomDB->getArea(areaId)->mMapLabels.insert(0, label);
+        const QString datPath = dir.filePath(qsl("map.dat"));
+        QVERIFY(mpHost->saveMapFile(datPath));
+        const QString jsonPath = dir.filePath(qsl("map.json"));
+        QVERIFY(map->writeJsonMapFile(jsonPath).first);
+
+        auto check = [&](const char* format) {
+            const TMapLabel loaded = map->mpRoomDB->getArea(areaId)->mMapLabels.value(0);
+            QVERIFY2(loaded.svg.isEmpty(), format);
+            QVERIFY2(!loaded.pix.isNull(), format);
+            QCOMPARE(loaded.name, qsl("slow"));
+        };
+        QVERIFY(map->restore(datPath));
+        check("binary");
+        QVERIFY(map->readJsonMapFile(jsonPath).first);
+        check("JSON");
+    }
+
+    void aLoadedLabelsPictureMayNotBeAnSvg()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        TMap* map = mpHost->mpMap.data();
+        const int areaId = map->mpRoomDB->addArea(qsl("SVG as a picture"));
+        QVERIFY(areaId > 0);
+        const int roomId = map->createNewRoomID();
+        QVERIFY(map->addRoom(roomId));
+        QVERIFY(map->mpRoomDB->getRoom(roomId)->setArea(areaId));
+        TMapLabel label;
+        label.size = QSizeF(2, 2);
+        label.pix = QPixmap(7, 9);
+        label.pix.fill(QColor(1, 2, 3));
+        map->mpRoomDB->getArea(areaId)->mMapLabels.insert(0, label);
+        const QString jsonPath = dir.filePath(qsl("map.json"));
+        QVERIFY(map->writeJsonMapFile(jsonPath).first);
+
+        QFile file(jsonPath);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QJsonObject saved = QJsonDocument::fromJson(file.readAll()).object();
+        file.close();
+        QJsonArray areas = saved.value(qsl("areas")).toArray();
+        bool found = false;
+        for (qsizetype i = 0; i < areas.size(); ++i) {
+            QJsonObject area = areas.at(i).toObject();
+            if (area.value(qsl("id")).toInt() != areaId) {
+                continue;
+            }
+            QJsonArray labels = area.value(qsl("labels")).toArray();
+            QJsonObject saidToBePng = labels.at(0).toObject();
+            QVERIFY(saidToBePng.contains(qsl("image")));
+            saidToBePng.insert(qsl("image"), QJsonArray{QString::fromLatin1(splitSvg().toBase64())});
+            labels.replace(0, saidToBePng);
+            area.insert(qsl("labels"), labels);
+            areas.replace(i, area);
+            found = true;
+        }
+        QVERIFY(found);
+        saved.insert(qsl("areas"), areas);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(QJsonDocument(saved).toJson());
+        file.close();
+
+        QVERIFY(map->readJsonMapFile(jsonPath).first);
+        QVERIFY(map->mpRoomDB->getArea(areaId)->mMapLabels.contains(0));
+        QVERIFY(map->mpRoomDB->getArea(areaId)->mMapLabels.value(0).pix.isNull());
     }
 
     // Zoomed in, a few labels on screen can together outgrow the cache's

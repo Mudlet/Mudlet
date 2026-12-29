@@ -67,7 +67,6 @@
 #include <QSet>
 #include <QStringEncoder>
 #include <QStringMatcher>
-#include <QSvgRenderer>
 #include <QVector>
 #ifdef QT_TEXTTOSPEECH_LIB
 #include <QTextToSpeech>
@@ -1379,7 +1378,7 @@ int TLuaInterpreter::setMapLabelHoverImage(lua_State* L)
             if (QFile file(imagePath); file.open(QIODevice::ReadOnly)) {
                 svg = file.readAll();
             }
-            if (!TMapLabel::standsAlone(svg) || !QSvgRenderer(svg).isValid()) {
+            if (!TMapLabel::usableSvg(svg)) {
                 svg.clear();
             }
         }
