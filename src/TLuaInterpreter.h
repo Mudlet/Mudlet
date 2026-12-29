@@ -667,6 +667,8 @@ public:
     static int loadReplay(lua_State*);
     static int loadRawFile(lua_State*);
     static int setBold(lua_State*);
+    static int setSilenced(lua_State*);
+    static int getSilenced(lua_State*);
     static int setItalics(lua_State*);
     static int setReverse(lua_State*);
     static int setOverline(lua_State*);

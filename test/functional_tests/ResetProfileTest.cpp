@@ -293,6 +293,15 @@ private slots:
     QCOMPARE(countTempTriggers(), baseline);
   }
 
+  void test_silencingIsOffAfterReset() {
+    QVERIFY(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("setSilenced(true)")));
+    QVERIFY(mpHost->mainConsoleModel().mFormatCurrent.isSilenced());
+
+    performReset();
+
+    QVERIFY(!mpHost->mainConsoleModel().mFormatCurrent.isSilenced());
+  }
+
   void test_tempAliasesRemovedAfterReset() {
     int id =
         mpHost->mLuaInterpreter.startTempAlias(qsl("^test_alias$"), qsl(""));

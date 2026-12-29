@@ -1596,6 +1596,16 @@ local processedEchoToHTML = function(t, reset)
   return table.concat(parts)
 end
 
+-- resetFormat() turns silencing off, which a write inside setSilenced(true) must keep
+local function resetFormatKeepingSilence(window)
+  local silenced = getSilenced(window)
+  local reset, resetError = resetFormat(window)
+  if silenced then
+    setSilenced(window, true)
+  end
+  return reset, resetError
+end
+
 --- Generic color echo and insert function (allowing hecho, decho, cecho, hinsertText, dinsertText and cinsertText).
 ---
 --- @param style Hex, Decimal or Color
@@ -1674,7 +1684,7 @@ function xEcho(style, func, ...)
     local result = processedEchoToHTML(t, reset)
     return echo(win, result)
   else
-    local reset, resetError = resetFormat(win)
+    local reset, resetError = resetFormatKeepingSilence(win)
     if not reset then
       return nil, resetError
     end
@@ -1711,7 +1721,7 @@ function xEcho(style, func, ...)
       elseif v == "\27overlineoff" then
         setOverline(win, false)
       elseif v == "\27reset" then
-        resetFormat(win)
+        resetFormatKeepingSilence(win)
       else
         if plain then
           _G[func](win, v)
@@ -1737,7 +1747,7 @@ function xEcho(style, func, ...)
         end
       end
     end
-    resetFormat(win)
+    resetFormatKeepingSilence(win)
     return true
   end
 end
@@ -1793,6 +1803,61 @@ end
 function cecho(...)
   return xEcho("Color", "echo", ...)
 end
+
+
+-- Builds a function that writes one text to the main console with setSilenced() on, then puts
+-- silencing back as it was, even when the write raises an error
+local function silentWriter(name, write)
+  return function(...)
+    local count = select("#", ...)
+    if count ~= 1 then
+      error(string.format("%s: exactly one argument expected, got %d!", name, count), 2)
+    end
+    local text = ...
+    if type(text) == "number" then
+      text = tostring(text)
+    elseif type(text) ~= "string" then
+      error(string.format("%s: bad argument #1 type (text as string expected, got %s!)", name, type(text)), 2)
+    end
+    -- setSilenced() also changes the selection, which is not what is being written, and an event
+    -- handler the write runs can make a new one
+    deselect()
+    local wasSilenced = getSilenced()
+    setSilenced(true)
+    local ok, err = pcall(_G[write], text)
+    deselect()
+    setSilenced(wasSilenced)
+    if not ok then
+      error(err, 0)
+    end
+    return true
+  end
+end
+
+--- Echoes text to the main console without a screen reader announcement, keeping the text in the buffer.
+--- Clears the main console's selection, as cecho() does.
+--- @param text string or number to display; accepts exactly one argument
+--- @return true
+--- @see setSilenced
+silentEcho = silentWriter("silentEcho", "echo")
+
+--- cecho() to the main console without a screen reader announcement, keeping the text in the buffer.
+--- @param text string or number to display; accepts exactly one argument
+--- @return true
+--- @see silentEcho
+silentCecho = silentWriter("silentCecho", "cecho")
+
+--- decho() to the main console without a screen reader announcement, keeping the text in the buffer.
+--- @param text string or number to display; accepts exactly one argument
+--- @return true
+--- @see silentEcho
+silentDecho = silentWriter("silentDecho", "decho")
+
+--- hecho() to the main console without a screen reader announcement, keeping the text in the buffer.
+--- @param text string or number to display; accepts exactly one argument
+--- @return true
+--- @see silentEcho
+silentHecho = silentWriter("silentHecho", "hecho")
 
 
 --- Inserts string with embedded hex color information.
@@ -2586,7 +2651,7 @@ function suffix(what, func, fgc, bgc, window)
   if fgc then fg(window,fgc) end
   if bgc then bg(window,bgc) end
   func(window,what)
-  resetFormat(window)
+  resetFormatKeepingSilence(window)
 end
 
 
@@ -2609,7 +2674,7 @@ function prefix(what, func, fgc, bgc, window)
   if fgc then fg(window,fgc) end
   if bgc then bg(window,bgc) end
   func(window,what)
-  resetFormat(window)
+  resetFormatKeepingSilence(window)
 end
 
 --- Moves the cursor in the given window up a specified number of lines
