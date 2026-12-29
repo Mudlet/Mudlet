@@ -260,6 +260,25 @@ private slots:
         QVERIFY2(pT->isActive(), "the alias stayed off after its command was fixed");
     }
 
+    void test_aNewAliasRepairedWithALoopingCommandStaysOff()
+    {
+        TAlias* pT = addAlias(qsl("qaRepairedLoopAlias"), qsl("^qarepairedloop"));
+        QVERIFY(pT);
+        setCode(qsl("echo(\"typed\""));
+        save();
+        QVERIFY(!pT->state());
+
+        setCode(qsl("echo(\"typed\")"));
+        mpEditor->mpAliasMainArea->lineEdit_alias_command->setText(qsl("qarepairedloop again"));
+        save();
+        QVERIFY(pT->state());
+        QVERIFY2(!pT->isActive(), "an alias whose command was refused was switched on");
+
+        mpEditor->mpAliasMainArea->lineEdit_alias_command->setText(qsl("say hello"));
+        save();
+        QVERIFY2(pT->isActive(), "the alias stayed off after its command was fixed");
+    }
+
     void test_aTimerAnErrorStoppedRunsAgainOnceFixed()
     {
         TTimer* pT = addTimer(qsl("qaRepairedTimer"));
