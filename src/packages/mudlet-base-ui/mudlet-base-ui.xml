@@ -2614,8 +2614,8 @@ local function fitDockWidth()
   refitChatWelcome()
 end
 
--- Answers both a resize and sysMainWindowClassChanged: a resize can take the
--- main window into another size class, and the class can change without a resize
+-- Answers a resize, a main console font change and sysMainWindowClassChanged: a
+-- resize can take the main window into another size class, and the class can change without a resize
 -- (a frontend that scales Mudlet's pixels can change how many it gives a logical one)
 function BaseUI.fitDock()
   if BaseUI.laidOutCompact or BaseUI.compactWindow() then
@@ -2633,6 +2633,13 @@ end
 function BaseUI.windowResized()
   BaseUI.fitDock()
   BaseUI.fitWrap()
+end
+
+-- the dock and the wrap are both measured in columns of the main console's text
+function BaseUI.fontChanged(_, console)
+  if console == "main" then
+    BaseUI.windowResized()
+  end
 end
 
 function BaseUI.build()
@@ -4113,6 +4120,7 @@ onEvent("sysDataSendRequest", "BaseUI.noteCommandSent")
 onEvent("AdjustableContainerRepositionFinish", "BaseUI.sectionDropped")
 onEvent("sysWindowResizeEvent", "BaseUI.windowResized")
 onEvent("sysMainWindowClassChanged", "BaseUI.windowResized")
+onEvent("sysFontChangeEvent", "BaseUI.fontChanged")
 onEvent("sysServerGuiInstalled", "BaseUI.standAside")
 onEvent("sysUninstallPackage", "BaseUI.packageRemoved")
 onEvent("sysInstallPackage", "BaseUI.mapperInstalled")
