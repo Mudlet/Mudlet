@@ -7545,7 +7545,8 @@ void Host::hideMudletsVariables()
     // remember which users' saved variables shouldn't be hidden: every one not
     // hidden as Mudlet's own, the ones the user hid included
     QVector<QString> unhideSavedVars;
-    for (const auto& variable : std::as_const(varUnit->savedVars)) {
+    for (const auto& savedVariable : std::as_const(varUnit->savedVars)) {
+        const QString variable = VarUnit::shortPathOfSavedPath(savedVariable);
         if (!varUnit->hidden.contains(variable)) {
             unhideSavedVars.append(variable);
         }
