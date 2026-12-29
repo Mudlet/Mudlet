@@ -576,7 +576,8 @@ private:
     QString parseGUIUrlFromJSON(const QJsonObject& json);
     bool parseGUIBaseUiDeclinedFromJSON(const QJsonObject& json);
     bool parseGUIUpgradeDeclinedFromJSON(const QJsonObject& json);
-    void downloadAndInstallGUIPackage(const QString& packageName, const QString& fileName, const QString& url, const QString& version);
+    void handleGUIPackageOffer(const GUIPackageOffer& offer, const bool upgradeDeclined);
+    void downloadAndInstallGUIPackage(const GUIPackageOffer& offer);
     void startNextGUIPackageDownload();
     void installDownloadedGUIPackage(const QString& packagePath, const QString& packageVersion);
     void handleGUIPackageInstallationAndUpgrade(QJsonDocument document);

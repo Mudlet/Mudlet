@@ -1215,14 +1215,11 @@ end)
 describe("Tests the Client.GUI package offer", function()
 
   -- A game may send Client.GUI as JSON, or as the raw telnet form of a version
-  -- and a URL on two lines. Most offers here only have to reach the
-  -- downloader, so offerUrl() is one nothing answers: the harness's fixture
-  -- server 404s it when it started one, a closed port refuses it when it did not.
-  local httpPort = os.getenv("MUDLET_TEST_HTTP_PORT")
-
+  -- and a URL on two lines. Most offers here only have to reach the downloader,
+  -- so offerUrl() is a file that is not there. It is not an http: URL because a
+  -- WebAssembly build settles those only once the whole run is over.
   local function offerUrl(packageName)
-    local port = (httpPort and httpPort ~= "" and httpPort) or "1"
-    return "http://127.0.0.1:" .. port .. "/not-served/" .. packageName .. ".mpackage"
+    return "file:///mudlet-spec-not-served/" .. packageName .. ".mpackage"
   end
 
   local function displayedSince(mark)
@@ -1603,6 +1600,28 @@ describe("Tests the Client.GUI package offer", function()
     assert.same({first, second, third}, result.guis, displayedSince(result.mark))
     assert.is_truthy(shownSince(result.mark, "Package download failed from '" .. offerUrl("mudlet-spec-missinggui") .. "'"), displayedSince(result.mark))
     assert.is_falsy(shownSince(result.mark, "Package download cancelled"), displayedSince(result.mark))
+  end)
+
+  it("keeps an installed Client.GUI package until its upgrade's turn to download comes", function()
+    local upgraded, other = "mudlet-spec-waitinggui", "mudlet-spec-busygui"
+    local source = getMudletHomeDir() .. "/mudlet-spec-servedgui-source/"
+    finally(cleanUpServedGuis)
+    assert.same({upgraded}, offerServedGui(upgraded, minimalGuiPackage, "1").guis)
+
+    local keptWhileWaiting
+    local result = offerServedGui(other, minimalGuiPackage, "2", function()
+      feedTelnet('<T_IAC><T_SB><O_GMCP>Client.GUI {"version": "3", "url": "' .. writeServedGui(source .. upgraded .. ".xml", minimalGuiPackage) .. '"}<T_IAC><T_SE>')
+      keptWhileWaiting = table.contains(getPackages(), upgraded)
+    end)
+    assert.is_true(keptWhileWaiting, "the working interface was removed before its upgrade could download")
+    for _ = 1, 300 do
+      if #result.installs == 2 then
+        break
+      end
+      pumpEvents(50)
+    end
+    assert.same({other, upgraded}, result.guis, displayedSince(result.mark))
+    assert.is_truthy(shownSince(result.mark, "Upgrading the GUI to new version '3'"), displayedSince(result.mark))
   end)
 
   -- installing runs the package's scripts, and an offer handled meanwhile must
