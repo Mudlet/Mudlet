@@ -35,6 +35,36 @@
 #include "mudlet.h"
 #include "uiDesign.h"
 
+#if defined(Q_OS_MACOS)
+#include <QCommonStyle>
+#include <QFile>
+#include <QPointer>
+#include <QProxyStyle>
+#include <QScrollBar>
+#include <QSet>
+
+#include "Host.h"
+#include "TMainConsole.h"
+#endif
+
+#if defined(Q_OS_MACOS)
+class ConsolePalettePolishStyle : public QCommonStyle
+{
+public:
+    ConsolePalettePolishStyle() { setObjectName(qsl("macos")); }
+
+    void polish(QPalette& palette) override
+    {
+        ++mPolishes;
+        mInputPalette = palette;
+        palette.setColor(QPalette::Window, Qt::magenta);
+    }
+
+    int mPolishes = 0;
+    QPalette mInputPalette;
+};
+#endif
+
 class SystemAppearanceTest : public QObject
 {
     Q_OBJECT
@@ -70,6 +100,43 @@ private:
         const qreal scale = shot.devicePixelRatio();
         return shot.toImage().pixelColor(qRound(3 * scale), qRound((pShell->height() - 3) * scale));
     }
+
+#if defined(Q_OS_MACOS)
+    QSet<QProxyStyle*> mConsoleStyles;
+
+    bool eventFilter(QObject* pWatched, QEvent* pEvent) override
+    {
+        // Capture the console's proxy before a parent's QSS wraps it.
+        if (pEvent->type() == QEvent::StyleChange) {
+            if (auto* pBar = qobject_cast<QScrollBar*>(pWatched); pBar && pBar->testAttribute(Qt::WA_SetStyle)) {
+                if (auto* pProxy = qobject_cast<QProxyStyle*>(pBar->style())) {
+                    mConsoleStyles.insert(pProxy);
+                }
+            }
+        }
+        return QObject::eventFilter(pWatched, pEvent);
+    }
+
+    static TMainConsole* openOfflineConsole(const QString& profile)
+    {
+        const QString history = MudletApp::getMudletPath(enums::profileXmlFilesPath, profile);
+        QFile xml(history + qsl("/2020-01-01#00-00-00.xml"));
+        if (!xml.exists()) {
+            constexpr auto contents = QByteArrayView("<!DOCTYPE MudletPackage>\n<MudletPackage version=\"1.001\"><HostPackage><Host/></HostPackage></MudletPackage>\n");
+            if (!QDir().mkpath(history) || !xml.open(QIODevice::NewOnly | QIODevice::WriteOnly) || xml.write(contents.data(), contents.size()) != contents.size()) {
+                return nullptr;
+            }
+            xml.close();
+        }
+        auto* pMudlet = mudlet::self();
+        auto* pHost = pMudlet->loadProfile(profile, false);
+        if (!pHost || !pHost->mLoadedOk) {
+            return nullptr;
+        }
+        pMudlet->slot_connectionDialogueFinished(profile, false);
+        return pHost->mainConsoleView();
+    }
+#endif
 
 private slots:
     void initTestCase()
@@ -283,6 +350,87 @@ private slots:
         QCOMPARE(appearance.size(), 2);
         verifyAppearance(enums::systemSetting, false);
     }
+#if defined(Q_OS_MACOS)
+    void test_theSharedNativeConsoleStyleFollowsEffectiveAppearance()
+    {
+        auto* pMudlet = mudlet::self();
+        QVERIFY(!pMudlet->getActiveHost());
+        reportScheme(Qt::ColorScheme::Dark);
+        TestPixels::settle();
+        QVERIFY(MudletApp::darkMode());
+        reportScheme(Qt::ColorScheme::Light);
+        TestPixels::settle();
+        QVERIFY(!MudletApp::darkMode());
+
+        const QString first = qsl("ScrollbarAlpha");
+        const QString second = qsl("ScrollbarBeta");
+        pMudlet->setStorePasswordsSecurely(false);
+        qApp->installEventFilter(this);
+        const QPointer<TMainConsole> pFirst = openOfflineConsole(first);
+        const QPointer<TMainConsole> pSecond = openOfflineConsole(second);
+        qApp->removeEventFilter(this);
+        QVERIFY(pFirst && pSecond);
+        QCOMPARE(mConsoleStyles.size(), 1);
+        auto* pProxy = *mConsoleStyles.constBegin();
+        auto* pBase = new ConsolePalettePolishStyle;
+        pProxy->setBaseStyle(pBase);
+
+        pMudlet->setAppearance(enums::light);
+        pMudlet->setAppearance(enums::systemSetting);
+        QCOMPARE(pBase->mPolishes, 0);
+
+        reportScheme(Qt::ColorScheme::Dark);
+        reportScheme(Qt::ColorScheme::Dark);
+        QCOMPARE(pBase->mPolishes, 0);
+        TestPixels::settle();
+        QCOMPARE(pBase->mPolishes, 1);
+        QCOMPARE(qApp->palette(), pBase->mInputPalette);
+
+        reportScheme(Qt::ColorScheme::Dark);
+        reportScheme(Qt::ColorScheme::Light);
+        reportScheme(Qt::ColorScheme::Dark);
+        TestPixels::settle();
+        QCOMPARE(pBase->mPolishes, 1);
+
+        reportScheme(Qt::ColorScheme::Light);
+        TestPixels::settle();
+        QCOMPARE(pBase->mPolishes, 2);
+        reportScheme(Qt::ColorScheme::Dark);
+        TestPixels::settle();
+        QCOMPARE(pBase->mPolishes, 3);
+
+        pMudlet->setAppearance(enums::dark);
+        QCOMPARE(pBase->mPolishes, 3);
+        pMudlet->setAppearance(enums::light);
+        QCOMPARE(pBase->mPolishes, 4);
+        pMudlet->setAppearance(enums::dark);
+        QCOMPARE(pBase->mPolishes, 5);
+        pMudlet->setAppearance(enums::light);
+        pMudlet->setAppearance(enums::systemSetting);
+        QCOMPARE(pBase->mPolishes, 6);
+
+        pMudlet->slot_closeProfileByName(first);
+        pMudlet->slot_closeProfileByName(second);
+        QTRY_VERIFY(pFirst.isNull() && pSecond.isNull());
+        QVERIFY(!pMudlet->getActiveHost());
+        reportScheme(Qt::ColorScheme::Dark);
+        TestPixels::settle();
+        QCOMPARE(pBase->mPolishes, 7);
+
+        mConsoleStyles.clear();
+        qApp->installEventFilter(this);
+        auto* pReopened = openOfflineConsole(first);
+        qApp->removeEventFilter(this);
+        QVERIFY(pReopened);
+        QCOMPARE(mConsoleStyles, QSet<QProxyStyle*>{pProxy});
+        QCOMPARE(pProxy->baseStyle(), pBase);
+
+        pBase->setObjectName(qsl("fusion"));
+        reportScheme(Qt::ColorScheme::Light);
+        TestPixels::settle();
+        QCOMPARE(pBase->mPolishes, 7);
+    }
+#endif
 };
 
 MUDLET_GROUPED_TEST_MAIN(SystemAppearanceTest)

@@ -188,6 +188,10 @@ public:
     // False only when a scale failed; no source or an unsized widget defers to the next resize
     bool updateWindowBackgroundCoverPixmap();
     static QRect coverSourceRect(const QSize& sourceSize, const QSize& targetSize);
+
+#if defined(Q_OS_MACOS)
+    static void refreshNativeScrollBarAppearance();
+#endif
     void setBorderColor(const QColor&);
     QColor borderColor() const { return mBorderColor; }
     void lowerMainDisplay();

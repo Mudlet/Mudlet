@@ -146,10 +146,14 @@ private:
     }
 };
 
+ConsoleScrollBarStyle* spConsoleScrollBarStyle = nullptr;
+
 QStyle* consoleScrollBarStyle()
 {
-    static auto* pStyle = new ConsoleScrollBarStyle;
-    return pStyle;
+    if (!spConsoleScrollBarStyle) {
+        spConsoleScrollBarStyle = new ConsoleScrollBarStyle;
+    }
+    return spConsoleScrollBarStyle;
 }
 
 // None for the main console, which uses Host's so the trigger pipeline runs without a view
@@ -207,6 +211,17 @@ void setCommandLinePalette(TCommandLine* pCommandLine, const QPalette& palette)
     pStyle->polish(pViewport);
 }
 } // namespace
+
+#if defined(Q_OS_MACOS)
+void TConsole::refreshNativeScrollBarAppearance()
+{
+    if (spConsoleScrollBarStyle && !spConsoleScrollBarStyle->baseStyle()->objectName().compare(qsl("macos"), Qt::CaseInsensitive)) {
+        // Qt's macOS style clears its cached Cocoa controls in the palette overload.
+        QPalette palette = QApplication::palette();
+        spConsoleScrollBarStyle->polish(palette);
+    }
+}
+#endif
 
 // A high-performance text widget with split screen ability for scrolling back
 // Contains two TTextEdits, and is backed by a TBuffer
