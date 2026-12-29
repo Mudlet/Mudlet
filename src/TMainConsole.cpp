@@ -29,6 +29,7 @@
 
 #include "EAction.h"
 #include "Host.h"
+#include "HostDialogs.h"
 #include "TAction.h"
 #include "TCommandLine.h"
 #include "TDebug.h"
@@ -48,6 +49,7 @@
 #include "TTextEdit.h"
 #include "TToolBar.h"
 #include "dlgMapper.h"
+#include "dlgTriggerEditor.h"
 #include "mudlet.h"
 #include "GifTracker.h"
 #include "TriggerMatchPool.h"
@@ -5011,6 +5013,10 @@ void TMainConsole::closeEvent(QCloseEvent* event)
             pHost->resumeServerWrapFlush();
         }
     });
+    // A closed editor saved its edits as it closed
+    if (auto* pDialogs = HostDialogs::find(mpHost); pDialogs && pDialogs->mpEditorDialog && pDialogs->mpEditorDialog->isVisible()) {
+        pDialogs->mpEditorDialog->saveUnsavedEdits();
+    }
     TEvent conCloseEvent{};
     conCloseEvent.mArgumentList.append(qsl("sysExitEvent"));
     conCloseEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);

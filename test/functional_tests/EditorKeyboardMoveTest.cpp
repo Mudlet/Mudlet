@@ -407,7 +407,9 @@ private slots:
 
         QTest::keyClick(pTree, Qt::Key_Down, Qt::AltModifier);
 
-        QCOMPARE(aliasNames(), before);
+        QStringList renamed = before;
+        renamed.first() = qsl("kbAliasTwoRenamed");
+        QCOMPARE(aliasNames(), renamed);
         QCOMPARE(pCommandField->text(), qsl("kbAliasTwo"));
         QCOMPARE(mpEditor->mpAliasMainArea->lineEdit_alias_name->text(), qsl("kbAliasTwoRenamed"));
 
