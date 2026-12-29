@@ -339,6 +339,15 @@ public:
     QString mServerPackage;
     // recorded as Host::mServerGUI_Package_version only once the download installs
     QString mServerPackageVersion;
+    struct GUIPackageOffer
+    {
+        QString packageName;
+        QString fileName;
+        QString url;
+        QString version;
+    };
+    // offers made while another package was downloading
+    QList<GUIPackageOffer> mWaitingGUIPackages;
     QString mProfileName;
 
 
@@ -567,7 +576,8 @@ private:
     QString parseGUIUrlFromJSON(const QJsonObject& json);
     bool parseGUIBaseUiDeclinedFromJSON(const QJsonObject& json);
     bool parseGUIUpgradeDeclinedFromJSON(const QJsonObject& json);
-    void downloadAndInstallGUIPackage(const QString& packageName, const QString& fileName, const QString& url);
+    void downloadAndInstallGUIPackage(const QString& packageName, const QString& fileName, const QString& url, const QString& version);
+    void startNextGUIPackageDownload();
     void installDownloadedGUIPackage(const QString& packagePath, const QString& packageVersion);
     void handleGUIPackageInstallationAndUpgrade(QJsonDocument document);
 

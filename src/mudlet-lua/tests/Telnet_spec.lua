@@ -1247,7 +1247,7 @@ describe("Tests the Client.GUI package offer", function()
     assert.is_true(ok, "start the suite with --offline, see the tests README - feedTelnet said: " .. tostring(msg))
     if downloadStarted(mark, packageName) then
       -- the download the offer started is this test's to finish: the next offer
-      -- aborts a reply still in flight, and the failure message would otherwise
+      -- waits for a reply still in flight, and the failure message would otherwise
       -- land in a later test's window
       local drained = false
       for _ = 1, 150 do
@@ -1327,6 +1327,20 @@ describe("Tests the Client.GUI package offer", function()
     end
   end
 
+  -- writes content into the file and answers the file: URL a game would offer it at
+  local function writeServedGui(served, content)
+    local file = io.open(served, "wb")
+    assert.is_not_nil(file, "could not write " .. served)
+    file:write(content)
+    file:close()
+    local path = served:gsub("\\", "/"):gsub("[%%#%?%s]", function(character) return string.format("%%%02X", character:byte()) end)
+    -- A Windows path starts with its drive letter, which Qt would read as the URL's host
+    if path:sub(1, 1) ~= "/" then
+      path = "/" .. path
+    end
+    return "file://" .. path
+  end
+
   -- serves content as name.xml from a file: URL, offers it as the game's
   -- interface at this version and waits for the download to be settled one way
   -- or the other. afterOffer, if given, runs straight after the offer. The test
@@ -1373,16 +1387,7 @@ describe("Tests the Client.GUI package offer", function()
     if lfs.attributes(source, "mode") ~= "directory" then
       assert(lfs.mkdir(source))
     end
-    local file = io.open(served, "wb")
-    assert.is_not_nil(file, "could not write " .. served)
-    file:write(content)
-    file:close()
-    local path = served:gsub("\\", "/"):gsub("[%%#%?%s]", function(character) return string.format("%%%02X", character:byte()) end)
-    -- A Windows path starts with its drive letter, which Qt would read as the URL's host
-    if path:sub(1, 1) ~= "/" then
-      path = "/" .. path
-    end
-    local url = "file://" .. path
+    local url = writeServedGui(served, content)
 
     -- while a profile save runs, installPackage() postpones the install and
     -- answers true, and an upgrade cannot uninstall the old interface; it gives
@@ -1570,6 +1575,34 @@ describe("Tests the Client.GUI package offer", function()
     end)
     assert.same({name}, result.guis, displayedSince(result.mark))
     assert.same({true}, result.listed, "the interface was announced before it was installed")
+  end)
+
+  it("installs every Client.GUI package a game offers at once, past one that fails", function()
+    local first, second, third = "mudlet-spec-firstgui", "mudlet-spec-secondgui", "mudlet-spec-thirdgui"
+    local source = getMudletHomeDir() .. "/mudlet-spec-servedgui-source/"
+    finally(cleanUpServedGuis)
+    local result = offerServedGui(first, minimalGuiPackage, "1", function()
+      feedTelnet('<T_IAC><T_SB><O_GMCP>Client.GUI {"version": "1", "url": "' .. offerUrl("mudlet-spec-missinggui") .. '"}<T_IAC><T_SE>')
+      for _, name in ipairs({second, third}) do
+        servedGuiCleanups[#servedGuiCleanups + 1] = function()
+          if table.contains(getPackages(), name) then
+            uninstallPackage(name)
+          end
+          os.remove(getMudletHomeDir() .. "/" .. name .. ".xml")
+          os.remove(source .. name .. ".xml")
+        end
+        feedTelnet('<T_IAC><T_SB><O_GMCP>Client.GUI {"version": "2", "url": "' .. writeServedGui(source .. name .. ".xml", minimalGuiPackage) .. '"}<T_IAC><T_SE>')
+      end
+    end)
+    for _ = 1, 300 do
+      if #result.installs == 3 then
+        break
+      end
+      pumpEvents(50)
+    end
+    assert.same({first, second, third}, result.guis, displayedSince(result.mark))
+    assert.is_truthy(shownSince(result.mark, "Package download failed from '" .. offerUrl("mudlet-spec-missinggui") .. "'"), displayedSince(result.mark))
+    assert.is_falsy(shownSince(result.mark, "Package download cancelled"), displayedSince(result.mark))
   end)
 
   -- installing runs the package's scripts, and an offer handled meanwhile must

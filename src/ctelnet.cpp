@@ -2783,6 +2783,8 @@ void cTelnet::slot_replyFinished(QNetworkReply* reply)
         reply->deleteLater();
     } else {
         emit signal_packageDownloadFinished();
+        // Queued: the same package offered again aborts this reply on its way to starting its own download
+        QMetaObject::invokeMethod(this, &cTelnet::startNextGUIPackageDownload, Qt::QueuedConnection);
 
         // don't process if download was aborted
         if (reply->error() != QNetworkReply::NoError) {
@@ -5056,8 +5058,7 @@ void cTelnet::processTelnetCommand(const std::string& telnetCommand)
                 // Check if the package is installed
                 if (!mpHost->mInstalledPackages.contains(packageName)) {
                     // Package is not installed, initiate the download
-                    mServerPackageVersion = version;
-                    downloadAndInstallGUIPackage(packageName, fileName, url);
+                    downloadAndInstallGUIPackage(packageName, fileName, url, version);
                 } else if (mpHost->mServerGUI_Package_version != version) {
                     // Check if the version is different and handle the upgrade
                     postMessage(tr("[ INFO ]  - Upgrading the GUI to new version '%1' from version '%2'\n"
@@ -5069,8 +5070,7 @@ void cTelnet::processTelnetCommand(const std::string& telnetCommand)
                     const bool clearedTheWay = mpHost->uninstallPackage(packageName, enums::PackageModuleType::Package);
                     if (clearedTheWay) {
                         // Download and install the new version
-                        mServerPackageVersion = version;
-                        downloadAndInstallGUIPackage(packageName, fileName, url);
+                        downloadAndInstallGUIPackage(packageName, fileName, url, version);
                     } else {
                         //: %1 is the name of the GUI package the game offered to upgrade
                         postMessage(tr("[ WARN ]  - Could not remove \"%1\" to upgrade it while the profile is being saved. The game will offer the upgrade again.").arg(packageName));
@@ -5429,13 +5429,24 @@ bool cTelnet::parseGUIUpgradeDeclinedFromJSON(const QJsonObject& json)
 }
 
 // Helper function to download and install the GUI package
-void cTelnet::downloadAndInstallGUIPackage(const QString& packageName, const QString& fileName, const QString& url)
+void cTelnet::downloadAndInstallGUIPackage(const QString& packageName, const QString& fileName, const QString& url, const QString& version)
 {
+    const QString packagePath = MudletApp::getMudletPath(enums::profileDataItemPath, mProfileName, fileName);
+    // A game may offer several packages at once, say its interface and a mapper
+    if (mpPackageDownloadReply && mServerPackage != packagePath) {
+        mWaitingGUIPackages.removeIf([&fileName](const GUIPackageOffer& waiting) {
+            return waiting.fileName == fileName;
+        });
+        mWaitingGUIPackages.append({packageName, fileName, url, version});
+        return;
+    }
+
     postMessage(tr("[ INFO ]  - Downloading and installing package '%1'\n"
                    "(url='%2').")
                         .arg(packageName, url));
 
-    mServerPackage = MudletApp::getMudletPath(enums::profileDataItemPath, mProfileName, fileName);
+    mServerPackage = packagePath;
+    mServerPackageVersion = version;
     mpHost->updateProxySettings(mpDownloader);
 
     // Abort any in-flight predecessor while mpPackageDownloadReply still points
@@ -5456,6 +5467,18 @@ void cTelnet::downloadAndInstallGUIPackage(const QString& packageName, const QSt
     // back to slot_cancelPackageDownload(). Keeping the strings here preserves
     // their existing translation context.
     emit signal_packageDownloadStarted(tr("Downloading game GUI from server..."), tr("Cancel"));
+}
+
+void cTelnet::startNextGUIPackageDownload()
+{
+    if (!mpHost->mAcceptServerGUI) {
+        mWaitingGUIPackages.clear();
+    }
+    if (mpPackageDownloadReply || mWaitingGUIPackages.isEmpty()) {
+        return;
+    }
+    const GUIPackageOffer next = mWaitingGUIPackages.takeFirst();
+    downloadAndInstallGUIPackage(next.packageName, next.fileName, next.url, next.version);
 }
 
 // Main logic for handling GUI package installation and upgrades
@@ -5490,8 +5513,7 @@ void cTelnet::handleGUIPackageInstallationAndUpgrade(QJsonDocument document)
     // Check if the package is installed
     if (!mpHost->mInstalledPackages.contains(packageName)) {
         // Package is not installed, initiate the download
-        mServerPackageVersion = version;
-        downloadAndInstallGUIPackage(packageName, fileName, url);
+        downloadAndInstallGUIPackage(packageName, fileName, url, version);
     } else if (mpHost->mServerGUI_Package_version != version && !parseGUIUpgradeDeclinedFromJSON(json)) {
         // Check if the version is different and handle the upgrade
         postMessage(tr("[ INFO ]  - Upgrading the GUI to new version '%1' from version '%2'\n"
@@ -5503,8 +5525,7 @@ void cTelnet::handleGUIPackageInstallationAndUpgrade(QJsonDocument document)
         const bool clearedTheWay = mpHost->uninstallPackage(packageName, enums::PackageModuleType::Package);
         if (clearedTheWay) {
             // Download and install the new version
-            mServerPackageVersion = version;
-            downloadAndInstallGUIPackage(packageName, fileName, url);
+            downloadAndInstallGUIPackage(packageName, fileName, url, version);
         } else {
             //: %1 is the name of the GUI package the game offered to upgrade
             postMessage(tr("[ WARN ]  - Could not remove \"%1\" to upgrade it while the profile is being saved. The game will offer the upgrade again.").arg(packageName));
