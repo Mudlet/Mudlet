@@ -392,13 +392,25 @@ void XMLimport::readLeftOutVariables()
 // under a saved table with none is one the file does not hold.
 static void leaveOutHiddenMembersOfSavedTables(VarUnit* pVarUnit)
 {
+    // Hidden names are not escaped as the saved ones are
+    QSet<QString> savedNames;
+    for (const QString& savedPath : std::as_const(pVarUnit->savedVars)) {
+        savedNames.insert(VarUnit::shortPathOfSavedPath(savedPath));
+    }
     for (const QString& name : std::as_const(pVarUnit->hiddenByUser)) {
-        if (pVarUnit->savedVars.contains(name)) {
+        if (savedNames.contains(name)) {
             continue;
         }
         for (qsizetype dot = name.indexOf(QLatin1Char('.')); dot != -1; dot = name.indexOf(QLatin1Char('.'), dot + 1)) {
-            if (dot && pVarUnit->savedVars.contains(name.left(dot))) {
-                pVarUnit->leftOutVars.insert(name);
+            if (dot && savedNames.contains(name.left(dot))) {
+                // A global's name is never escaped, and a dot inside a member's key cannot be told from a separator here
+                const qsizetype globalEnd = name.indexOf(QLatin1Char('.'), 1);
+                const qsizetype keyStart = name.lastIndexOf(QLatin1Char('.')) + 1;
+                const QString parentPath = name.left(globalEnd) + name.sliced(globalEnd, keyStart - globalEnd).replace(QLatin1Char('\\'), qsl("\\\\"));
+                // Nor can the number 5 be told from the text "5", so both stay out
+                for (const int keyType : {LUA_TNUMBER, LUA_TSTRING}) {
+                    pVarUnit->leftOutVars.insert(parentPath + VarUnit::savedPathPart(name.sliced(keyStart), keyType));
+                }
                 break;
             }
         }
