@@ -2,15 +2,16 @@
 -- stands aside once that has installed. These specs cover the time in between, when
 -- it must not show itself or take the map, and what follows if nothing installs.
 --
--- The self-test profile has no starter UI, so it is installed here for these
--- specs and taken away again after them.
+-- A new self-test profile comes with the starter UI. One without it has it installed
+-- for these specs and taken away again after them.
 
 describe("Tests the starter UI while a game's own interface downloads", function()
   local packageName = "mudlet-base-ui"
   local gamePackage = "StarterUiSpecGameUI"
   local installedHere = false
   local real, timers, timerCount, mappersMade, gamePackageInstalled, phoneLayout
-  local borders, wrap, msdpEnabled
+  local borders, wrap, msdpEnabled, savedSettings
+  local settingsFile = getMudletHomeDir() .. "/base_ui_settings.lua"
 
   local function waitUntil(condition, timeoutMilliseconds)
     local waited = 0
@@ -95,7 +96,9 @@ describe("Tests the starter UI while a game's own interface downloads", function
     borders, wrap = getBorderSizes(), getWindowWrap("main")
     -- the starter UI switches this on when it is first run
     msdpEnabled = getConfig("enableMSDP")
-    if not packageIsInstalled() then
+    if packageIsInstalled() then
+      savedSettings = table.deepcopy(BaseUI.settings)
+    else
       assert.is_true(waitUntil(waitForProfileSaveToPass, 5000), "a profile save never finished")
       local installed, reason = installPackage(":/packages/mudlet-base-ui/mudlet-base-ui.mpackage")
       assert.is_true(installed, "could not install the starter UI: " .. tostring(reason))
@@ -105,7 +108,13 @@ describe("Tests the starter UI while a game's own interface downloads", function
   end)
 
   teardown(function()
-    -- first, as after_each has left no dock for the uninstall to change these with
+    if savedSettings then
+      -- the profile's own starter UI again, without what these specs replaced
+      BaseUI.uninstall()
+      table.save(settingsFile, savedSettings)
+      assert(loadstring(getScript("Mudlet base UI")))()
+    end
+    -- before the uninstall, as after_each has left no dock for it to change these with
     setConfig("enableMSDP", msdpEnabled)
     setBorderSizes(borders.top, borders.right, borders.bottom, borders.left)
     setWindowWrap("main", wrap)
@@ -121,9 +130,6 @@ describe("Tests the starter UI while a game's own interface downloads", function
   end)
 
   before_each(function()
-    if not installedHere then
-      return
-    end
     timers, timerCount, gamePackageInstalled, phoneLayout = {}, 0, false, false
     -- the waits are 60 and 10 seconds, and a map event looks for the map a pass later
     _G.tempTimer = function(delay, code, ...)
@@ -159,9 +165,6 @@ describe("Tests the starter UI while a game's own interface downloads", function
   end)
 
   after_each(function()
-    if not installedHere then
-      return
-    end
     -- the uninstall in teardown takes down the UI this leaves
     local cleared, reason = pcall(startAfresh)
     for _, name in ipairs({ "tempTimer", "killTimer", "getPackages", "getConfig", "getConnectionInfo", "send", "gmcp", "msdp" }) do
@@ -169,16 +172,6 @@ describe("Tests the starter UI while a game's own interface downloads", function
     end
     assert.is_true(cleared, tostring(reason))
   end)
-
-  local function test(name, code)
-    it(name, function()
-      if not installedHere then
-        pending("the starter UI was already in this profile")
-        return
-      end
-      code()
-    end)
-  end
 
   local arrivals = {
     { "GMCP vitals", function() gmcpVitals("90") end },
@@ -192,7 +185,7 @@ describe("Tests the starter UI while a game's own interface downloads", function
   }
 
   for _, arrival in ipairs(arrivals) do
-    test("builds nothing on " .. arrival[1] .. " until the wait is over", function()
+    it("builds nothing on " .. arrival[1] .. " until the wait is over", function()
       offer()
       arrival[2]()
       assert.is_nil(BaseUI.container)
@@ -203,7 +196,7 @@ describe("Tests the starter UI while a game's own interface downloads", function
     end)
   end
 
-  test("shows the vitals and GMCP chat that came in during the wait", function()
+  it("shows the vitals and GMCP chat that came in during the wait", function()
     offer()
     gmcpVitals("90")
     gmcpVitals("40")
@@ -214,7 +207,7 @@ describe("Tests the starter UI while a game's own interface downloads", function
     assert.are.equal(1, timesInChat("tells", "heldchat"))
   end)
 
-  test("builds nothing after a wait in which nothing to show came in", function()
+  it("builds nothing after a wait in which nothing to show came in", function()
     offer()
     _G.msdp = { HEALTH = "90" }
     raiseEvent("msdp.HEALTH", "msdp.HEALTH")
@@ -222,7 +215,7 @@ describe("Tests the starter UI while a game's own interface downloads", function
     assert.is_nil(BaseUI.container)
   end)
 
-  test("is never built when the game's interface installs", function()
+  it("is never built when the game's interface installs", function()
     offer()
     gmcpVitals("90")
     gmcpChat("heldchat")
@@ -235,7 +228,7 @@ describe("Tests the starter UI while a game's own interface downloads", function
     assert.is_nil(BaseUI.heldChat)
   end)
 
-  test("keeps a dock that is already up, but takes the map only after the wait", function()
+  it("keeps a dock that is already up, but takes the map only after the wait", function()
     BaseUI.mapHasData = function() return false end
     -- a compact window has no map section
     BaseUI.compactWindow = function() return false end
@@ -258,7 +251,7 @@ describe("Tests the starter UI while a game's own interface downloads", function
     assert.are.equal(1, mappersMade)
   end)
 
-  test("is built at once by 'baseui show', with the chat that came in, once", function()
+  it("is built at once by 'baseui show', with the chat that came in, once", function()
     offer()
     gmcpChat("heldchat")
     BaseUI.show()
@@ -269,7 +262,7 @@ describe("Tests the starter UI while a game's own interface downloads", function
     assert.are.equal(1, timesInChat("all", "heldchat"))
   end)
 
-  test("stays away after 'baseui hide' during the wait", function()
+  it("stays away after 'baseui hide' during the wait", function()
     offer()
     gmcpVitals("90")
     BaseUI.hide()
@@ -277,16 +270,18 @@ describe("Tests the starter UI while a game's own interface downloads", function
     assert.is_nil(BaseUI.container)
   end)
 
-  test("forgets what came in when the game disconnects", function()
+  it("forgets what came in when the game disconnects", function()
     offer()
     gmcpVitals("90")
     gmcpChat("heldchat")
     raiseEvent("sysDisconnectionEvent")
+    -- the download goes on
+    assert.is_not_nil(BaseUI.guiInstallPending)
     pass(60)
     assert.is_nil(BaseUI.container)
   end)
 
-  test("does not ask the game for its score during the wait", function()
+  it("does not ask the game for its score during the wait", function()
     local sent = {}
     _G.getConnectionInfo = function() return "localhost", 4000, true end
     _G.send = function(command) sent[#sent + 1] = command end
@@ -299,7 +294,7 @@ describe("Tests the starter UI while a game's own interface downloads", function
   end)
 
   describe("in a phone layout", function()
-    test("is built when an interface that does not fit a phone has installed", function()
+    it("is built when an interface that does not fit a phone has installed", function()
       phoneLayout = true
       offer()
       gmcpVitals("90")
@@ -308,7 +303,7 @@ describe("Tests the starter UI while a game's own interface downloads", function
       assert.is_not_nil(BaseUI.container)
     end)
 
-    test("goes on waiting when the game declines it while its interface downloads", function()
+    it("goes on waiting when the game declines it while its interface downloads", function()
       phoneLayout = true
       offer()
       gmcpVitals("90")
@@ -322,13 +317,15 @@ describe("Tests the starter UI while a game's own interface downloads", function
   -- an upgrade uninstalls the old copy before the new one is downloaded
   describe("standing aside for an interface that is being upgraded", function()
     local function startUpgrade()
+      -- a compact window never shows the dock
+      BaseUI.compactWindow = function() return false end
       gmcpVitals("90")
       BaseUI.standAside("sysServerGuiInstalled", gamePackage)
       raiseEvent("sysUninstallPackage", gamePackage)
       offer()
     end
 
-    test("stays aside until the wait is over, then returns if nothing installed", function()
+    it("stays aside until the wait is over, then returns if nothing installed", function()
       startUpgrade()
       pass(10)
       pass(10)
@@ -340,9 +337,7 @@ describe("Tests the starter UI while a game's own interface downloads", function
       assert.is_true(BaseUI.onScreen())
     end)
 
-    test("stays hidden if the player hid it meanwhile", function()
-      -- a compact window never shows the dock
-      BaseUI.compactWindow = function() return false end
+    it("stays hidden if the player hid it meanwhile", function()
       startUpgrade()
       BaseUI.hide()
       pass(60)
@@ -351,7 +346,7 @@ describe("Tests the starter UI while a game's own interface downloads", function
       assert.is_true(BaseUI.container.hidden)
     end)
 
-    test("stays aside when the game also declines it", function()
+    it("stays aside when the game also declines it", function()
       startUpgrade()
       raiseEvent("sysServerGuiInstalled")
       assert.is_nil(BaseUI.guiInstallPending)
@@ -363,14 +358,14 @@ describe("Tests the starter UI while a game's own interface downloads", function
   end)
 
   describe("does not wait for an offer that installs nothing", function()
-    test("because it has no url or no version", function()
+    it("because it has no url or no version", function()
       offer({ version = "1" })
       assert.is_nil(BaseUI.guiInstallPending)
       offer({ url = "https://example.com/" .. gamePackage .. ".mpackage" })
       assert.is_nil(BaseUI.guiInstallPending)
     end)
 
-    test("because its package is still installed", function()
+    it("because its package is still installed", function()
       gamePackageInstalled = true
       offer({ version = 2, url = "https://example.com/ui/StarterUi.Spec.GameUI.MPACKAGE" })
       assert.is_nil(BaseUI.guiInstallPending)
@@ -378,7 +373,7 @@ describe("Tests the starter UI while a game's own interface downloads", function
       assert.is_not_nil(BaseUI.container)
     end)
 
-    test("nor ends a wait already running for one", function()
+    it("nor ends a wait already running for one", function()
       offer()
       local wait = BaseUI.guiInstallPending
       offer({ version = "1" })
