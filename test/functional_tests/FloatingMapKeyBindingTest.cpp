@@ -28,7 +28,6 @@
 #include <QApplication>
 #include <QDir>
 #include <QDockWidget>
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QToolButton>
 #include <QtTest/QtTest>
@@ -45,13 +44,10 @@
 #include "TMapView.h"
 #include "TMapViewManager.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgMapper.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 class FloatingMapKeyBindingTest : public QObject
 {
@@ -182,8 +178,7 @@ private slots:
 
         mpHost = TestProfile::create(mProfileName, mLocalhost, QString::number(mpServer->serverPort()));
         QVERIFY(mpHost);
-        QSignalSpy connected(&(mpHost->mTelnet), &cTelnet::signal_connected);
-        QVERIFY2(connected.wait(3s), "could not connect to the telnet stub");
+        QVERIFY2(TestProfile::waitForConnection(mpHost), "could not connect to the telnet stub");
         QCOMPARE(runLua(qsl("keyPresses = 0; tempKey(%1, function() keyPresses = keyPresses + 1 end)").arg(static_cast<int>(Qt::Key_F1))), QString());
         QCOMPARE(runLua(qsl("upPresses = 0; tempKey(%1, %2, function() upPresses = upPresses + 1 end)").arg(static_cast<int>(Qt::KeypadModifier)).arg(static_cast<int>(Qt::Key_Up))), QString());
     }

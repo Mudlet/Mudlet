@@ -1933,6 +1933,66 @@ describe("Tests mapper functions against a shared fixture", function()
       assert.is_nil(next(getSpecialExitsSwap(a)))
       deleteRoom(a)
     end)
+
+    it("removing the east exit keeps the custom line, door and weight of a special exit named \"e\" (Issue #13142)", function()
+      local a = createRoomID(); addRoom(a); setRoomArea(a, areaAlpha); setRoomCoordinates(a, 10, 10, 0)
+      local b = createRoomID(); addRoom(b); setRoomArea(b, areaAlpha); setRoomCoordinates(b, 11, 10, 0)
+      local c = createRoomID(); addRoom(c); setRoomArea(c, areaAlpha); setRoomCoordinates(c, 13, 12, 0)
+      assert.is_true(setExit(a, b, "e"))
+      assert.is_true(addSpecialExit(a, c, "e"))
+      assert.is_true(addCustomLine(a, {{11, 12, 0}, {13, 12, 0}}, "e", "dash line", {0, 255, 0}, true))
+      assert.is_true(setDoor(a, "e", 2))
+      assert.is_true(setExitWeight(a, "e", 7))
+
+      assert.is_true(setExit(a, -1, "e"))
+
+      assert.are.equal(-1, getRoomExits(a).east or -1)
+      assert.are.equal(c, getSpecialExitsSwap(a)["e"])
+      assert.is_table(getCustomLines(a)["e"])
+      assert.are.equal(2, getDoors(a)["e"])
+      assert.are.equal(7, getExitWeights(a)["e"])
+      deleteRoom(a); deleteRoom(b); deleteRoom(c)
+    end)
+
+    it("setExit with -1 where there is no east exit keeps the custom line of a special exit named \"e\" (Issue #13142)", function()
+      local a = createRoomID(); addRoom(a); setRoomArea(a, areaAlpha); setRoomCoordinates(a, 10, 14, 0)
+      local b = createRoomID(); addRoom(b); setRoomArea(b, areaAlpha); setRoomCoordinates(b, 11, 14, 0)
+      local c = createRoomID(); addRoom(c); setRoomArea(c, areaAlpha); setRoomCoordinates(c, 12, 14, 0)
+      -- addCustomLine only takes "e" while the room has an east exit, so that exit goes once the line is drawn
+      assert.is_true(setExit(a, b, "e"))
+      assert.is_true(addSpecialExit(a, c, "e"))
+      assert.is_true(addCustomLine(a, {{12, 14, 0}}, "e", "solid line", {0, 255, 0}, false))
+      assert.is_true(setExit(a, -1, "e"))
+      assert.is_table(getCustomLines(a)["e"])
+
+      setExit(a, -1, "e")
+
+      assert.are.equal(c, getSpecialExitsSwap(a)["e"])
+      assert.is_table(getCustomLines(a)["e"])
+      deleteRoom(a); deleteRoom(b); deleteRoom(c)
+    end)
+
+    it("removing the east exit still drops its own custom line, door and weight when no special exit is named \"e\"", function()
+      local a = createRoomID(); addRoom(a); setRoomArea(a, areaAlpha); setRoomCoordinates(a, 10, 16, 0)
+      local b = createRoomID(); addRoom(b); setRoomArea(b, areaAlpha); setRoomCoordinates(b, 11, 16, 0)
+      local c = createRoomID(); addRoom(c); setRoomArea(c, areaAlpha); setRoomCoordinates(c, 13, 18, 0)
+      assert.is_true(setExit(a, b, "e"))
+      assert.is_true(addSpecialExit(a, c, "climb"))
+      assert.is_true(addCustomLine(a, {{11, 16, 0}}, "e", "solid line", {0, 255, 0}, false))
+      assert.is_true(addCustomLine(a, {{13, 18, 0}}, "climb", "solid line", {0, 255, 0}, false))
+      assert.is_true(setDoor(a, "e", 2))
+      assert.is_true(setExitWeight(a, "e", 7))
+      lockExit(a, "e", true)
+
+      assert.is_true(setExit(a, -1, "e"))
+
+      assert.is_nil(getCustomLines(a)["e"])
+      assert.is_table(getCustomLines(a)["climb"])
+      assert.is_nil(getDoors(a)["e"])
+      assert.is_nil(getExitWeights(a)["e"])
+      assert.is_false(hasExitLock(a, "e"))
+      deleteRoom(a); deleteRoom(b); deleteRoom(c)
+    end)
   end)
 
   describe("Tests exit weights", function()
@@ -2866,6 +2926,89 @@ describe("Tests mapper functions against a shared fixture", function()
         assert.is_true(clearMapUserData())
         assert.is_true(waitForPaint(1000))
       end)
+    end)
+  end)
+
+  describe("Tests user data keys and values that contain a NUL", function()
+    local key, otherKey, value = "spec\0nul\0key", "spec\0nul\0other", "before\0after\0"
+
+    it("round-trips through setAreaUserData and getAreaUserData", function()
+      finally(function()
+        clearAreaUserDataItem(areaAlpha, key)
+        clearAreaUserDataItem(areaAlpha, otherKey)
+      end)
+      assert.is_true(setAreaUserData(areaAlpha, key, value))
+      assert.is_true(setAreaUserData(areaAlpha, otherKey, "other"))
+      assert.are.equal(value, getAreaUserData(areaAlpha, key))
+      assert.are.equal("other", getAreaUserData(areaAlpha, otherKey))
+      assert.is_nil(getAreaUserData(areaAlpha, "spec"))
+      assert.are.equal(value, getAllAreaUserData(areaAlpha)[key])
+      assert.is_truthy(table.contains(searchAreaUserData(), key))
+      assert.are.same({value}, searchAreaUserData(key))
+      assert.are.same({areaAlpha}, searchAreaUserData(key, value))
+      assert.is_true(clearAreaUserDataItem(areaAlpha, key))
+      assert.is_nil(getAreaUserData(areaAlpha, key))
+    end)
+
+    it("round-trips through setMapUserData and getMapUserData", function()
+      finally(function()
+        clearMapUserDataItem(key)
+        clearMapUserDataItem(otherKey)
+      end)
+      assert.is_true(setMapUserData(key, value))
+      assert.is_true(setMapUserData(otherKey, "other"))
+      assert.are.equal(value, getMapUserData(key))
+      assert.are.equal("other", getMapUserData(otherKey))
+      assert.is_nil(getMapUserData("spec"))
+      assert.are.equal(value, getAllMapUserData()[key])
+      assert.is_true(clearMapUserDataItem(key))
+      assert.is_nil(getMapUserData(key))
+    end)
+
+    it("round-trips through setRoomUserData and getRoomUserData", function()
+      finally(function()
+        clearRoomUserDataItem(rSandA, key)
+        clearRoomUserDataItem(rSandA, otherKey)
+      end)
+      assert.is_true(setRoomUserData(rSandA, key, value))
+      assert.is_true(setRoomUserData(rSandA, otherKey, "other"))
+      assert.are.equal(value, getRoomUserData(rSandA, key))
+      assert.are.equal("other", getRoomUserData(rSandA, otherKey))
+      assert.are.equal("", getRoomUserData(rSandA, "spec"))
+      assert.are.equal(value, getAllRoomUserData(rSandA)[key])
+      assert.is_truthy(table.contains(getRoomUserDataKeys(rSandA), key))
+      assert.is_truthy(table.contains(searchRoomUserData(), key))
+      assert.are.same({value}, searchRoomUserData(key))
+      assert.are.same({rSandA}, searchRoomUserData(key, value))
+      assert.is_true(clearRoomUserDataItem(rSandA, key))
+      assert.are.equal("", getRoomUserData(rSandA, key))
+    end)
+  end)
+
+  describe("Tests user data keys and values given as numbers", function()
+    it("stores them as strings through every user data function", function()
+      finally(function()
+        clearAreaUserDataItem(areaAlpha, "4242")
+        clearMapUserDataItem("4242")
+        clearRoomUserDataItem(rSandA, "4242")
+      end)
+      assert.is_true(setAreaUserData(areaAlpha, 4242, 17))
+      assert.are.equal("17", getAreaUserData(areaAlpha, 4242))
+      assert.are.equal("17", getAllAreaUserData(areaAlpha)["4242"])
+      assert.are.same({"17"}, searchAreaUserData(4242))
+      assert.is_true(clearAreaUserDataItem(areaAlpha, 4242))
+
+      assert.is_true(setMapUserData(4242, 17))
+      assert.are.equal("17", getMapUserData(4242))
+      assert.are.equal("17", getAllMapUserData()["4242"])
+      assert.is_true(clearMapUserDataItem(4242))
+
+      assert.is_true(setRoomUserData(rSandA, 4242, 17))
+      assert.are.equal("17", getRoomUserData(rSandA, 4242))
+      assert.are.equal("17", getAllRoomUserData(rSandA)["4242"])
+      assert.are.same({"17"}, searchRoomUserData(4242))
+      assert.are.same({rSandA}, searchRoomUserData(4242, 17))
+      assert.is_true(clearRoomUserDataItem(rSandA, 4242))
     end)
   end)
 
@@ -4872,12 +5015,22 @@ describe("Tests the open and closed states of the map widget", function()
 
     -- the console's minimum width is all that holds the map narrower than its size hint
     local function squeezeMap(windowWidth, atMost, atLeast)
-      setMainWindowSize(windowWidth, 900)
-      pumpEvents(200)
-      waitUntil(function()
-        return mapWidth() <= atMost
-      end)
-      local width = mapWidth()
+      -- The console's minimum follows its font and the foot's controls, so no one window width leaves the map between
+      -- the two on every platform: come down to it in steps smaller than the room between them
+      local width
+      for wider = atLeast and 320 or 0, 0, -40 do
+        setMainWindowSize(windowWidth + wider, 900)
+        pumpEvents(200)
+        if wider == 0 then
+          waitUntil(function()
+            return mapWidth() <= atMost
+          end)
+        end
+        width = mapWidth()
+        if width <= atMost then
+          break
+        end
+      end
       if width > atMost then
         cannotSqueeze("the console left the map " .. width .. " pixels in a narrow window, so it cannot be squeezed")
         return nil
@@ -7028,6 +7181,61 @@ describe("Tests saveJsonMap and loadJsonMap", function()
       assert.are.equal(0.5, getConfig("mapSymbolFontScaling"))
     end)
 
+    -- earlier Qt 6 builds saved the symbol font back at Black (900), and
+    -- nothing offers a weight, so picking a family has to undo it
+    it("puts the symbol font back to normal weight when a family is picked", function()
+      deleteMap()
+      local area = addAreaName("MapperSpecJsonSymbolWeightArea")
+      roomA = createRoomID(); addRoom(roomA); setRoomArea(roomA, area)
+      local original = getConfig("mapSymbolFont")
+      finally(function() setConfig("mapSymbolFont", original) end)
+
+      local weightPattern = '("mapSymbolFontDetails": "[^,"]*,[^,"]*,[^,"]*,[^,"]*,)(%d+)'
+      local function savedMap()
+        assert.is_true(saveJsonMap(jsonPath))
+        local file = assert(io.open(jsonPath, "rb"))
+        local text = file:read("*a")
+        file:close()
+        return text
+      end
+      local function savedWeight()
+        local _, weight = savedMap():match(weightPattern)
+        return weight
+      end
+      local damaged, count = savedMap():gsub(weightPattern, "%1900", 1)
+      assert.are.equal(1, count, "no symbol font weight found in the saved map")
+      local function loadDamaged()
+        local file = assert(io.open(jsonPath, "wb"))
+        file:write(damaged)
+        file:close()
+        assert.is_true(loadJsonMap(jsonPath))
+        assert.are.equal("900", savedWeight())
+      end
+
+      local names = {}
+      for name in pairs(getAvailableFonts()) do
+        names[#names + 1] = name
+      end
+      table.sort(names)
+      local otherFont
+      for _, name in ipairs(names) do
+        if name ~= original then
+          otherFont = name
+          break
+        end
+      end
+      assert.is_string(otherFont)
+
+      -- the family already in use, which is all a player has to pick
+      loadDamaged()
+      assert.is_true(setConfig("mapSymbolFont", original))
+      assert.are.equal("400", savedWeight())
+
+      loadDamaged()
+      assert.is_true(setConfig("mapSymbolFont", otherFont))
+      assert.are.equal("400", savedWeight())
+    end)
+
     it("puts a text map label back with its position, size, colours and flags", function()
       deleteMap()
       local area = addAreaName("MapperSpecJsonLabelArea")
@@ -7181,6 +7389,94 @@ describe("Tests saveJsonMap and loadJsonMap", function()
       assert.are.same({kind = "cave"}, getAllRoomUserData(roomA))
       assert.is_nil(getRoomBorderColor(roomA))
       assert.is_nil(getRoomBorderThickness(roomA))
+    end)
+
+    it("renames all but the lowest id of areas that share a name in the file, as a binary map load does", function()
+      deleteMap()
+      local alpha = addAreaName("MapperSpecJsonSameName")
+      local beta = addAreaName("MapperSpecJsonOtherName")
+      local gamma = addAreaName("MapperSpecJsonThirdName")
+      rewriteExport(function(document)
+        local areas = {}
+        -- last to first, so that it is the id and not the order in the file that keeps the name
+        for index = #document.areas, 1, -1 do
+          local exportedArea = document.areas[index]
+          if exportedArea.id == beta or exportedArea.id == gamma then
+            exportedArea.name = "MapperSpecJsonSameName"
+          end
+          areas[#areas + 1] = exportedArea
+        end
+        document.areas = areas
+      end)
+
+      local names = getAreaTableSwap()
+      assert.are.equal("MapperSpecJsonSameName", names[alpha])
+      assert.are.equal("MapperSpecJsonSameName_001", names[beta])
+      assert.are.equal("MapperSpecJsonSameName_002", names[gamma])
+      assert.are.equal(gamma, getAreaTable()["MapperSpecJsonSameName_002"])
+    end)
+
+    it("leaves the name of an area alone when it only matches the default area a file without one is given", function()
+      deleteMap()
+      local defaultName = getAreaTableSwap()[-1]
+      local area = addAreaName("MapperSpecJsonDefaultNameClash")
+      rewriteExport(function(document)
+        local areas = {}
+        for _, exportedArea in ipairs(document.areas) do
+          if exportedArea.id ~= -1 then
+            if exportedArea.id == area then
+              exportedArea.name = defaultName
+            end
+            areas[#areas + 1] = exportedArea
+          end
+        end
+        document.areas = areas
+      end)
+
+      assert.are.equal(defaultName, getAreaTableSwap()[area])
+      assert.are.equal(defaultName, getAreaTableSwap()[-1])
+    end)
+
+    it("reports each renamed area under its own id when a file already uses a suffixed name", function()
+      deleteMap()
+      local first = addAreaName("MapperSpecJsonSuffixed")
+      local second = addAreaName("MapperSpecJsonSuffixedSecond")
+      local third = addAreaName("MapperSpecJsonSuffixedThird")
+      local logPath = getMudletHomeDir() .. "/log/errors.txt"
+      local function readLog()
+        local file = io.open(logPath, "r")
+        if not file then
+          return ""
+        end
+        local text = file:read("*a")
+        file:close()
+        return text
+      end
+      local logSize = #readLog()
+      rewriteExport(function(document)
+        for _, exportedArea in ipairs(document.areas) do
+          if exportedArea.id == second then
+            exportedArea.name = "MapperSpecJsonSuffixed"
+          elseif exportedArea.id == third then
+            exportedArea.name = "MapperSpecJsonSuffixed_001"
+          end
+        end
+      end)
+
+      local names = getAreaTableSwap()
+      assert.are.equal("MapperSpecJsonSuffixed", names[first])
+      assert.are.equal("MapperSpecJsonSuffixed_001", names[second])
+      assert.are.equal("MapperSpecJsonSuffixed_002", names[third])
+      local report = readLog():sub(logSize + 1)
+      local function areaSection(id)
+        local start = report:find(("Area id: %d "):format(id), 1, true)
+        assert.is_truthy(start, report)
+        local finish = report:find("Area id: ", start + 1, true) or report:find("Room issues", start, true)
+        return report:sub(start, finish)
+      end
+      assert.is_truthy(areaSection(second):find('old name: "MapperSpecJsonSuffixed", new name: "MapperSpecJsonSuffixed_001"', 1, true), report)
+      assert.is_falsy(areaSection(second):find('old name: "MapperSpecJsonSuffixed_001"', 1, true), report)
+      assert.is_truthy(areaSection(third):find('old name: "MapperSpecJsonSuffixed_001", new name: "MapperSpecJsonSuffixed_002"', 1, true), report)
     end)
 
     it("gives a label the outline color an older export keeps for it in the area's user data", function()
@@ -8535,18 +8831,39 @@ describe("Tests the exits mapDeletedRoomExitsAsStubs leaves when a room is delet
     end
   end)
 
-  it("keeps the door and the lock of an exit left as a stub", function()
+  it("leaves a bare stub, without the door, lock, weight and custom line of the exit it replaces", function()
     setConfig("mapDeletedRoomExitsAsStubs", true)
     local from, to = newRoom(areaId), newRoom(areaId)
-    setExit(from, to, "n")
-    setDoor(from, "n", 2)
-    lockExit(from, "n", true)
+    setExit(from, to, "s")
+    setDoor(from, "s", 3)
+    lockExit(from, "s", true)
+    setExitWeight(from, "s", 7)
+    assert.is_true(addCustomLine(from, {{0, -1, 0}}, "s", "dot line", {255, 0, 0}, true))
+    addSpecialExit(from, to, "climb")
+    lockSpecialExit(from, to, "climb", true)
+    setExitWeight(from, "climb", 5)
+    assert.is_true(addCustomLine(from, {{1, 1, 0}}, "climb", "dash line", {0, 255, 0}, false))
+    assert.are.equal(3, getDoors(from).s)
+    assert.is_true(hasExitLock(from, "s"))
+    assert.are.equal(7, getExitWeights(from).s)
+    assert.is_not_nil(getCustomLines(from).s)
+    assert.is_not_nil(getCustomLines(from).climb)
 
     deleteRoom(to)
 
-    assert.are.same({1}, sortedStubs(from))
-    assert.are.equal(2, getDoors(from).n)
-    assert.is_true(hasExitLock(from, "n"))
+    assert.are.same({6}, sortedStubs(from))
+    assert.is_nil(next(getDoors(from)), "the stub kept a door")
+    assert.is_false(hasExitLock(from, "s"), "the stub kept a lock")
+    assert.is_nil(next(getExitWeights(from)), "an exit weight was kept")
+    assert.is_nil(next(getCustomLines(from)), "a custom line was kept")
+    assert.is_nil(next(getSpecialExitsSwap(from)))
+
+    local relinked = newRoom(areaId)
+    setExit(from, relinked, "s")
+    setExit(relinked, from, "n")
+    assert.is_nil(getDoors(from).s)
+    assert.is_false(hasExitLock(from, "s"))
+    assert.is_true(getPath(from, relinked), "a lock left on the stub blocked the exit made in its place")
   end)
 
   it("removes rather than stubs the exits into an area that is deleted", function()
@@ -8603,15 +8920,8 @@ describe("Tests closing another profile that opened a map widget", function()
     return condition()
   end
 
-  -- The new profile has no mapper script, so opening its map widget pops up the
-  -- mapper script reminder dialog, which takes activation from the main window;
-  -- the main window then remembers the closing profile's command line to give
-  -- focus back to once it is active again
-  it("survives the main window being activated again after the close", function()
-    if not os.getenv("MUDLET_TEST_MODE") then
-      pending("waiting for the other profile needs pumpEvents()")
-      return
-    end
+  -- setupScript runs in the other profile before it opens its map widget
+  local function openMapWidgetInAnotherProfileAndClose(setupScript)
     assert.is_true(lfs.attributes(profilesDirectory .. "/" .. name) == nil or io.exists(ownerMarker),
       "refusing to touch " .. profilesDirectory .. "/" .. name .. ", which this spec did not create")
     -- closing a profile saves the shared window layout beside the profiles
@@ -8664,7 +8974,7 @@ describe("Tests closing another profile that opened a map widget", function()
       '<HostPackage><Host></Host></HostPackage>',
       '<ScriptPackage>',
       '<Script isActive="yes" isFolder="no"><name>mudletSpecMapWidget</name><packageName></packageName>',
-      '<script>tempTimer(0, function() raiseGlobalEvent("mudletSpecMapWidgetOpened", tostring(openMapWidget())) end)</script>',
+      '<script>' .. setupScript .. '\ntempTimer(0, function() raiseGlobalEvent("mudletSpecMapWidgetOpened", tostring(openMapWidget())) end)</script>',
       '<eventHandlerList/></Script>',
       '</ScriptPackage>',
       '</MudletPackage>',
@@ -8677,6 +8987,39 @@ describe("Tests closing another profile that opened a map widget", function()
     assert.is_true(closeProfile(name))
     assert.is_true(waitUntil(function() return not loaded() end), "the other profile did not close")
     pumpEvents(500)
+  end
+
+  -- The new profile has no mapper script, so opening its map widget pops up the
+  -- mapper script reminder dialog, which takes activation from the main window;
+  -- the main window then remembers the closing profile's command line to give
+  -- focus back to once it is active again
+  it("survives the main window being activated again after the close", function()
+    if not os.getenv("MUDLET_TEST_MODE") then
+      pending("waiting for the other profile needs pumpEvents()")
+      return
+    end
+    openMapWidgetInAnotherProfileAndClose("")
+  end)
+
+  -- Closing deletes the area list's popup before the list, and the list watches the popup's view;
+  -- run this under UBSan to see a member call on the view while it is half destroyed
+  it("closes a profile whose map lists nested areas", function()
+    if not os.getenv("MUDLET_TEST_MODE") then
+      pending("waiting for the other profile needs pumpEvents()")
+      return
+    end
+    openMapWidgetInAnotherProfileAndClose([[
+local parent = addAreaName("Nested parent")
+local child = addAreaName("Nested child")
+setAreaParent(child, parent)
+addRoom(1)
+setRoomArea(1, parent)
+setRoomCoordinates(1, 0, 0, 0)
+addRoom(2)
+setRoomArea(2, child)
+setRoomCoordinates(2, 0, 0, 0)
+centerview(1)
+]])
   end)
 end)
 

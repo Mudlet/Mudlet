@@ -265,8 +265,7 @@ private slots:
 
         mpHost = TestProfile::create(mProfileName, mLocalhost, QString::number(mpServer->serverPort()));
         QVERIFY2(mpHost, "No active host available for the test.");
-        QSignalSpy connectedSpy(&(mpHost->mTelnet), &cTelnet::signal_connected);
-        QVERIFY2(connectedSpy.wait(1s), "Could not connect with the host.");
+        QVERIFY2(TestProfile::waitForConnection(mpHost), "Could not connect with the host.");
 
         mudlet::self()->slot_showScriptDialog();
         mpEditor = HostDialogs::of(mpHost).mpEditorDialog;
@@ -367,6 +366,27 @@ private slots:
             QCOMPARE(QApplication::focusWidget(), pRow->singleLineTextEdit_pattern);
             QCOMPARE(pRow->singleLineTextEdit_pattern->textCursor().position(), jump.caret);
         }
+    }
+
+    // Dragging a selection below the field scrolls it by what its line doesn't fit
+    void test_aPatternCannotBeScrolledOutOfItsField()
+    {
+        QVERIFY2(selectTrigger(mThreePatternTrigger), "could not select the three pattern trigger");
+        auto* pField = mpEditor->mTriggerPatternEdit.at(0)->singleLineTextEdit_pattern;
+        const auto cleanup = qScopeGuard([this, pField, minimum = pField->minimumHeight(), maximum = pField->maximumHeight()]() {
+            pField->setMinimumHeight(minimum);
+            pField->setMaximumHeight(maximum);
+            selectTrigger(mThreePatternTrigger);
+        });
+        // Whatever the font here leaves the field, a line that doesn't fit
+        pField->setFixedHeight(pField->fontMetrics().height());
+        QCoreApplication::processEvents();
+        QVERIFY(pField->viewport()->height() < pField->fontMetrics().height());
+
+        pField->verticalScrollBar()->setValue(pField->verticalScrollBar()->maximum());
+        QCOMPARE(pField->verticalScrollBar()->value(), 0);
+        QVERIFY(selectTrigger(mLongTrigger));
+        QCOMPARE(pField->verticalScrollBar()->value(), 0);
     }
 
     // A colour pattern has no text to put the caret in, so its jump focuses

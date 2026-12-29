@@ -1,7 +1,6 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
- *   Copyright (C) 2013-2022, 2024, 2026 by Stephen Lyons                  *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2013-2022, 2024, 2026 by Stephen Lyons - slysven1@pm.me *
  *   Copyright (C) 2014-2017 by Ahmed Charles - acharles@outlook.com       *
  *   Copyright (C) 2016 by Eric Wallace - eewallace@gmail.com              *
  *   Copyright (C) 2016 by Chris Leacy - cleacy1972@gmail.com              *
@@ -142,6 +141,25 @@ static QString perlRegexCompileError(const QString& pattern)
 static QString triggerRegexCompileError(QString pattern)
 {
     return perlRegexCompileError(pattern.remove(QLatin1Char('\n')));
+}
+
+// Scripts pass tempComplexRegexTrigger() a number for "no color" and placeholder strings such as
+// "fg" to have the regex read as a color pattern, so neither may name a color
+static int complexTriggerColorArg(lua_State* L, const int index)
+{
+    if (lua_type(L, index) != LUA_TSTRING) {
+        return TTrigger::scmIgnored;
+    }
+    const QString text = QString::fromUtf8(lua_tostring(L, index)).trimmed();
+    if (text.compare(qsl("default"), Qt::CaseInsensitive) == 0) {
+        return TTrigger::scmDefault;
+    }
+    bool ok = false;
+    const int ansiColor = text.toInt(&ok);
+    if (!ok || ansiColor < 0 || ansiColor > 255) {
+        return TTrigger::scmIgnored;
+    }
+    return ansiColor;
 }
 
 #define WINDOW_NAME(ARG_L, ARG_pos)                                                                                                                                                                    \
@@ -2535,6 +2553,7 @@ int TLuaInterpreter::tempButton(lua_State* L)
 
     pT->registerAction();
     host.getActionUnit()->updateAllToolbars();
+    host.getLuaInterpreter()->updateEditor();
     lua_pushnumber(L, pT->getID());
     return 1;
 }
@@ -2585,6 +2604,7 @@ int TLuaInterpreter::tempButtonToolbar(lua_State* L)
     pT->setIsActive(true);
     pT->registerAction();
     host.getActionUnit()->updateAllToolbars();
+    host.getLuaInterpreter()->updateEditor();
 
     lua_pushnumber(L, pT->getID());
     return 1;
@@ -2747,23 +2767,17 @@ int TLuaInterpreter::tempComplexRegexTrigger(lua_State* L)
     }
 
     const QString triggerName{lua_tostring(L, 1)};
-    const QString pattern{lua_tostring(L, 2)};
+    QString pattern{lua_tostring(L, 2)};
 
-    bool colorTrigger;
-    QString fgColor;
-    if (lua_isnumber(L, 5)) {
-        colorTrigger = false;
-    } else {
-        colorTrigger = true;
-        fgColor = lua_tostring(L, 5);
+    const int fgColor = complexTriggerColorArg(L, 5);
+    const int bgColor = complexTriggerColorArg(L, 6);
+    // Only without a regex, as lua_isnumber() has always made "0" alongside one a plain regex trigger
+    const bool colorsNamed = pattern.isEmpty() && (fgColor != TTrigger::scmIgnored || bgColor != TTrigger::scmIgnored);
+    if (colorsNamed) {
+        pattern = TTrigger::createColorPatternText(fgColor, bgColor);
     }
+    const bool colorTrigger = colorsNamed || (!lua_isnumber(L, 5) && !lua_isnumber(L, 6));
 
-    QString bgColor;
-    if (lua_isnumber(L, 6)) {
-        colorTrigger = false;
-    } else {
-        bgColor = lua_tostring(L, 6);
-    }
     // Before the trigger of that name is replaced, so a refusal costs it nothing
     if (!colorTrigger) {
         if (const QString error = triggerRegexCompileError(pattern); !error.isEmpty()) {

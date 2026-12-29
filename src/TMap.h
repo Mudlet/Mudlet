@@ -4,8 +4,7 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
- *   Copyright (C) 2014-2016, 2018-2023 by Stephen Lyons                   *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2014-2016, 2018-2023 by Stephen Lyons - slysven1@pm.me  *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -78,6 +77,9 @@ class TMap : public QObject
 
     // Allows the functional test to put recording map views in place of the GUI's:
     friend class FrontendRoutingContractTest;
+    friend class MapMouseInteractionTest;
+    // Allows it to press OK while a map operation is under way:
+    friend class AreaPropertiesDialogTest;
 
 public:
     // Host settings the 2D map keeps a copy of to draw with, and those a 3D view sets itself up from
@@ -96,6 +98,7 @@ signals:
     void signal_mapperColoursChanged();
     void signal_mapCleared();
     void signal_mapLabelsChanged();
+    void signal_labelScriptsDropped();
     void signal_mapLoaded(bool showPlayerArea);
     void signal_mapperShowRequested();
     void signal_mapDownloadEnded();
@@ -145,6 +148,9 @@ public:
     // Returns the new label's id, -1 for an unknown area, or scmUnreadableImageLabel for an image that cannot be read.
     int createMapImageLabel(int area, QString filePath, float x, float y, float z, float width, float height, float zoom, bool showOnTop, bool temporary);
     static constexpr int scmUnreadableImageLabel = -2;
+    // The labels stay, without the callbacks, tooltips, cursors, menus and hover pictures scripts gave them
+    void dropLabelScripts();
+    bool hasLabelWithMenu(const QString& menu) const;
     int createMapLabel(int area,
                        const QString& text,
                        float x,
@@ -181,7 +187,10 @@ public:
     void raiseMapLoaded();
     void requestMapperShown();
     // For changes the Lua API makes to the map or to the mapper's settings:
+    // Announced once the current event has been handled, however often a script changed the areas meanwhile
     void announceAreaListChanged();
+    // For whatever selects an area by name, which may be one a still running script has just made
+    void deliverAreaListChange();
     void announceAreaRenamed(const QString& oldName, const QString& newName);
     void requestPlayerAreaShown();
     void announceDefaultAreaVisibilitySet(bool wasShown);
@@ -202,6 +211,7 @@ public:
     bool restore(QString location);
     static void restoreLabelFontFromUserData(TMapLabel&, int labelId, QMap<QString, QString>& userData);
     static void restoreLabelOutlineColorFromUserData(TMapLabel&, int labelId, QMap<QString, QString>& userData);
+    static void restoreLabelSvgFromUserData(TMapLabel&, int labelId, QMap<QString, QString>& userData);
     bool retrieveMapFileStats(QString, QString*, int*, int*, qsizetype*, qsizetype*);
     void initGraph();
     QString connectExitStubByDirection(const int fromRoomId, const int dirType);
@@ -440,6 +450,8 @@ public:
     QMap<QString, QStringList> mUserActions;
     // unique name, List:parent name ("" if null), display name
     QMap<QString, QStringList> mUserMenus;
+    // Those setMapLabelMenu() gave a label, which stay off the map's own menu, also once no label has them
+    QSet<QString> mLabelMenus;
     // setMapMenuPriority() values by unique name, shared by a menu and an event of the same name; session-only
     // like the above, and kept when the entry is removed so that re-adding it puts it back in place.
     QHash<QString, int> mUserMenuPriorities;
@@ -682,6 +694,7 @@ private:
 
     // Used to flag whether the map auto-save needs to be done after the next interval:
     bool mUnsavedMap = false;
+    bool mAreaListChangePending = false;
     quint64 mRevision = 0;
     // Used to indicate that the last map save attempt failed:
     bool mSaveError = false;

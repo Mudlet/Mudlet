@@ -2,7 +2,7 @@
 # Communi                                                                  #
 #                                                                          #
 #    Copyright (C) 2014-2017 by Ahmed Charles - acharles@outlook.com       #
-#    Copyright (C) 2020 by Stephen Lyons - slysven@virginmedia.com         #
+#    Copyright (C) 2020 by Stephen Lyons - slysven1@pm.me                  #
 #                                                                          #
 #    This program is free software; you can redistribute it and/or modify  #
 #    it under the terms of the GNU General Public License as published by  #

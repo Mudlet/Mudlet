@@ -366,6 +366,15 @@ describe("Tests the MXP line modes a game switches between", function()
     assert.equals("MXPNOBRRESET|MXPNOBRAFTERRESET", displayed("MXPNOBRRESET<NOBR>\27[3z\r\nMXPNOBRAFTERRESET\r\n"))
   end)
 
+  it("takes P tags out of an open line, in either case", function()
+    assert.equals("MXPPARAOPEN x", displayed("<P>MXPPARAOPEN</P> x\r\n"))
+    assert.equals("MXPPARALOWER x", displayed("<p>MXPPARALOWER</p> x\r\n"))
+  end)
+
+  it("shows P tags as text on a locked line", function()
+    assert.equals("<P>MXPPARALOCKED</P>", displayed("\27[2z<P>MXPPARALOCKED</P>\r\n"))
+  end)
+
   it("shows every tag as text on a locked line and parses the next one", function()
     assert.equals("<B>MXPPARSELOCKED</B>", displayed("\27[2z<B>MXPPARSELOCKED</B>\r\n"))
     assert.equals("MXPPARSEAFTERLOCKED", displayed("<B>MXPPARSEAFTERLOCKED</B>\r\n"))

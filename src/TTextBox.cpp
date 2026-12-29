@@ -20,6 +20,7 @@
 #include "TTextBox.h"
 
 #include "Host.h"
+#include "uiDesign.h"
 #include "utils.h"
 
 #include <QEvent>
@@ -36,6 +37,7 @@ TTextBox::TTextBox(Host* pHost, const QString& name, QWidget* parent)
     QPalette palette;
     palette.setColor(QPalette::Text, mpHost->mCommandLineFgColor);
     palette.setColor(QPalette::Base, mpHost->mCommandLineBgColor);
+    uiDesign::setReadablePlaceholder(palette);
     setPalette(palette);
 }
 

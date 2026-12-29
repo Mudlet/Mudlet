@@ -384,7 +384,7 @@ jobs:
 
     - name: Build Mudlet
       id: build
-      uses: lukka/run-cmake@v10.9
+      uses: lukka/run-cmake@v10.10
       with:
         configurePreset: ${{ runner.os == 'macOS' && 'ci-macos' || 'ci-linux' }}
         buildPreset: ${{ runner.os == 'macOS' && 'ci-macos' || 'ci-linux' }}
@@ -435,8 +435,9 @@ jobs:
         # somewhere, a lost codec or a changed default backend would turn the whole file
         # green-by-skip on every platform and say nothing about it.
         MUDLET_MEDIA_TESTS_REQUIRE_PLAYBACK: 1
-        # dbus-daemon is installed here, so MudletProxyStyleTest's screen reader
-        # detection cases must run on their private session bus rather than skip.
+        # dbus-daemon is installed here, so the MudletProxyStyleTest and
+        # PasswordStorageSwitchTest cases that need a private session bus must run
+        # rather than skip.
         MUDLET_TEST_REQUIRE_DBUS: 1
 
     # The keychain cases that hand a folder to another user need root that file permissions
@@ -695,9 +696,9 @@ jobs:
       if: >-
         !cancelled() && steps.build.outcome == 'success'
         && matrix.run_tests == 'true' && runner.os == 'macOS'
-      # Covers both suites, side by side on the 3-core arm64 runner: ctest 440-690s.
-      # The Lua run has its own, shorter limit below.
-      timeout-minutes: 20
+      # Covers both suites, side by side on the 3-core arm64 runner: ctest 590-890s, and
+      # over 1200s on a slow runner. The Lua run has its own, shorter limit below.
+      timeout-minutes: 25
       run: |
         # Given to the Lua run only: AppStartupTeardownTest and HeadlessVersionTest pass
         # their own environment on to the app they launch

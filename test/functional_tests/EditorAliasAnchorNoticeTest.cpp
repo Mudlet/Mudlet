@@ -257,11 +257,23 @@ private slots:
         const QString link = anchorLink();
         QVERIFY(!link.isEmpty());
 
-        // The substitution would run the anchored alias again, so its save is refused
+        // The substitution would run the anchored alias again, so it is refused
         mpEditor->mpAliasMainArea->lineEdit_alias_command->setText(qsl("zz"));
         clickListening(link);
-        QCOMPARE(pAlias->getRegexCode(), qsl("zz"));
+        QCOMPARE(pAlias->getCommand(), qsl("get gold from corpse"));
+        QVERIFY2(mpEditor->mEditorCompileMessage.contains(qsl("infinite loop")), "the loop was not reported");
         QVERIFY2(!smHeard.join(QChar('\n')).contains(qsl("^zz$")), qPrintable(qsl("the screen reader heard: %1").arg(smHeard.join(qsl(" | ")))));
+    }
+
+    void test_refusedCommandRaisesNoNotice()
+    {
+        saveNewAlias(qsl("ll"));
+        mpEditor->mpAliasMainArea->lineEdit_alias_command->setText(qsl("say ll"));
+        mpEditor->slot_saveEdits();
+        QCoreApplication::processEvents();
+        QCOMPARE(currentAlias()->getCommand(), qsl("get gold from corpse"));
+        QVERIFY2(mpEditor->mEditorCompileMessage.contains(qsl("infinite loop")), "the loop was not reported");
+        QVERIFY2(!noticeShowing(), qPrintable(qsl("a save with an error to fix also raised: %1").arg(mpEditor->systemMessage())));
     }
 
     void test_linkForAnotherAliasChangesNothing()

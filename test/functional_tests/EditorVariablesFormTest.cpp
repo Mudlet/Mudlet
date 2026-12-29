@@ -36,6 +36,7 @@
 #include "HostDialogs.h"
 #include "ProfileSessionTestHelper.h"
 #include "TLuaInterpreter.h"
+#include "VariableTreeDelegate.h"
 #include "dlgSourceEditorArea.h"
 #include "dlgTriggerEditor.h"
 #include "dlgVarsMainArea.h"
@@ -221,6 +222,42 @@ private slots:
         mpEditor->slot_showTriggers();
         QCoreApplication::processEvents();
         QCOMPARE(pTitle->text(), qsl("Lua script"));
+    }
+
+    void test_anUntouchedValueIsNotWrittenBack()
+    {
+        auto runLua = [this](const QString& code) {
+            return mpHost->getLuaInterpreter()->compileAndExecuteScript(code);
+        };
+        QVERIFY(runLua(qsl("qaFormHealth = 100")));
+        openTheVariablesView();
+        QVERIFY(runLua(qsl("qaFormHealth = 80")));
+        QTreeWidgetItem* pRow = variableRow(qsl("qaFormHealth"));
+        QVERIFY(pRow);
+        selectVariable(pRow);
+        QVERIFY(runLua(qsl("qaFormHealth = 57")));
+
+        mpEditor->saveUnsavedEdits();
+        QVERIFY2(runLua(qsl("assert(qaFormHealth == 57)")), "the value shown when the row was clicked was written over the variable");
+        QVERIFY(runLua(qsl("qaFormHealth = nil")));
+    }
+
+    void test_choosingAVariableThatCannotBeReadKeepsItsPreview()
+    {
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("qaFormOddKey = {[1 / 3] = 'needle'}")));
+        openTheVariablesView();
+        QTreeWidgetItem* pTable = variableRow(qsl("qaFormOddKey"));
+        QVERIFY(pTable);
+        pTable->setExpanded(true);
+        QCoreApplication::processEvents();
+        QCOMPARE(pTable->childCount(), 1);
+        QTreeWidgetItem* pRow = pTable->child(0);
+        const QString preview = pRow->data(0, uiDesign::scmRole_variablePreview).toString();
+        QVERIFY2(preview.contains(qsl("needle")), qPrintable(preview));
+
+        selectVariable(pRow);
+        QCOMPARE(pRow->data(0, uiDesign::scmRole_variablePreview).toString(), preview);
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("qaFormOddKey = nil")));
     }
 };
 

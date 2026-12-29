@@ -34,7 +34,6 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QPixmap>
-#include <QRegularExpression>
 #include <QSettings>
 #include <QTextBrowser>
 #include <QToolButton>
@@ -104,6 +103,10 @@ UpdateDialog::UpdateDialog(Feed* feed, Type type, QSettings* settings, QWidget* 
     Q_ASSERT_X(feed, "UpdateDialog", "Feed object is required");
     Q_ASSERT_X(settings, "UpdateDialog", "QSettings object is required");
     mUi->setupUi(this);
+    // Read at leisure while the profile keeps running; only an update offer may hold the app up
+    if (mType == ManualChangelog) {
+        setModal(false);
+    }
 
     // Captured before the first substitution consumes the placeholders
     for (auto* label : findChildren<QLabel*>()) {
@@ -473,7 +476,7 @@ void UpdateDialog::setupUpdateUi()
     for (auto* label : {mUi->labelHeadline, mUi->labelInfo}) {
         applyAppVars(label);
     }
-    mUi->labelChangelog->setMarkdown(generateChangelogDocument());
+    showChangelog();
 
     mUi->checkAutoDownload->setChecked(autoDownloadEnabled(mSettings));
 
@@ -527,7 +530,7 @@ void UpdateDialog::setupChangelogUi()
 
     updateWindowTitle();
 
-    mUi->labelChangelog->setMarkdown(generateChangelogDocument());
+    showChangelog();
     connect(mUi->buttonConfirm, &QPushButton::clicked, this, &UpdateDialog::accept);
     mUi->buttonConfirm->setFocus();
     adjustDialogSize();
@@ -601,20 +604,20 @@ QString UpdateDialog::generateChangelogDocument()
             }
         }
     }
-    static const QRegularExpression summaryTag(qsl("<details>\\s*<summary>(.*?)</summary>"));
     for (const auto& release : changelogReleases) {
         if (!changelog.isEmpty()) {
             changelog.append(qsl("---\n\n"));
         }
-        QString body = release.getChangelog();
-        // Convert <details>/<summary> to plain markdown - Qt's markdown
-        // renderer can't handle these HTML5 tags, causing garbled output
-        body.replace(summaryTag, qsl("#### \\1"));
-        body.remove(qsl("</details>"));
-
-        changelog.append(body + qsl("\n\n"));
+        changelog.append(release.getChangelog() + qsl("\n\n"));
     }
     return changelog;
+}
+
+void UpdateDialog::showChangelog()
+{
+    Release::renderChangelog(mUi->labelChangelog->document(), generateChangelogDocument());
+    // Unlike QTextEdit::setMarkdown(), filling the document leaves the cursor at its end
+    mUi->labelChangelog->moveCursor(QTextCursor::Start);
 }
 
 QString UpdateDialog::generateCompareLink() const

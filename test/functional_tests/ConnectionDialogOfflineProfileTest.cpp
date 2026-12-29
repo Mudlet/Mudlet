@@ -756,6 +756,44 @@ private slots:
         QTRY_COMPARE(dialog()->character_password_entry->text(), qsl("saved-secret"));
     }
 
+    // A copy is picked in the list before its details are on disk, so the form has to show them once they are
+    void test_aCopyShowsItsDetailsOnceMade_data()
+    {
+        QTest::addColumn<bool>("settingsOnly");
+        QTest::newRow("copy") << false;
+        QTest::newRow("settings only") << true;
+    }
+
+    void test_aCopyShowsItsDetailsOnceMade()
+    {
+        QFETCH(bool, settingsOnly);
+        QVERIFY2(dialog(), "No connection dialog to test against");
+        const QString profile = settingsOnly ? qsl("ShownSettingsCopy-ConnDialogOffline") : qsl("ShownCopy-ConnDialogOffline");
+        QVERIFY(QDir().mkpath(MudletApp::getMudletPath(enums::profileHomePath, profile)));
+        QVERIFY(MudletApp::writeProfileData(profile, qsl("url"), qsl("shown.example.org")).first);
+        QVERIFY(MudletApp::writeProfileData(profile, qsl("port"), qsl("4321")).first);
+        QVERIFY(MudletApp::writeProfileData(profile, qsl("login"), qsl("shown-login")).first);
+        dialog()->fillout_form();
+        selectTestProfile();
+        selectProfile(profile);
+        QTRY_COMPARE(dialog()->host_name_entry->text(), qsl("shown.example.org"));
+
+        const QString copy = profile + qsl("1");
+        if (settingsOnly) {
+            dialog()->slot_copyOnlySettingsOfProfile();
+        } else {
+            dialog()->slot_copyProfile();
+        }
+        QVERIFY2(waitForTheCopy(), "the copy never finished");
+        QTRY_COMPARE(dialog()->profile_name_entry->text(), copy);
+        QCOMPARE(saved(copy, qsl("url")), qsl("shown.example.org"));
+        QTRY_COMPARE(dialog()->host_name_entry->text(), qsl("shown.example.org"));
+        QCOMPARE(dialog()->port_entry->text(), qsl("4321"));
+        QCOMPARE(dialog()->login_entry->text(), qsl("shown-login"));
+        // as copyProfileWidget() left it, so typing renames the copy
+        QCOMPARE(dialog()->profile_name_entry->selectedText(), copy);
+    }
+
     // A settings copy of a game with no folder yet must leave a running full copy's flag up, as every other settings copy does
     void test_aSettingsCopyOfAnUnopenedGameKeepsAFullCopyRunning()
     {

@@ -1,7 +1,6 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
- *   Copyright (C) 2013-2023, 2025-2026 by Stephen Lyons                   *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2013-2023, 2025-2026 by Stephen Lyons - slysven1@pm.me  *
  *   Copyright (C) 2014-2017 by Ahmed Charles - acharles@outlook.com       *
  *   Copyright (C) 2016 by Eric Wallace - eewallace@gmail.com              *
  *   Copyright (C) 2016 by Chris Leacy - cleacy1972@gmail.com              *
@@ -548,6 +547,8 @@ PreloadedModules& preloadedModules()
     return modules;
 }
 
+bool appDrawsMobileLayout = false;
+
 constexpr int scmJsonMaxDepth = 64;
 
 // Repeats yajl.to_value's table operations in its order, unpresized, or pairs() would walk the result
@@ -1072,8 +1073,8 @@ void TLuaInterpreter::slot_httpRequestFinished(QNetworkReply* reply)
             event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
             break;
 
+        // customHTTP() is the only way a script sends HEAD, and Qt reports that verb as its own operation
         case QNetworkAccessManager::HeadOperation:
-            break;
         case QNetworkAccessManager::CustomOperation:
             event.mArgumentList << qsl("sysCustomHttpError");
             event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
@@ -1133,8 +1134,6 @@ void TLuaInterpreter::handleHttpOK(QNetworkReply* reply)
     }
 
     switch (reply->operation()) {
-    case QNetworkAccessManager::HeadOperation:
-        break;
     case QNetworkAccessManager::DeleteOperation:
         event.mArgumentList << qsl("sysDeleteHttpDone");
         event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
@@ -1144,6 +1143,8 @@ void TLuaInterpreter::handleHttpOK(QNetworkReply* reply)
         event.mArgumentTypeList << ARGUMENT_TYPE_BYTES;
         break;
 
+    // customHTTP() is the only way a script sends HEAD, and Qt reports that verb as its own operation
+    case QNetworkAccessManager::HeadOperation:
     case QNetworkAccessManager::CustomOperation:
         event.mArgumentList << QString("sysCustomHttpDone");
         event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
@@ -3118,6 +3119,11 @@ void TLuaInterpreter::pushMapLabelPropertiesToLua(lua_State* L, const TMapLabel&
     lua_pushstring(L, "Temporary");
     lua_pushboolean(L, label.temporary);
     lua_settable(L, -3);
+    if (!label.name.isEmpty()) {
+        lua_pushstring(L, "Name");
+        lua_pushstring(L, label.name.toUtf8().constData());
+        lua_settable(L, -3);
+    }
 
     lua_pushstring(L, "FgColor");
     {
@@ -4186,8 +4192,37 @@ QString TLuaInterpreter::formatLuaCode(const QString& code)
     return result;
 }
 
+// An item's script is the body of "function <name>() <script>\nend", so its lines are the chunk's own and
+// only the closing "end" is not the player's
+bool TLuaInterpreter::compileFunctionBody(const QString& functionName, const QString& script, QString& errorMsg, const QString& name)
+{
+    // Counted as Lua's lexer counts them: \n, \r, \r\n and \n\r each end one line
+    static const QRegularExpression lineBreak(qsl("\r\n|\n\r|\n|\r"));
+    return compile(qsl("function %1() %2\nend").arg(functionName, script), errorMsg, name, static_cast<int>(script.count(lineBreak)) + 1);
+}
+
+// Lua blames the wrapper's "end" for anything left open when the script runs out, and names the wrapper's
+// "function" as unclosed when the script's own block took its "end"
+QString TLuaInterpreter::pointSyntaxErrorAtScript(const QString& luaError, const int lastScriptLine)
+{
+    static const QRegularExpression location(qsl(R"(^(.*?\[string ".*?"\]:)(\d+):(.*)$)"), QRegularExpression::DotMatchesEverythingOption);
+    const QRegularExpressionMatch match = location.match(luaError);
+    if (!match.hasMatch() || match.captured(2).toInt() != lastScriptLine + 1) {
+        return luaError;
+    }
+    static const QRegularExpression wrapperFunction(qsl(R"( \(to close 'function' at line 1\))"));
+    static const QRegularExpression wrapperEnd(qsl(R"( near '(?:end|<eof>)'(\s*)$)"));
+    QString message = match.captured(3);
+    message.remove(wrapperFunction);
+    // "'<eof>' expected near 'end'" is the player's own extra "end", so Lua's words already name it
+    if (!message.startsWith(qsl(" '<eof>' expected"))) {
+        message.replace(wrapperEnd, qsl(" before the end of the script\\1"));
+    }
+    return match.captured(1) + QString::number(lastScriptLine) + qsl(":") + message;
+}
+
 // No documentation available in wiki - internal function
-bool TLuaInterpreter::compile(const QString& code, QString& errorMsg, const QString& name)
+bool TLuaInterpreter::compile(const QString& code, QString& errorMsg, const QString& name, const int lastScriptLine)
 {
     const ScriptCallerScope callerScope(*this, false);
     lua_State* L = pGlobalLua;
@@ -4206,7 +4241,11 @@ bool TLuaInterpreter::compile(const QString& code, QString& errorMsg, const QStr
         // is how a failure came to be reported as the script's own name.
         // A load can also fail for want of memory, which is no syntax error
         std::string e = loadStatus == LUA_ERRSYNTAX ? "Lua syntax error:" : "Lua error:";
-        e.append(luaErrorText(L));
+        if (loadStatus == LUA_ERRSYNTAX && lastScriptLine > 0) {
+            e.append(pointSyntaxErrorAtScript(QString::fromStdString(luaErrorText(L)), lastScriptLine).toStdString());
+        } else {
+            e.append(luaErrorText(L));
+        }
         errorMsg = qsl("<b>%1</b>").arg(QString::fromStdString(e).toHtmlEscaped());
         if (TDebug::wants(TDebug::Category::Error)) {
             auto& host = getHostFromLua(L);
@@ -7534,6 +7573,16 @@ void TLuaInterpreter::preloadModule(const QByteArray& name, lua_CFunction open)
     modules.append({name, open});
 }
 
+void TLuaInterpreter::setMobileLayout(const bool mobile)
+{
+    appDrawsMobileLayout = mobile;
+}
+
+bool TLuaInterpreter::mobileLayout()
+{
+    return appDrawsMobileLayout;
+}
+
 // No documentation available in wiki - internal function
 void TLuaInterpreter::insertNativeSeparatorsFunction(lua_State* L)
 {
@@ -7746,6 +7795,12 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "resetCmdLineAction", TLuaInterpreter::resetCmdLineAction);
     lua_register(pGlobalLua, "setCmdLineStyleSheet", TLuaInterpreter::setCmdLineStyleSheet);
     lua_register(pGlobalLua, "getCmdLineStyleSheet", TLuaInterpreter::getCmdLineStyleSheet);
+    lua_register(pGlobalLua, "setMainCommandLineGeometry", TLuaInterpreter::setMainCommandLineGeometry);
+    lua_register(pGlobalLua, "resetMainCommandLineGeometry", TLuaInterpreter::resetMainCommandLineGeometry);
+    lua_register(pGlobalLua, "getMainCommandLineGeometry", TLuaInterpreter::getMainCommandLineGeometry);
+    lua_register(pGlobalLua, "setCmdLinePlaceholder", TLuaInterpreter::setCmdLinePlaceholder);
+    lua_register(pGlobalLua, "resetCmdLinePlaceholder", TLuaInterpreter::resetCmdLinePlaceholder);
+    lua_register(pGlobalLua, "getCmdLinePlaceholder", TLuaInterpreter::getCmdLinePlaceholder);
     lua_register(pGlobalLua, "setLabelClickCallback", TLuaInterpreter::setLabelClickCallback);
     lua_register(pGlobalLua, "setLabelDoubleClickCallback", TLuaInterpreter::setLabelDoubleClickCallback);
     lua_register(pGlobalLua, "setLabelReleaseCallback", TLuaInterpreter::setLabelReleaseCallback);
@@ -7944,6 +7999,9 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "resetRoomArea", TLuaInterpreter::resetRoomArea);
     lua_register(pGlobalLua, "setAreaName", TLuaInterpreter::setAreaName);
     lua_register(pGlobalLua, "getAreaGraph", TLuaInterpreter::getAreaGraph);
+    lua_register(pGlobalLua, "setAreaParent", TLuaInterpreter::setAreaParent);
+    lua_register(pGlobalLua, "getAreaParent", TLuaInterpreter::getAreaParent);
+    lua_register(pGlobalLua, "getAreaChildren", TLuaInterpreter::getAreaChildren);
     lua_register(pGlobalLua, "getAreaExploration", TLuaInterpreter::getAreaExploration);
     lua_register(pGlobalLua, "getAreaConnections", TLuaInterpreter::getAreaConnections);
     lua_register(pGlobalLua, "setAreaGraphPosition", TLuaInterpreter::setAreaGraphPosition);
@@ -8067,6 +8125,16 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "setModuleInfo", TLuaInterpreter::setModuleInfo);
     lua_register(pGlobalLua, "setPackageInfo", TLuaInterpreter::setPackageInfo);
     lua_register(pGlobalLua, "createMapImageLabel", TLuaInterpreter::createMapImageLabel);
+    lua_register(pGlobalLua, "setMapLabelClickCallback", TLuaInterpreter::setMapLabelClickCallback);
+    lua_register(pGlobalLua, "setMapLabelDoubleClickCallback", TLuaInterpreter::setMapLabelDoubleClickCallback);
+    lua_register(pGlobalLua, "setMapLabelOnEnter", TLuaInterpreter::setMapLabelOnEnter);
+    lua_register(pGlobalLua, "setMapLabelOnLeave", TLuaInterpreter::setMapLabelOnLeave);
+    lua_register(pGlobalLua, "setMapLabelToolTip", TLuaInterpreter::setMapLabelToolTip);
+    lua_register(pGlobalLua, "setMapLabelCursor", TLuaInterpreter::setMapLabelCursor);
+    lua_register(pGlobalLua, "setMapLabelMenu", TLuaInterpreter::setMapLabelMenu);
+    lua_register(pGlobalLua, "setMapLabelHoverImage", TLuaInterpreter::setMapLabelHoverImage);
+    lua_register(pGlobalLua, "setMapLabelName", TLuaInterpreter::setMapLabelName);
+    lua_register(pGlobalLua, "getMapLabelId", TLuaInterpreter::getMapLabelId);
     lua_register(pGlobalLua, "setMapZoom", TLuaInterpreter::setMapZoom);
     lua_register(pGlobalLua, "getMapZoom", TLuaInterpreter::getMapZoom);
     lua_register(pGlobalLua, "uninstallPackage", TLuaInterpreter::uninstallPackage);
@@ -8076,6 +8144,11 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "getDoors", TLuaInterpreter::getDoors);
     lua_register(pGlobalLua, "getExitWeights", TLuaInterpreter::getExitWeights);
     lua_register(pGlobalLua, "addSupportedTelnetOption", TLuaInterpreter::addSupportedTelnetOption);
+    //*****ai snippet
+    lua_register(pGlobalLua, "setCustomEscapeDelimiters", TLuaInterpreter::setCustomEscapeDelimiters);
+    lua_register(pGlobalLua, "clearCustomEscapeDelimiters", TLuaInterpreter::clearCustomEscapeDelimiters);
+
+    //*****end of ai snippet
     lua_register(pGlobalLua, "setMergeTables", TLuaInterpreter::setMergeTables);
     lua_register(pGlobalLua, "getModulePath", TLuaInterpreter::getModulePath);
     lua_register(pGlobalLua, "getAreaExits", TLuaInterpreter::getAreaExits);
@@ -10300,6 +10373,23 @@ static QColor Host::* mapColorMember(QStringView key)
     return nullptr;
 }
 
+// The 2D map's colours the preferences give an opacity box, by the key of their alpha
+static QColor Host::* mapAlphaMember(QStringView key)
+{
+    static const std::array<std::pair<QStringView, QColor Host::*>, 4> members{{
+            {u"mapBackgroundAlpha", &Host::mBgColor_2},
+            {u"mapLowerLevelAlpha", &Host::mLowerLevelColor},
+            {u"mapUpperLevelAlpha", &Host::mUpperLevelColor},
+            {u"mapGridAlpha", &Host::mMapGridColor},
+    }};
+    for (const auto& [name, member] : members) {
+        if (name == key) {
+            return member;
+        }
+    }
+    return nullptr;
+}
+
 // The player room marker's styles, by the index the preferences' list and the profile keep them at
 static const QStringList& playerRoomStyles()
 {
@@ -10503,6 +10593,18 @@ int TLuaInterpreter::setConfig(lua_State* L)
             host.mpMap->requestMapRepaint();
             return success();
         }
+        if (QColor Host::* member = mapAlphaMember(QString::fromUtf8(lua_tostring(L, 1)))) {
+            const int alpha = getVerifiedInt(L, __func__, 2, "value");
+            if (alpha < 0 || alpha > 255) {
+                return warnArgumentValue(L, __func__, csmInvalidAlphaValue.arg(alpha));
+            }
+            (host.*member).setAlpha(alpha);
+            if (member == &Host::mBgColor_2) {
+                host.mpMap->announceMapperSettingChanged(TMap::MapperSetting::BackgroundColor);
+            }
+            host.mpMap->requestMapRepaint();
+            return success();
+        }
         if (key.startsWith(QLatin1StringView("mapPlayerRoom"))) {
             PlayerRoomMarker marker = playerRoomMarker(host);
             if (key == qsl("mapPlayerRoomStyle")) {
@@ -10536,6 +10638,15 @@ int TLuaInterpreter::setConfig(lua_State* L)
                     return warnArgumentValue(L, __func__, qsl("%1 takes a colour as #rrggbb, got '%2'").arg(QString::fromUtf8(lua_tostring(L, 1)), name));
                 }
                 replaced = color;
+                setPlayerRoomMarker(host, marker);
+                return success();
+            }
+            if (key == qsl("mapPlayerRoomOuterAlpha") || key == qsl("mapPlayerRoomInnerAlpha")) {
+                const int alpha = getVerifiedInt(L, __func__, 2, "value");
+                if (alpha < 0 || alpha > 255) {
+                    return warnArgumentValue(L, __func__, csmInvalidAlphaValue.arg(alpha));
+                }
+                (key == qsl("mapPlayerRoomOuterAlpha") ? marker.outerColor : marker.innerColor).setAlpha(alpha);
                 setPlayerRoomMarker(host, marker);
                 return success();
             }
@@ -10782,7 +10893,7 @@ int TLuaInterpreter::setConfig(lua_State* L)
         if (!color.isValid()) {
             return warnArgumentValue(L, __func__, qsl("%1 takes a colour as #rrggbb, got '%2'").arg(QString::fromUtf8(lua_tostring(L, 1)), name));
         }
-        // The refresh puts the game's current text colours back to the defaults, which a setConfig(getConfig()) restore must not
+        // A setConfig(getConfig()) restore changes nothing, so it need not recolour the console or its colour triggers
         if (color.rgba() == (host.*member).rgba()) {
             return success();
         }
@@ -11213,6 +11324,10 @@ int TLuaInterpreter::announce(lua_State* L)
         return lua_error(L);
     }
 
+    if (speechSilenced()) {
+        return 0;
+    }
+
     const QString text{lua_tostring(L, 1)};
     const QString processing = (n > 1) ? QString{lua_tostring(L, 2)} : QString();
     TAppFrontend::instance()->announce(text, processing, true);
@@ -11337,6 +11452,14 @@ int TLuaInterpreter::getConfig(lua_State* L)
              [&]() {
                  lua_pushstring(L, playerRoomMarker(host).innerColor.name().toUtf8().constData());
              }},
+            {qsl("mapPlayerRoomOuterAlpha"),
+             [&]() {
+                 lua_pushnumber(L, playerRoomMarker(host).outerColor.alpha());
+             }},
+            {qsl("mapPlayerRoomInnerAlpha"),
+             [&]() {
+                 lua_pushnumber(L, playerRoomMarker(host).innerColor.alpha());
+             }},
             {qsl("mapShowSpecialExitMarkers"),
              [&]() {
                  lua_pushboolean(L, host.mMapperShowSpecialExitMarkers);
@@ -11420,6 +11543,10 @@ int TLuaInterpreter::getConfig(lua_State* L)
             {qsl("undoServerWrapWidth"),
              [&]() {
                  lua_pushnumber(L, host.mUndoServerWrapWidth);
+             }},
+            {qsl("mobileLayout"),
+             [&]() {
+                 lua_pushboolean(L, appDrawsMobileLayout);
              }},
             {qsl("logDirectory"),
              [&]() {
@@ -11748,6 +11875,10 @@ int TLuaInterpreter::getConfig(lua_State* L)
         lua_pushstring(L, (host.*member).name().toUtf8().constData());
         return 1;
     }
+    if (QColor Host::* member = mapAlphaMember(key)) {
+        lua_pushnumber(L, (host.*member).alpha());
+        return 1;
+    }
 
     // Handle experiment keys
     if (key.startsWith(qsl("experiment."))) {
@@ -11786,4 +11917,94 @@ int TLuaInterpreter::getConfig(lua_State* L)
 void TLuaInterpreter::updateEditor()
 {
     emit mpHost->signal_itemsChangedByScript();
+}
+
+// Lua signature: setCustomEscapeDelimiters(openSeq, closeSeq [, argSep [, visualCodes]])
+// Enables per-profile interception of custom in-band escape sequences (e.g. ESC<...ESC>)
+// and routes parsed payloads to Lua via sysCustomEscapeReceived.
+// Optional 4th argument visualCodes is a table mapping formatting roles
+// (reset, fg, bg, bold, italic, underline, blink, reset2) to tag codes handled on the C++ hot path.
+int TLuaInterpreter::setCustomEscapeDelimiters(lua_State* L)
+{
+    if (!lua_isstring(L, 1) && !lua_isnumber(L, 1)) {
+        return warnArgumentValue(L, __func__, "openSeq must be a string");
+    }
+    if (!lua_isstring(L, 2) && !lua_isnumber(L, 2)) {
+        return warnArgumentValue(L, __func__, "closeSeq must be a string");
+    }
+    const bool hasArgSep = (lua_gettop(L) >= 3 && !lua_isnil(L, 3));
+    if (hasArgSep && !lua_isstring(L, 3) && !lua_isnumber(L, 3)) {
+        return warnArgumentValue(L, __func__, "argSep must be a string or nil");
+    }
+    const bool hasVisualTable = (lua_gettop(L) >= 4 && !lua_isnil(L, 4));
+    if (hasVisualTable && !lua_istable(L, 4)) {
+        return warnArgumentValue(L, __func__, "visualCodes must be a table or nil");
+    }
+
+    auto readVisualKey = [&](const char* key, std::string& dest) -> bool {
+        lua_getfield(L, 4, key);
+        if (lua_isnil(L, -1)) {
+            lua_pop(L, 1);
+            return true;
+        }
+        if (!lua_isstring(L, -1) && !lua_isnumber(L, -1)) {
+            lua_pop(L, 1);
+            return false;
+        }
+        size_t len = 0;
+        const char* val = lua_tolstring(L, -1, &len);
+        dest.assign(val, len);
+        lua_pop(L, 1);
+        return true;
+    };
+
+    TBuffer::CustomVisualCodes visualCodes;
+    if (hasVisualTable) {
+        if (!readVisualKey("reset", visualCodes.reset) || !readVisualKey("fg", visualCodes.fg) || !readVisualKey("bg", visualCodes.bg) || !readVisualKey("bold", visualCodes.bold)
+            || !readVisualKey("italic", visualCodes.italic) || !readVisualKey("underline", visualCodes.underline) || !readVisualKey("blink", visualCodes.blink)
+            || !readVisualKey("reset2", visualCodes.reset2)) {
+            return warnArgumentValue(L, __func__, "visualCodes entries must be strings or nil");
+        }
+        lua_getfield(L, 4, "inlineCodes");
+        if (!lua_isnil(L, -1)) {
+            if (!lua_istable(L, -1)) {
+                lua_pop(L, 1);
+                return warnArgumentValue(L, __func__, "visualCodes.inlineCodes must be a table or nil");
+            }
+            const int len = static_cast<int>(lua_objlen(L, -1));
+            for (int idx = 1; idx <= len; ++idx) {
+                lua_rawgeti(L, -1, idx);
+                if (!lua_isstring(L, -1) && !lua_isnumber(L, -1)) {
+                    lua_pop(L, 2);
+                    return warnArgumentValue(L, __func__, "visualCodes.inlineCodes entries must be strings");
+                }
+                size_t codeLen = 0;
+                const char* codePtr = lua_tolstring(L, -1, &codeLen);
+                visualCodes.inlineCodes.emplace_back(codePtr, codeLen);
+                lua_pop(L, 1);
+            }
+        }
+        lua_pop(L, 1);
+    }
+
+    const QString openSeq = QString::fromUtf8(lua_tostring(L, 1));
+    const QString closeSeq = QString::fromUtf8(lua_tostring(L, 2));
+    const QString argSep = hasArgSep ? QString::fromUtf8(lua_tostring(L, 3)) : QString();
+
+    if (openSeq.isEmpty() || closeSeq.isEmpty()) {
+        return warnArgumentValue(L, __func__, "openSeq and closeSeq must not be empty");
+    }
+
+    Host& host = getHostFromLua(L);
+    host.setCustomEscapeDelimiters(openSeq, closeSeq, argSep, visualCodes);
+    return 0;
+}
+
+// Documentation: https://mudlet.org
+// Disables custom in-band escape sequence interception for the current profile.
+int TLuaInterpreter::clearCustomEscapeDelimiters(lua_State* L)
+{
+    Host& host = getHostFromLua(L);
+    host.clearCustomEscapeDelimiters();
+    return 0;
 }

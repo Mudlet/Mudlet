@@ -16,10 +16,7 @@
     <verstretch>0</verstretch>
    </sizepolicy>
   </property>
-  <property name="focusPolicy">
-   <enum>Qt::StrongFocus</enum>
-  </property>
-  <layout class="QHBoxLayout" name="horizontalLayout" stretch="5,0,0,5,0,0">
+  <layout class="QHBoxLayout" name="horizontalLayout" stretch="5,0,0,5,0,0,0">
    <property name="sizeConstraint">
     <enum>QLayout::SetDefaultConstraint</enum>
    </property>
@@ -46,40 +43,10 @@
     </widget>
    </item>
    <item>
-    <widget class="QPushButton" name="pushButton_findPrevious">
-     <property name="maximumSize">
-      <size>
-       <width>16</width>
-       <height>16</height>
-      </size>
-     </property>
-     <property name="icon">
-      <iconset resource="../mudlet.qrc">
-       <normaloff>:/icons/export.png</normaloff>:/icons/export.png
-      </iconset>
-     </property>
-     <property name="flat">
-      <bool>true</bool>
-     </property>
-    </widget>
+    <widget class="QPushButton" name="pushButton_findPrevious"/>
    </item>
    <item>
-    <widget class="QPushButton" name="pushButton_findNext">
-     <property name="maximumSize">
-      <size>
-       <width>16</width>
-       <height>16</height>
-      </size>
-     </property>
-     <property name="icon">
-      <iconset resource="../mudlet.qrc">
-       <normaloff>:/icons/import.png</normaloff>:/icons/import.png
-      </iconset>
-     </property>
-     <property name="flat">
-      <bool>true</bool>
-     </property>
-    </widget>
+    <widget class="QPushButton" name="pushButton_findNext"/>
    </item>
    <item>
     <widget class="QLineEdit" name="lineEdit_replaceText">
@@ -90,24 +57,13 @@
    </item>
    <item>
     <widget class="QPushButton" name="pushButton_replace">
-     <property name="maximumSize">
-      <size>
-       <width>16</width>
-       <height>16</height>
-      </size>
-     </property>
      <property name="text">
       <string/>
      </property>
-     <property name="icon">
-      <iconset theme="edit-paste">
-       <normaloff>.</normaloff>.
-      </iconset>
-     </property>
-     <property name="flat">
-      <bool>true</bool>
-     </property>
     </widget>
+   </item>
+   <item>
+    <widget class="QPushButton" name="pushButton_replaceAll"/>
    </item>
    <item>
     <widget class="QPushButton" name="pushButton_close">
@@ -117,32 +73,10 @@
        <verstretch>0</verstretch>
       </sizepolicy>
      </property>
-     <property name="minimumSize">
-      <size>
-       <width>16</width>
-       <height>16</height>
-      </size>
-     </property>
-     <property name="maximumSize">
-      <size>
-       <width>16</width>
-       <height>16</height>
-      </size>
-     </property>
-     <property name="icon">
-      <iconset resource="../mudlet.qrc">
-       <normaloff>:/icons/dialog-close.png</normaloff>:/icons/dialog-close.png
-      </iconset>
-     </property>
-     <property name="flat">
-      <bool>true</bool>
-     </property>
     </widget>
    </item>
   </layout>
  </widget>
- <resources>
-  <include location="../mudlet.qrc"/>
- </resources>
+ <resources/>
  <connections/>
 </ui>

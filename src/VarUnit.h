@@ -44,7 +44,11 @@ public:
     VarUnit();
     ~VarUnit();
     QStringList shortVarName(TVar*);
-    QString shortVarPath(TVar*);
+    static QString shortVarPath(TVar*);
+    // shortVarPath() with members' keys escaped so that no two members share a path; savedVars and leftOutVars go by it
+    static QString savedPath(TVar*);
+    static QString savedPathPart(const QString& name, int keyType);
+    static QString shortPathOfSavedPath(const QString& path);
     bool varExists(TVar*);
     bool shouldSave(TVar*);
     void addVariable(TVar*);
@@ -65,6 +69,15 @@ public:
     void removeHidden(TVar* var);
     void removeHidden(const QString& name);
     bool isSaved(TVar*);
+    void addLeftOut(TVar*);
+    void removeLeftOut(TVar*);
+    // Every name under the variable, those of members that have had no TVar since a reload included
+    void removeLeftOutUnder(TVar*);
+    bool isLeftOut(TVar*);
+    // Whether a profile save writes a variable it has reached: a global, or a member of a table it writes
+    bool saveWrites(TVar*, bool insideSavedTable, bool rideAlongAllowed);
+    // Whether a member goes into a save with a table the save writes, without an entry of its own
+    bool ridesAlong(TVar*);
     void renameVariableBookkeeping(TVar*, const QString& oldFullName, const QString& newFullName);
     void addPointer(const void*);
     void clearPointers();
@@ -89,6 +102,9 @@ public:
     // shareHiddenTableAnchors().
     QSet<const void*> hiddenTables;
     QSet<QString> savedVars;
+    // Members the user unticked in a table a save writes. Without an entry here or in savedVars a member goes into
+    // the save with its table, as one a script added after the table was ticked has neither. Keyed by savedPath() like savedVars.
+    QSet<QString> leftOutVars;
 
 private:
     bool rootNameReadsAsAMemberPath(TVar*) const;

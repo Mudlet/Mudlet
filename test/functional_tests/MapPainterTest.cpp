@@ -37,6 +37,7 @@
 
 #include <memory>
 #include <numbers>
+#include <optional>
 
 #include "ExitAppearance.h"
 #include "Host.h"
@@ -404,9 +405,125 @@ private slots:
         QVERIFY2(off.pixelColor(squareCorner) != QColor(Qt::white), qPrintable(saved(off, qsl("special-exit-off"))));
     }
 
-    // A round room in grid mode is drawn rSize of its cell like any other, though its square fills the cell, so its
-    // dot goes on the circle and not where the cell's corner would put it
-    void aRoundGridRoomsSpecialExitDotIsOnItsEdge()
+    // A custom line already shows its special exit, so a room whose every special exit has one gets no dot; grid mode
+    // draws no exit lines, so there the dot stays
+    void aSpecialExitWithACustomLineNeedsNoDot()
+    {
+        TRoom* pRoom = roomDB()->getRoom(scmWestRoom);
+        QVERIFY(pRoom);
+        pRoom->setSpecialExit(scmEastRoom, qsl("climb tree"));
+        pRoom->setSpecialExit(scmEastRoom, qsl("swim"));
+        const bool savedMarkers = mpHost->mMapperShowSpecialExitMarkers;
+        auto restore = qScopeGuard([this, savedMarkers]() {
+            mpHost->mMapperShowSpecialExitMarkers = savedMarkers;
+        });
+        mpHost->mMapperShowSpecialExitMarkers = true;
+        const QPointF centre = onImage(QPointF(0, 0));
+        const auto drawn = [&](const bool gridMode) {
+            TMapPainter painter;
+            painter.setView(view());
+            QImage image = blankImage();
+            {
+                QPainter imagePainter(&image);
+                QFont roomIdFont;
+                QFont roomNameFont;
+                QPen pen;
+                painter.drawRoom(imagePainter, roomIdFont, roomNameFont, pen, pRoom, gridMode, false, false, -1, centre.x(), centre.y(), false);
+            }
+            return image;
+        };
+        // Where the dot sits differs between the modes, and nothing else drawn here is white
+        const auto hasDot = [](const QImage& image) {
+            for (int y = 0; y < image.height(); ++y) {
+                for (int x = 0; x < image.width(); ++x) {
+                    if (image.pixelColor(x, y) == QColor(Qt::white)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        const QList<QPointF> line{QPointF(1, 1)};
+
+        pRoom->customLines[qsl("climb tree")] = line;
+        const QImage oneLined = drawn(false);
+        QVERIFY2(hasDot(oneLined), qPrintable(saved(oneLined, qsl("special-exit-one-lined"))));
+
+        pRoom->customLines[qsl("swim")] = line;
+        const QImage allLined = drawn(false);
+        QVERIFY2(!hasDot(allLined), qPrintable(saved(allLined, qsl("special-exit-all-lined"))));
+        const QImage allLinedGrid = drawn(true);
+        QVERIFY2(hasDot(allLinedGrid), qPrintable(saved(allLinedGrid, qsl("special-exit-all-lined-grid"))));
+
+        // A line with no points draws nothing
+        pRoom->customLines[qsl("swim")] = {};
+        const QImage emptyLine = drawn(false);
+        QVERIFY2(hasDot(emptyLine), qPrintable(saved(emptyLine, qsl("special-exit-empty-line"))));
+
+        // Nor does one that never leaves the room, as addCustomLine() makes to a room straight above or below
+        pRoom->customLines[qsl("swim")] = {QPointF(pRoom->x(), pRoom->y())};
+        const QImage pointLine = drawn(false);
+        QVERIFY2(hasDot(pointLine), qPrintable(saved(pointLine, qsl("special-exit-point-line"))));
+        // Or one drawn by hand, off the grid, that stays within the room's own cell
+        pRoom->customLines[qsl("swim")] = {QPointF(pRoom->x() + 0.2, pRoom->y() - 0.2)};
+        const QImage inCellLine = drawn(false);
+        QVERIFY2(hasDot(inCellLine), qPrintable(saved(inCellLine, qsl("special-exit-in-cell-line"))));
+    }
+
+    // A special exit can be named like a normal one; where the room has that normal exit as well, a custom line by the
+    // name is the normal exit's and shows nothing of the special one
+    void aSpecialExitNamedLikeANormalExitKeepsItsDot()
+    {
+        TRoom* pRoom = roomDB()->getRoom(scmWestRoom);
+        QVERIFY(pRoom);
+        // The west room already has its normal exit east
+        pRoom->setSpecialExit(scmEastRoom, qsl("e"));
+        pRoom->customLines[qsl("e")] = {QPointF(1, 1)};
+        const bool savedMarkers = mpHost->mMapperShowSpecialExitMarkers;
+        auto restore = qScopeGuard([this, savedMarkers]() {
+            mpHost->mMapperShowSpecialExitMarkers = savedMarkers;
+        });
+        mpHost->mMapperShowSpecialExitMarkers = true;
+        const QPointF centre = onImage(QPointF(0, 0));
+        const auto drawn = [&]() {
+            TMapPainter painter;
+            painter.setView(view());
+            QImage image = blankImage();
+            {
+                QPainter imagePainter(&image);
+                QFont roomIdFont;
+                QFont roomNameFont;
+                QPen pen;
+                painter.drawRoom(imagePainter, roomIdFont, roomNameFont, pen, pRoom, false, false, false, -1, centre.x(), centre.y(), false);
+            }
+            return image;
+        };
+        // Nothing else drawn here is white
+        const auto hasDot = [](const QImage& image) {
+            for (int y = 0; y < image.height(); ++y) {
+                for (int x = 0; x < image.width(); ++x) {
+                    if (image.pixelColor(x, y) == QColor(Qt::white)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+
+        const QImage withNormalExit = drawn();
+        QVERIFY2(hasDot(withNormalExit), qPrintable(saved(withNormalExit, qsl("special-exit-named-like-a-normal-one"))));
+
+        // Without the normal exit the line is the special exit's, and shows it; removing the exit took the line with it
+        QVERIFY(map()->setExit(scmWestRoom, -1, DIR_EAST));
+        QCOMPARE(pRoom->getExit(DIR_EAST), -1);
+        pRoom->customLines[qsl("e")] = {QPointF(1, 1)};
+        const QImage withoutNormalExit = drawn();
+        QVERIFY2(!hasDot(withoutNormalExit), qPrintable(saved(withoutNormalExit, qsl("special-exit-named-like-a-normal-one-alone"))));
+    }
+
+    // A round room in grid mode fills its cell, the player's drawn by drawRoom() as much as the rest drawn in bulk, so
+    // its dot is where drawGridModeRooms() puts the others'
+    void aRoundGridRoomsSpecialExitDotIsWhereItsNeighboursIs()
     {
         TRoom* pRoom = roomDB()->getRoom(scmWestRoom);
         QVERIFY(pRoom);
@@ -420,38 +537,44 @@ private slots:
         roomView.mBubbleMode = true;
         TMapPainter painter;
         painter.setView(roomView);
+        const QPointF centre = onImage(QPointF(0, 0));
         QImage image = blankImage();
         {
             QPainter imagePainter(&image);
             QFont roomIdFont;
             QFont roomNameFont;
             QPen pen;
-            const QPointF centre = onImage(QPointF(0, 0));
             painter.drawRoom(imagePainter, roomIdFont, roomNameFont, pen, pRoom, true, false, false, -1, centre.x(), centre.y(), false);
         }
-        // Half the default rSize of 0.5 is a quarter of the cell from the centre to the room's edge, where the circle
-        // crosses the diagonal, with the same gap around it as outside grid mode
-        const qreal halfRoom = scmRoomPixels / 4.0;
-        const QPointF onCircle = onImage(QPointF(0, 0)) + QPointF(halfRoom, -halfRoom) / std::numbers::sqrt2;
+        QImage neighbours = blankImage();
+        {
+            QPainter imagePainter(&neighbours);
+            ExitAppearance::paintSpecialExitMarker(imagePainter, centre.x(), centre.y(), scmRoomPixels, scmRoomPixels, 0.0, true);
+        }
         // The dot is a few pixels across, so where it is centred tells more than whether one pixel is white
-        QPointF sum;
-        int whitePixels = 0;
-        for (int y = 0; y < image.height(); ++y) {
-            for (int x = 0; x < image.width(); ++x) {
-                if (image.pixelColor(x, y) == QColor(Qt::white)) {
-                    sum += QPointF(x + 0.5, y + 0.5);
-                    ++whitePixels;
+        const auto dotCentre = [](const QImage& dotImage) {
+            QPointF sum;
+            int whitePixels = 0;
+            for (int y = 0; y < dotImage.height(); ++y) {
+                for (int x = 0; x < dotImage.width(); ++x) {
+                    if (dotImage.pixelColor(x, y) == QColor(Qt::white)) {
+                        sum += QPointF(x + 0.5, y + 0.5);
+                        ++whitePixels;
+                    }
                 }
             }
-        }
-        QVERIFY2(whitePixels > 0, qPrintable(saved(image, qsl("special-exit-round-grid"))));
-        const QPointF dotCentre = sum / whitePixels;
-        QVERIFY2(QLineF(dotCentre, onCircle).length() < 1.0,
-                 qPrintable(qsl("the dot is centred at %1,%2, not on the circle at %3,%4: %5")
-                                    .arg(dotCentre.x())
-                                    .arg(dotCentre.y())
-                                    .arg(onCircle.x())
-                                    .arg(onCircle.y())
+            return whitePixels > 0 ? std::optional<QPointF>(sum / whitePixels) : std::nullopt;
+        };
+        const auto drawn = dotCentre(image);
+        const auto expected = dotCentre(neighbours);
+        QVERIFY2(drawn.has_value(), qPrintable(saved(image, qsl("special-exit-round-grid"))));
+        QVERIFY(expected.has_value());
+        QVERIFY2(QLineF(*drawn, *expected).length() < 1.0,
+                 qPrintable(qsl("the dot is centred at %1,%2, not at %3,%4 as on its neighbours: %5")
+                                    .arg(drawn->x())
+                                    .arg(drawn->y())
+                                    .arg(expected->x())
+                                    .arg(expected->y())
                                     .arg(saved(image, qsl("special-exit-round-grid")))));
     }
 
@@ -1374,6 +1497,43 @@ private slots:
             QVERIFY2(image.pixelColor(eastCentreInView() + offset) == QColor(Qt::blue), qPrintable(saved(image, qsl("grid"))));
         }
         QVERIFY2(image.pixelColor(eastCentreInView() + QPoint(-40, 0)) == mpHost->mBgColor_2, qPrintable(saved(image, qsl("grid"))));
+    }
+
+    // In grid mode a round room fills its cell too, the player's as much as any other
+    void aRoundGridModePlayerRoomIsAsBigAsItsNeighbours()
+    {
+        setUpPlayerView();
+        hideInfoBox();
+        roomDB()->getArea(mAreaId)->gridMode = true;
+        const quint8 savedMarkerDiameter = map()->mPlayerRoomOuterDiameterPercentage;
+        auto restore = qScopeGuard([this, savedMarkerDiameter]() {
+            map()->mPlayerRoomOuterDiameterPercentage = savedMarkerDiameter;
+        });
+        // Small enough to leave the player's room showing around it
+        map()->mPlayerRoomOuterDiameterPercentage = 30;
+        TMapPainter::View roundView = playerView();
+        roundView.mBubbleMode = true;
+
+        TMapPainter painter;
+        TMapPainter::PaintResult result;
+        const QImage image = paintedView(painter, roundView, result);
+
+        const auto widthInColour = [&image](const QPoint& centre, const QColor& colour) {
+            const int half = qRound(scmRoomPixels / 2.0f);
+            int left = centre.x() + half;
+            int right = centre.x() - half - 1;
+            for (int x = centre.x() - half; x < centre.x() + half; ++x) {
+                if (image.pixelColor(x, centre.y()) == colour) {
+                    left = qMin(left, x);
+                    right = qMax(right, x);
+                }
+            }
+            return right - left + 1;
+        };
+        const int player = widthInColour(westCentreInView(), QColor(Qt::red));
+        const int neighbour = widthInColour(eastCentreInView(), QColor(Qt::blue));
+        QVERIFY2(neighbour > scmRoomPixels * 0.9f && qAbs(player - neighbour) <= 1,
+                 qPrintable(qsl("the player's room is %1 pixels wide, its neighbour %2: %3").arg(player).arg(neighbour).arg(saved(image, qsl("round-grid-player")))));
     }
 
     // Zoomed out to a couple of pixels a room, a room is a blob of its colour and the player's still has its marker

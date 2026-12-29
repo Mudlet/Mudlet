@@ -46,7 +46,6 @@
 #include "VarUnit.h"
 #include "VariableTreeDelegate.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgConnectionProfiles.h"
 #include "dlgSystemMessageArea.h"
 #include "dlgTriggerEditor.h"
@@ -970,7 +969,8 @@ private slots:
         QTest::mouseRelease(mpVariablesTree->viewport(), Qt::LeftButton, {}, corner);
 
         QCOMPARE(pC->checkState(0), Qt::Checked);
-        QCOMPARE(pB->checkState(0), Qt::Unchecked);
+        // b's box reads ticked too, as b goes into the save along with its table, but only the row pressed has an entry
+        QVERIFY2(!pVarUnit->savedVars.contains(qsl("tickHolder.b")), "the row that slid under the cursor was enrolled for saving");
         QVERIFY2(pVarUnit->savedVars.contains(qsl("tickHolder.c")), "the row ticked was not enrolled for saving");
 
         mpVariablesTree->setAnimated(wasAnimated);
@@ -989,6 +989,7 @@ private slots:
         mpEditor->repopulateVars();
         VarUnit* pVarUnit = mpHost->getLuaInterface()->getVarUnit();
         pVarUnit->savedVars.clear();
+        pVarUnit->leftOutVars.clear();
 
         QTreeWidgetItem* pHolder = findVariableItem({qsl("dragHolder")});
         QVERIFY2(pHolder, "the Variables view did not show the table holding the rows");
@@ -1033,6 +1034,7 @@ private slots:
         mpVariablesTree->setAnimated(wasAnimated);
         mpEditor->mpCurrentVarItem = nullptr;
         pVarUnit->savedVars.clear();
+        pVarUnit->leftOutVars.clear();
         execLua(qsl("dragHolder = nil"));
         mpEditor->repopulateVars();
     }
@@ -1278,8 +1280,7 @@ private:
             QFAIL("No active host available for the test.");
         }
 
-        QSignalSpy spy2(&(host->mTelnet), &cTelnet::signal_connected);
-        if (!spy2.wait(1s)) {
+        if (!TestProfile::waitForConnection(host)) {
             QFAIL("Could not connect with the host.");
         }
     }

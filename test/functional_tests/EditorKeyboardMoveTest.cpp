@@ -44,7 +44,6 @@
 #include "TelnetServerStub.h"
 #include "TriggerUnit.h"
 #include "XMLexport.h"
-#include "ctelnet.h"
 #include "dlgAliasMainArea.h"
 #include "dlgTriggerEditor.h"
 #include "dlgTriggersMainArea.h"
@@ -224,8 +223,7 @@ private slots:
 
         mpHost = TestProfile::create(mProfileName, mLocalhost, QString::number(mpServer->serverPort()));
         QVERIFY2(mpHost, "No active host available for the test.");
-        QSignalSpy connectedSpy(&(mpHost->mTelnet), &cTelnet::signal_connected);
-        QVERIFY2(connectedSpy.wait(1s), "Could not connect with the host.");
+        QVERIFY2(TestProfile::waitForConnection(mpHost), "Could not connect with the host.");
 
         mudlet::self()->slot_showScriptDialog();
         QTest::qWait(100ms);
@@ -409,7 +407,9 @@ private slots:
 
         QTest::keyClick(pTree, Qt::Key_Down, Qt::AltModifier);
 
-        QCOMPARE(aliasNames(), before);
+        QStringList renamed = before;
+        renamed.first() = qsl("kbAliasTwoRenamed");
+        QCOMPARE(aliasNames(), renamed);
         QCOMPARE(pCommandField->text(), qsl("kbAliasTwo"));
         QCOMPARE(mpEditor->mpAliasMainArea->lineEdit_alias_name->text(), qsl("kbAliasTwoRenamed"));
 

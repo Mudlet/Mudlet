@@ -1,6 +1,6 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
- *   Copyright (C) 2013-2022 by Stephen Lyons - slysven@virginmedia.com    *
+ *   Copyright (C) 2013-2022 by Stephen Lyons - slysven1@pm.me             *
  *   Copyright (C) 2014-2017 by Ahmed Charles - acharles@outlook.com       *
  *   Copyright (C) 2016 by Eric Wallace - eewallace@gmail.com              *
  *   Copyright (C) 2016 by Chris Leacy - cleacy1972@gmail.com              *
@@ -90,6 +90,8 @@ int TLuaInterpreter::connectToServer(lua_State* L)
         if (!result.first) {
             return warnArgumentValue(L, __func__, qsl("unable to save port number, reason: %1").arg(result.second));
         }
+        host.setUrl(url);
+        host.setPort(port);
     }
 
     // A telnets:// link's TLS was for the address the player agreed to, not this one

@@ -1152,11 +1152,12 @@ private slots:
         QVERIFY2(focusedFirst == restingFirst && focusedLast == restingLast && pBar->tabRect(0) == restingTab, "the chosen word or its tab moved when the strip took the focus");
         for (int row = underlineRow - uiDesign::scmTabFocusUnderlineWidth + 1; row <= underlineRow; ++row) {
             const QColor read = TestPixels::sampled(focused, QPoint((focusedFirst + focusedLast) / 2, row));
-            QVERIFY2(TestPixels::readsAs(read, tokens.accent, scmInkTolerance),
-                     qPrintable(qsl("from the keyboard the underline is not %1px deep: row %2 reads %3").arg(QString::number(uiDesign::scmTabFocusUnderlineWidth), QString::number(row), read.name())));
+            QVERIFY2(TestPixels::readsAs(read, tokens.focus, scmInkTolerance),
+                     qPrintable(qsl("from the keyboard the underline is not %1px deep in the focus colour %2: row %3 reads %4")
+                                        .arg(QString::number(uiDesign::scmTabFocusUnderlineWidth), tokens.focus.name(), QString::number(row), read.name())));
         }
         const QColor overIt = TestPixels::sampled(focused, QPoint((focusedFirst + focusedLast) / 2, underlineRow - uiDesign::scmTabFocusUnderlineWidth));
-        QVERIFY2(!TestPixels::readsAs(overIt, tokens.accent, scmInkTolerance), "from the keyboard the underline grows deeper than the design's four pixels");
+        QVERIFY2(!TestPixels::readsAs(overIt, tokens.focus, scmInkTolerance), "from the keyboard the underline grows deeper than the design's four pixels");
         const QColor restingRow = TestPixels::sampled(resting, QPoint((restingFirst + restingLast) / 2, underlineRow - uiDesign::scmTabUnderlineWidth));
         QVERIFY2(!TestPixels::readsAs(restingRow, tokens.accent, scmInkTolerance), "the underline is already thicker than two pixels with no focus on the strip");
 
@@ -1166,6 +1167,42 @@ private slots:
         QVERIFY2(pBar->currentIndex() == 1 && !pBar->hasFocus(), "a click on a tab chose it and left the strip holding the focus");
         pBar->setCurrentIndex(0);
         TestPixels::settle();
+    }
+
+    // Washed as a flat toolbar button is under the pointer, and as the profile strip's painted cross is
+    void test_aHoveredCrossStandsOnTheToolbarsWash()
+    {
+        QTabBar* pBar = mpNotepad->tabWidget->tabBar();
+        auto* pCross = qobject_cast<QAbstractButton*>(pBar->tabButton(1, QTabBar::RightSide));
+        QVERIFY2(pCross, "SETUP: the notepad's second note has no cross");
+        const Strip strip{qsl("the notepad"), pBar, mpNotepad, 0, 0};
+        const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+        // In the air the box leaves beside the glyph, clear of its rounded corners; the surface is read in the gap
+        // between the word and the cross
+        const QRect box = inWindow(strip, pCross->geometry());
+        const QPoint air(box.left() + 1, box.center().y());
+        const QPoint beside(box.left() - 2, box.center().y());
+        const QImage resting = TestPixels::shot(mpNotepad);
+        const QColor surface = TestPixels::sampled(resting, beside);
+        const QColor restingAir = TestPixels::sampled(resting, air);
+        QVERIFY2(TestPixels::readsAs(restingAir, surface, 0), qPrintable(qsl("a cross not under the pointer stands on %1 rather than the strip's surface %2").arg(restingAir.name(), surface.name())));
+
+        // As QApplication marks the widget the pointer enters
+        pCross->setAttribute(Qt::WA_UnderMouse, true);
+        const QColor hovered = TestPixels::sampled(TestPixels::shot(mpNotepad), air);
+        pCross->setDown(true);
+        const QColor pressed = TestPixels::sampled(TestPixels::shot(mpNotepad), air);
+        pCross->setDown(false);
+        pCross->setAttribute(Qt::WA_UnderMouse, false);
+        const QColor left = TestPixels::sampled(TestPixels::shot(mpNotepad), air);
+
+        const QColor wantedHover = TestPixels::composited(tokens.hoverWash, surface);
+        QVERIFY2(TestPixels::readsAs(hovered, wantedHover, scmInkTolerance),
+                 qPrintable(qsl("beside the glyph of the cross under the pointer the strip reads %1 rather than the toolbar's hover wash %2").arg(hovered.name(), wantedHover.name())));
+        const QColor wantedPress = TestPixels::composited(tokens.accentWash, surface);
+        QVERIFY2(TestPixels::readsAs(pressed, wantedPress, scmInkTolerance),
+                 qPrintable(qsl("beside the glyph of the cross held down the strip reads %1 rather than the toolbar's pressed wash %2").arg(pressed.name(), wantedPress.name())));
+        QVERIFY2(TestPixels::readsAs(left, surface, 0), qPrintable(qsl("the cross the pointer left keeps %1 behind it").arg(left.name())));
     }
 
     void test_thePackageManagersViews()

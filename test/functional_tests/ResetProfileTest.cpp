@@ -1553,12 +1553,13 @@ private slots:
   // Group 17: VarUnit saved/hidden variable bookkeeping (#9430 follow-up)
   // -----------------------------------------------------------------------
 
-  // The VarUnit's savedVars/hiddenByUser sets are name-keyed and independent
-  // of the lua_State (VarUnit::clear() deliberately preserves them), and
-  // nothing repopulates them after a reset - only XMLimport at profile open
-  // does. If replacing the LuaInterface in resetProfile_phase2() loses them,
-  // the first profile save after a reset silently drops every user-saved
-  // variable and hidden-variable preference from the profile XML.
+  // The VarUnit's savedVars/leftOutVars/hiddenByUser sets are name-keyed and
+  // independent of the lua_State (VarUnit::clear() deliberately preserves
+  // them). A reset puts back the savedVars entry of each value it restores, so
+  // only carrying the sets over keeps the user's hidden and left-out choices,
+  // and a saved name with no value at the reset. If replacing the LuaInterface
+  // in resetProfile_phase2() loses them, the first profile save after a reset
+  // silently drops them from the profile XML.
   void test_savedAndHiddenVarSetsSurviveReset() {
     lua_State *L = mpHost->mLuaInterpreter.getLuaGlobalState();
     luaL_dostring(L, "resetSavedTestVar = 'important'");
@@ -1570,8 +1571,12 @@ private slots:
     QVERIFY2(var, "test variable not found in the variable tree");
     // as the Variables view does when the user ticks the save checkbox:
     vu->addSavedVar(var);
+    // with no value at the reset, so nothing but the carried-over set keeps it saved
+    luaL_dostring(L, "resetSavedTestVar = nil");
     // and as it does when the user hides a variable:
     vu->addHidden(qsl("resetHiddenTestVar"));
+    // and when the user unticks a member of a table the save writes:
+    vu->leftOutVars.insert(qsl("resetSavedTestTable.leftOutMember"));
     QVERIFY(vu->savedVars.contains(qsl("resetSavedTestVar")));
     QVERIFY(vu->hiddenByUser.contains(qsl("resetHiddenTestVar")));
 
@@ -1582,6 +1587,9 @@ private slots:
              "user's saved-variable marking should survive resetProfile()");
     QVERIFY2(newVu->hiddenByUser.contains(qsl("resetHiddenTestVar")),
              "user's hidden-variable preference should survive resetProfile()");
+    QVERIFY2(newVu->leftOutVars.contains(qsl("resetSavedTestTable.leftOutMember")),
+             "user's left-out member should survive resetProfile()");
+    newVu->leftOutVars.remove(qsl("resetSavedTestTable.leftOutMember"));
   }
 
   // End-to-end version of the above: the saved variable must still be
@@ -1599,12 +1607,6 @@ private slots:
 
     performReset();
 
-    // the reset wiped the Lua value; user scripts recreate it on
-    // sysLoadEvent, and opening the Variables view rebuilds the tree
-    lua_State *newL = mpHost->mLuaInterpreter.getLuaGlobalState();
-    luaL_dostring(newL, "xmlSavedTestVar = 'survives'");
-    mpHost->getLuaInterface()->getVars(false);
-
     const QString xmlPath =
         MudletApp::getMudletPath(enums::profileHomePath, mHostname) +
         qsl("/reset-var-test.xml");
@@ -1618,6 +1620,8 @@ private slots:
     QVERIFY2(xml.contains(qsl("xmlSavedTestVar")),
              "saved variable should still be exported to profile XML after "
              "a reset");
+    QVERIFY2(xml.contains(qsl("<value>survives</value>")),
+             "saved variable should keep its value through a reset");
   }
 
   // A fresh profile load runs hideMudletsVariables() right after

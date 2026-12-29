@@ -1689,7 +1689,8 @@ local oldgetConfig = getConfig
 -- NOTE: Some options like "showMapInfo", "hideMapInfo" are setConfig-only write operations
 -- "logDirectory" is a getConfig-only read operation
 -- Left out on purpose: "ircNickName" (with no nick stored it reads as a new random one, and writing it
--- back also replaces the app-wide nick) and "ircPassword" (it would show up in every dump of the table)
+-- back also replaces the app-wide nick), "ircPassword" (it would show up in every dump of the table) and
+-- "mobileLayout" (read-only, and a table taken on a desktop would be refused when handed back on a phone)
 local configOptions = {
   "acceptServerGUI",
   "acceptServerMedia",
@@ -1777,18 +1778,23 @@ local configOptions = {
   "mapAnsiRed",
   "mapAnsiWhite",
   "mapAnsiYellow",
+  "mapBackgroundAlpha",
   "mapBackgroundColor",
   "mapDeletedRoomExitsAsStubs",
   "mapExitSize",
+  "mapGridAlpha",
   "mapGridColor",
   "mapInfoColor",
   "mapLargeAreaExitArrows",
   "mapLinkColor",
+  "mapLowerLevelAlpha",
   "mapLowerLevelColor",
   "mapperButton",
   "mapperPanelVisible",
+  "mapPlayerRoomInnerAlpha",
   "mapPlayerRoomInnerColor",
   "mapPlayerRoomInnerDiameter",
+  "mapPlayerRoomOuterAlpha",
   "mapPlayerRoomOuterColor",
   "mapPlayerRoomOuterDiameter",
   "mapPlayerRoomStyle",
@@ -1805,6 +1811,7 @@ local configOptions = {
   "mapSymbolFont",
   "mapSymbolFontOnlyUseSelected",
   "mapSymbolFontScaling",
+  "mapUpperLevelAlpha",
   "mapUpperLevelColor",
   "muteMediaAPI",
   "muteMediaGame",

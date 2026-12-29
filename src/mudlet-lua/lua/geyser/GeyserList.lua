@@ -169,7 +169,9 @@ end
 function Geyser.List:new(cons, container)
   cons = cons or {}
   cons.type = cons.type or "list"
-  cons.name = cons.name or Geyser.nameGen("list")
+  if cons.name == nil or cons.name == "" then
+    cons.name = Geyser.nameGen("list")
+  end
 
   local me, refused = self.parent:new(cons, container)
   if not me then

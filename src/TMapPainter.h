@@ -5,7 +5,7 @@
  *   Copyright (C) 2008-2012 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2016, 2018-2019, 2022-2023, 2025 by Stephen Lyons       *
- *                                               - slysven@virginmedia.com *
+ *                                                        - slysven1@pm.me *
  *   Copyright (C) 2021-2022 by Piotr Wilczynski - delwing@gmail.com       *
  *   Copyright (C) 2022 by Lecker Kebap - Leris@mudlet.org                 *
  *                                                                         *
@@ -143,6 +143,8 @@ struct TMapPainterView
     bool mPick = false;
     bool mStartSpeedWalk = false;
     QSet<int> mMultiSelectionSet;
+    // A label of the area shown that the pointer is over, drawn lit
+    int mLitLabelId = -1;
     // The custom line being drawn, or the one selected
     int mCustomLinesRoomTo = 0;
     int mCustomLineSelectedRoom = 0;
@@ -256,9 +258,16 @@ public:
     static int clampedToIntRange(double value);
     static QRect viewportRoomBounds(float rx0, float ry0, float roomWidth, float roomHeight, float widgetWidth, float widgetHeight);
     static bool sizeFontToFitTextInRect(QFont&, const QRectF&, const QString&, const quint8 percentageMargin = 10, const qreal minFontSize = 7.0);
+    // The pixels a label covers in a view with rooms this size
+    static QSize drawnLabelSize(const TMapLabel& label, qreal roomWidth, qreal roomHeight);
     static void drawPixmapScaledTo(QPainter& painter, const QRectF& target, const QPixmap& pixmap);
+    static void drawLabelPictureTo(QPainter& painter, const QRectF& target, const TMapLabel& label);
+    static void paintLabelLit(QPainter& painter, const QRectF& target, const TMapLabel& label);
     static void paintLabelHighlight(QPainter& painter, QRectF labelPaintRectangle, const QSizeF& clickSize);
     static int customLineDestination(const TRoom& room, const QString& key);
+    // Whether room gets the dot for its special exits: for any of them in grid mode, where the 2D map draws no exit
+    // lines, and otherwise for one that no custom line of its own shows
+    static bool specialExitDotNeeded(const TRoom& room, bool gridMode);
     static bool customLineRunsStraightTo(const TRoom& owner, const TRoom& other);
     // The compass exit of exit's destination that pairs with exit, the same pair seen from either room: a reverse exit
     // first, then the others in direction order, each exit back pairing once; 0 if none is left for it. An exit into its
@@ -370,6 +379,8 @@ public:
     int roomBorderWidth(const TRoom&) const;
     void paintRoomExits(QPainter&, QPen&, QList<ExitToPaint>& exitList, const TArea*, int zLevel, const QRect& roomBounds, const QList<int>& viewportRooms, float exitWidth, QMap<int, QPointF>&);
     void drawDoor(QPainter&, const TRoom&, const QString&, const QLineF&);
+    // Under every other exit line and door, as each room's stubs were when it painted its own
+    void paintExitStubs(QPainter&, const QList<int>& roomsToPaint, const QSizeF& mapSize, const std::function<bool(const TRoom*)>& exitsReachWidget);
     // From the room's center to the destination's: straight, or, with mDirectionalExitLines, leaving each end in its
     // exit's direction when the other room does not lie that way
     QVector<QPointF> exitLinePath(const TRoom& room, const ExitToPaint& exit, const QPointF& from, const QPointF& to, bool* leavesByStub = nullptr) const;

@@ -166,8 +166,8 @@ private:
                 decoration.right() + 1 - uiDesign::scmTreeMarkSize, decoration.top() + (decoration.height() - uiDesign::scmTreeMarkSize) / 2, uiDesign::scmTreeMarkSize, uiDesign::scmTreeMarkSize);
     }
 
-    // dotHitRect() is grown by scmTreeMarkHitSlack for the pointer; taking that
-    // back off leaves the dot's own scmTreeDotDiameter square
+    // dotHitRect() is grown by scmTreeMarkHitSlack for the pointer, except on the side a
+    // chevron takes, so the dot's square is measured from the side that always keeps it
     QRect dotSquareOf(TTreeWidget* pTree, QTreeWidgetItem* pItem) const
     {
         auto* pDelegate = qobject_cast<uiDesign::EditorTreeDelegate*>(pTree->itemDelegateForIndex(QModelIndex()));
@@ -184,7 +184,9 @@ private:
             return {};
         }
         const int slack = uiDesign::scmTreeMarkHitSlack;
-        return hit.adjusted(slack, slack, -slack, -slack);
+        QRect square = hit.adjusted(0, slack, -slack, -slack);
+        square.setLeft(square.right() - square.height() + 1);
+        return square;
     }
 
     static QColor pixelAt(const QImage& shot, const QPointF& point, const qreal ratio)

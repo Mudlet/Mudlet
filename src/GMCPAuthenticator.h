@@ -182,7 +182,7 @@ private:
     bool clientDrivenOAuthAvailable() const;
     // A saved character name and password, for a game that takes them, sign the player in ahead of
     // any saved token. Shared by the replay and the promise of it, so the two cannot disagree.
-    bool savedCredentialsOutrankToken() const;
+    bool canAutofillCredentials() const;
 
     Host* mpHost;
     // Every mutation of the stored sign-in goes through here, so only one sequence of store

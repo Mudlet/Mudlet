@@ -75,6 +75,8 @@ class CredentialManager : public QObject
     friend class HeadlessSessionTest;
     // Refuses the keychain read a profile copy in the connection dialog is waiting on
     friend class ConnectionDialogOfflineProfileTest;
+    // Answers the keychain reads and removals moving passwords into the profiles
+    friend class PasswordStorageSwitchTest;
 
 public:
     explicit CredentialManager(QObject* parent = nullptr);
@@ -122,6 +124,10 @@ public:
                           CredentialRetrievalCallback lateCallback,
                           StoreScope scope = StoreScope::PreferredStore);
     void removePassword(const QString& profileName, const QString& key, CredentialCallback callback, StoreScope scope = StoreScope::EveryStore);
+    // For a caller that removes the password from every store once it has it: a keychain entry this manager's
+    // lookups cannot read, or their deadline, ends them with that failure, as what the places behind it hold - an
+    // older layout, or the encrypted file - may be older than that entry
+    void setStopAtUnreadableKeychainEntries(const bool stop) { mStopAtUnreadableKeychainEntries = stop; }
     // Existence check that never hands the stored secret to the caller. QtKeychain has no metadata-only
     // lookup, so this reads the credential internally but forwards only whether one exists (scrubbing the
     // retrieved value), so callers such as UI code need not materialize the secret just to test presence.
@@ -242,6 +248,11 @@ private:
         bool storeHasAnswered = false;
         // Why the encrypted file gave nothing; anything but NothingStored means it is not proof of absence
         ReadOutcome fileOutcome = ReadOutcome::NothingStored;
+        // See setStopAtUnreadableKeychainEntries()
+        bool stopAtUnreadableEntries = false;
+        // With stopAtUnreadableEntries, a read failing the way every read does with no keychain service, before
+        // the store has answered any: it stops the lookup only once the store answers another read
+        QString unconfirmedKeychainError;
         // Whether the keychain refused any read, now or within the refusal window, as opposed to
         // failing for want of a service to ask
         bool keychainRefused = false;
@@ -319,6 +330,7 @@ private:
     QString mKeychainRefusal;
 
     int mOperationTimeoutMs = OPERATION_TIMEOUT_MS;
+    bool mStopAtUnreadableKeychainEntries = false;
     // Called with each keychain job just before it starts, so a test can make one stall or fail.
     // Returning false leaves the job unstarted for the hook to answer. A job that has reached the store
     // can't be cancelled and the store keeps a pointer to it, so only the store may answer that one.

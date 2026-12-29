@@ -1043,6 +1043,26 @@ private slots: // NOLINT(readability-redundant-access-specifiers)
         QCOMPARE(luaMemberCount(qsl("keyTypeHolder")), 1);
     }
 
+    // t[5] made t["5"] keeps its name, but not the path the save knows it by
+    void testRenameToTheSameTextOfAnotherKeyTypeKeepsTheMarks()
+    {
+        execLua("keyTypeHolder = {} keyTypeHolder[5] = 'keepme'");
+        interface->getVars(false);
+        VarUnit* vu = interface->getVarUnit();
+        TVar* member = findGlobal(qsl("keyTypeHolder"))->getChildren(false).constFirst();
+        vu->addSavedVar(member);
+        vu->addLeftOut(member);
+
+        member->setNewName(qsl("5"), LUA_TSTRING);
+        QVERIFY(interface->renameVar(member));
+
+        interface->getVars(false);
+        member = findGlobal(qsl("keyTypeHolder"))->getChildren(false).constFirst();
+        QCOMPARE(member->getKeyType(), LUA_TSTRING);
+        QVERIFY(vu->isSaved(member));
+        QVERIFY(vu->isLeftOut(member));
+    }
+
     // A boolean key is named "true" or "false" in the tree, so pushing it as
     // the text of that name reaches a string key of its own instead - the
     // rename would report success having moved nothing.
@@ -1361,13 +1381,11 @@ private slots: // NOLINT(readability-redundant-access-specifiers)
         QVERIFY2(vu->shouldSave(member), "a member of a table is reached through that table, dot in its key or not");
         vu->addSavedVar(member);
         QVERIFY(vu->isSaved(member));
-        QVERIFY(vu->savedVars.contains(qsl("dotHolder.a.b")));
+        QVERIFY(vu->savedVars.contains(qsl("dotHolder.a\\.b")));
     }
 
-    // A member's key can itself hold a dot, so "gt.a.b" names both a member
-    // "a.b" of gt and a member b of gt.a - the rename must move marks for what
-    // is really inside the renamed variable, not for whatever path reads as if
-    // it were.
+    // gt["a.b"] is saved as "gt.a\.b", which is not inside gt.a, so renaming
+    // gt.a must leave its mark alone
     void testRenameDoesNotMoveADottedKeySiblingsMark()
     {
         defineGlobalsTable();
@@ -1386,14 +1404,47 @@ private slots: // NOLINT(readability-redundant-access-specifiers)
             }
         }
         QVERIFY(dottedSibling && plainA);
-        vu->addSavedVar(dottedSibling); // savedVars = {"gt.a.b"} - the sibling's mark
-        QVERIFY(vu->savedVars.contains(qsl("gt.a.b")));
+        vu->addSavedVar(dottedSibling);
+        QVERIFY(vu->isSaved(dottedSibling));
 
         plainA->setNewName(qsl("x"), LUA_TSTRING);
         QVERIFY(interface->renameVar(plainA));
         qDebug() << "savedVars after renaming gt.a:" << vu->savedVars;
-        QVERIFY2(vu->savedVars.contains(qsl("gt.a.b")), "the dotted-key sibling's mark must not be dragged along by a rename of gt.a");
-        QVERIFY2(!vu->savedVars.contains(qsl("gt.x.b")), "no mark may be invented for a name nothing has");
+        QVERIFY2(vu->savedVars == QSet<QString>{VarUnit::savedPath(dottedSibling)}, "the dotted-key sibling's mark must not be dragged along by a rename of gt.a");
+    }
+
+    // Members of a table whose plain dotted paths read the same each need a mark of their own
+    void testMembersReadingTheSameAreSavedApart()
+    {
+        defineGlobalsTable();
+        execLua(R"(twins = {[5] = 1, ["5"] = 2, ["a.b"] = 3, a = {b = 4}, [1.5] = 5, ["1.5"] = 6, [1] = {[5] = 7}, [true] = 8, ["true"] = 9, ["a\\"] = {b = 10}})");
+        interface->getVars(false);
+        VarUnit* vu = interface->getVarUnit();
+        QList<TVar*> members;
+        std::function<void(TVar*)> collect = [&](TVar* pVar) {
+            for (TVar* pChild : pVar->getChildren(false)) {
+                members.append(pChild);
+                collect(pChild);
+            }
+        };
+        collect(findGlobal(qsl("twins")));
+        QCOMPARE(members.size(), 13);
+
+        for (TVar* pMember : std::as_const(members)) {
+            vu->addSavedVar(pMember);
+        }
+        QCOMPARE(vu->savedVars.size(), members.size());
+        for (TVar* pMember : std::as_const(members)) {
+            QCOMPARE(VarUnit::shortPathOfSavedPath(VarUnit::savedPath(pMember)), VarUnit::shortVarPath(pMember));
+            vu->removeSavedVar(pMember);
+            vu->addLeftOut(pMember);
+            for (TVar* pOther : std::as_const(members)) {
+                const bool same = pOther == pMember;
+                QVERIFY2(vu->isSaved(pOther) != same && vu->isLeftOut(pOther) == same, qPrintable(qsl("unticking %1 changed %2").arg(VarUnit::savedPath(pMember), VarUnit::savedPath(pOther))));
+            }
+            vu->removeLeftOut(pMember);
+            vu->addSavedVar(pMember);
+        }
     }
 
     void testValidMoveAnswersForTheTypeOfTheTargetVariable_data()

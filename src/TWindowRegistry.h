@@ -248,11 +248,40 @@ public:
         }
     }
     void setMainCommandLineStyleSheet(const QString& styleSheet) { mMainCommandLine.styleSheet = styleSheet; }
+    // The packages whose code set the main command line's sheet last, as for lookSetters()
+    void setMainCommandLineStyleSheetSetters(const QStringList& packages) { mMainCommandLineStyleSheetSetters = packages; }
+    QStringList mainCommandLineStyleSheetSetters() const { return mMainCommandLineStyleSheetSetters; }
+    // A line of a script: the Lua chunk's name ("Script: <name>" style for an item, "@<path>" for a file) and the line
+    // in it, counted from one. An empty chunk name is a place nobody knows.
+    struct ScriptOrigin
+    {
+        QString chunkName;
+        int line = 0;
+    };
+    // Where the code that set the main command line's sheet last made the call
+    void setMainCommandLineStyleSheetOrigin(const ScriptOrigin& origin) { mMainCommandLineStyleSheetOrigin = origin; }
+    ScriptOrigin mainCommandLineStyleSheetOrigin() const { return mMainCommandLineStyleSheetOrigin; }
     // Names resolve as for commandLineText().
     std::optional<QString> commandLineStyleSheet(const QString& name) const
     {
         if (const CommandLineEntry* pEntry = commandLine(name)) {
             return pEntry->styleSheet;
+        }
+        return {};
+    }
+    // Written by the view each time it sets one; the main command line's starts as Host's default.
+    void setCommandLinePlaceholder(const QString& name, const QString& placeholder)
+    {
+        if (auto it = mCommandLines.find(name); it != mCommandLines.end()) {
+            it->placeholder = placeholder;
+        }
+    }
+    void setMainCommandLinePlaceholder(const QString& placeholder) { mMainCommandLine.placeholder = placeholder; }
+    // Names resolve as for commandLineText().
+    std::optional<QString> commandLinePlaceholder(const QString& name) const
+    {
+        if (const CommandLineEntry* pEntry = commandLine(name)) {
+            return pEntry->placeholder;
         }
         return {};
     }
@@ -422,6 +451,7 @@ private:
     {
         QString text;
         QString styleSheet;
+        QString placeholder;
         bool savesHistory = true;
     };
 
@@ -451,6 +481,8 @@ private:
     QMap<QString, TextBoxEntry> mTextBoxes;
     QSize mMainWindowSize;
     CommandLineEntry mMainCommandLine;
+    QStringList mMainCommandLineStyleSheetSetters;
+    ScriptOrigin mMainCommandLineStyleSheetOrigin;
     QMap<QString, PlainWindowState> mPlainWindowStates;
     QMap<MadeKind, QMap<QString, QStringList>> mMakers;
     QMap<Look, QStringList> mLookSetters;

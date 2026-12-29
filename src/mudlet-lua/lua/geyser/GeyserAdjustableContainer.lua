@@ -1288,8 +1288,10 @@ function Adjustable.Container:save(slot, dir)
     local mytable = {}
 
     -- check if there are already saved settings and if so load them to the mainTable
-    if io.exists(saveDir) then
-        table.load(saveDir, mainTable)
+    if io.exists(saveDir) and not pcall(table.load, saveDir, mainTable) then
+        -- a corrupt file holds nothing to keep, so it is written over rather than stopping every later save
+        debugc(string.format("Adjustable.Container.save: Save file %s got corrupted. It is replaced by the current settings.", saveDir))
+        mainTable = {slot = {}}
     end
 
     if slot then

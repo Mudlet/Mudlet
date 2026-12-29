@@ -4,7 +4,7 @@
 /***************************************************************************
  *   Copyright (C) 2013 by Chris Mitchell                                  *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
- *   Copyright (C) 2016, 2022 by Stephen Lyons - slysven@virginmedia.com   *
+ *   Copyright (C) 2016, 2022 by Stephen Lyons - slysven1@pm.me            *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -72,6 +72,12 @@ public:
     // the outermost table of a second copy a save wrote for another name of a
     // table, which the saved-table size limit leaves out of its count
     bool aliasCopy = false;
+    // the row of the table this member holds, when that is the table it sits in
+    // or one enclosing it; the Variables view lists its contents there only
+    TVar* sameTableAs = nullptr;
+    // nested past LuaInterface::scmMaxTableDepth, or the Lua stack could not
+    // grow, so what the table holds was not read
+    bool contentsUnread = false;
 
 private:
     bool reference = false;

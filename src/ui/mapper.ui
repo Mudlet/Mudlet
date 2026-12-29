@@ -249,7 +249,7 @@
           </widget>
          </item>
          <item>
-          <widget class="QComboBox" name="comboBox_showArea">
+          <widget class="AreaComboBox" name="comboBox_showArea">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
              <horstretch>0</horstretch>
@@ -795,6 +795,11 @@
   </layout>
  </widget>
  <customwidgets>
+  <customwidget>
+   <class>AreaComboBox</class>
+   <extends>QComboBox</extends>
+   <header>AreaComboBox.h</header>
+  </customwidget>
   <customwidget>
    <class>T2DMap</class>
    <extends>QWidget</extends>

@@ -388,8 +388,9 @@ private slots:
 
         QTest::newRow("off") << qsl("silenceLine('off')") << false;
         QTest::newRow("single-line") << qsl("silenceLine()") << true;
-        QTest::newRow("clear-main") << qsl("clearWindow()") << false;
-        QTest::newRow("clear-from-trigger") << qsl("tempExactMatchTrigger('clear', function() clearWindow() end); feedTriggers('clear\\n')") << false;
+        QTest::newRow("clear-main") << qsl("clearWindow()") << true;
+        QTest::newRow("clear-main-by-name") << qsl("clearWindow('main')") << true;
+        QTest::newRow("clear-from-trigger") << qsl("tempExactMatchTrigger('clear', function() clearWindow() end); feedTriggers('clear\\n')") << true;
         QTest::newRow("clear-other-window") << qsl("createBuffer('other'); clearWindow('other')") << true;
         QTest::newRow("reset-profile") << qsl("resetProfile()") << false;
     }
@@ -1038,8 +1039,7 @@ private:
             QFAIL("No active host available for the test.");
         }
 
-        QSignalSpy connectedSpy(&(host->mTelnet), &cTelnet::signal_connected);
-        if (!connectedSpy.wait(2s)) {
+        if (!TestProfile::waitForConnection(host)) {
             QFAIL("Could not connect with the host.");
         }
     }

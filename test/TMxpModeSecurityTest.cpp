@@ -184,6 +184,27 @@ private slots:
     QCOMPARE(client.boldCounter, static_cast<unsigned int>(0));
   }
 
+  void testParagraphTagsSwallowedInOpenMode() {
+    TMxpStubClient client;
+    TMxpProcessor processor(&client);
+
+    QCOMPARE(processor.mode(), MXP_MODE_OPEN);
+
+    QCOMPARE(processAndCollectOutput(processor, "<P>para text</P> x"),
+             QString());
+  }
+
+  void testParagraphTagsNotParsedInLockedMode() {
+    TMxpStubClient client;
+    TMxpProcessor processor(&client);
+
+    processor.setMode(MXP_MODE_CODE_LOCKED);
+
+    for (char ch : std::string("<P>para</P>")) {
+      QCOMPARE(processor.processMxpInput(ch, true), HANDLER_FALL_THROUGH);
+    }
+  }
+
   void testColorTagAllowedInOpenMode() {
     TMxpStubClient client;
     TMxpProcessor processor(&client);

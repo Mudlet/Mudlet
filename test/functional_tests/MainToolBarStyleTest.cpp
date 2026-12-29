@@ -39,6 +39,7 @@
 #include <QtTest/QtTest>
 
 #include "Host.h"
+#include "TTabBar.h"
 #include "PixelTestHelper.h"
 #include "ProfileSessionTestHelper.h"
 #include "TDetachedWindow.h"
@@ -209,6 +210,67 @@ private:
                 qPrintable(qsl("%1: a button nothing is pointing at is drawn on something other than the bar's own surface: %2 rather than %3").arg(appearance, saidAs(resting), saidAs(tokens.page))));
     }
 
+    // The window is see-through on macOS for its unified toolbar, so what the profile strip does not paint reads as
+    // nothing in a grab of it
+    void profileStripStandsOnThePage(const QString& appearance)
+    {
+        TTabBar* pTabBar = mudlet::self()->mpTabBar;
+        QVERIFY2(pTabBar && pTabBar->isVisible() && pTabBar->count() > 1, "SETUP: the main window shows no profile strip");
+        const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+        const QImage window = TestPixels::shot(mudlet::self());
+        const QRect bar(pTabBar->mapTo(mudlet::self(), QPoint(0, 0)), pTabBar->size());
+        QWidget* pCross = pTabBar->tabButton(1, QTabBar::RightSide);
+        QVERIFY(pCross);
+        const QRect cross(pCross->mapTo(mudlet::self(), QPoint(0, 0)), pCross->size());
+        for (const QPoint& at : {QPoint(cross.left() - 2, cross.center().y()), QPoint(bar.right(), bar.top() + 1), QPoint(bar.left(), bar.top() + 1)}) {
+            const QColor read = TestPixels::sampled(window, at);
+            QVERIFY2(
+                    TestPixels::readsAs(read, tokens.page, 0) && read.alpha() == 255,
+                    qPrintable(
+                            qsl("%1: at %2 the profile strip stands on %3 rather than the page %4, as the toolbar does").arg(appearance, saidAs(at), read.name(QColor::HexArgb), saidAs(tokens.page))));
+        }
+        // What the strip now borders
+        const int x = bar.center().x();
+        qInfo().noquote() << qsl("  %1: the strip stands on %2; the row above it reads %3 (the toolbar's seam is %4) and the row below it %5")
+                                     .arg(appearance,
+                                          saidAs(tokens.page),
+                                          TestPixels::sampled(window, QPoint(x, bar.top() - 1)).name(QColor::HexArgb),
+                                          saidAs(tokens.border),
+                                          TestPixels::sampled(window, QPoint(x, bar.bottom() + 1)).name(QColor::HexArgb));
+    }
+
+    // Both on the page now, so the same pixels, read off one grab of the window
+    void crossWashMatchesAButtonsFill(const QString& appearance)
+    {
+        TTabBar* pTabBar = mudlet::self()->mpTabBar;
+        QToolButton* pButton = buttonNamed(qsl("triggers_action"));
+        auto* pCross = qobject_cast<QAbstractButton*>(pTabBar->tabButton(1, QTabBar::RightSide));
+        QVERIFY(pButton && pCross);
+        const QPoint buttonSpot = theBar()->mapTo(mudlet::self(), washSpotIn(pButton->geometry()));
+        const QPoint crossSpot = pCross->mapTo(mudlet::self(), QPoint(pCross->width() / 2, uiDesign::scmTabCloseWashInset + 1));
+
+        // One at a time: moving the pointer onto one takes it off the other
+        hoverOver(pButton, true);
+        const QColor buttonHover = TestPixels::sampled(TestPixels::shot(mudlet::self()), buttonSpot);
+        hoverOver(pButton, false);
+        hoverOver(pCross, true);
+        const QColor crossHover = TestPixels::sampled(TestPixels::shot(mudlet::self()), crossSpot);
+        hoverOver(pCross, false);
+        pButton->setDown(true);
+        pCross->setDown(true);
+        const QImage pressed = TestPixels::shot(mudlet::self());
+        pButton->setDown(false);
+        pCross->setDown(false);
+        const QColor buttonPressed = TestPixels::sampled(pressed, buttonSpot);
+        const QColor crossPressed = TestPixels::sampled(pressed, crossSpot);
+        qInfo().noquote() << qsl("  %1: a toolbar button reads %2 under the pointer and %3 held down; a tab's cross %4 and %5")
+                                     .arg(appearance, saidAs(buttonHover), saidAs(buttonPressed), saidAs(crossHover), saidAs(crossPressed));
+        QVERIFY2(TestPixels::readsAs(crossHover, buttonHover, 1) && crossHover.alpha() == 255,
+                 qPrintable(qsl("%1: under the pointer a tab's cross reads %2 and a toolbar button %3").arg(appearance, crossHover.name(QColor::HexArgb), saidAs(buttonHover))));
+        QVERIFY2(TestPixels::readsAs(crossPressed, buttonPressed, 1) && crossPressed.alpha() == 255,
+                 qPrintable(qsl("%1: held down a tab's cross reads %2 and a toolbar button %3").arg(appearance, crossPressed.name(QColor::HexArgb), saidAs(buttonPressed))));
+    }
+
     void aSwitchedOnSplitButtonReadsAsTwoAreas(const QString& appearance)
     {
         QToolButton* pButton = buttonNamed(qsl("mute"));
@@ -373,6 +435,106 @@ private slots:
             if (QTest::currentTestFailed()) {
                 break;
             }
+        }
+        TestPixels::setAppearanceAndWait(enums::Appearance::systemSetting);
+    }
+
+    void test_theProfileStripStandsOnThePage()
+    {
+        profileStripStandsOnThePage(qsl("as started"));
+        for (const enums::Appearance appearance : {enums::Appearance::dark, enums::Appearance::light}) {
+            if (QTest::currentTestFailed()) {
+                break;
+            }
+            TestPixels::setAppearanceAndWait(appearance, mudlet::self());
+            profileStripStandsOnThePage(qsl("switched to %1").arg(appearanceSaidAs(appearance)));
+        }
+        TestPixels::setAppearanceAndWait(enums::Appearance::systemSetting);
+    }
+
+    // A script's sheet that names QTabBar draws the strip its own way, and the design paints nothing behind it
+    void test_aScriptSheetLeavesTheProfileStripUnpainted()
+    {
+        TTabBar* pTabBar = mudlet::self()->mpTabBar;
+        // theme-fixed: behind the bar a colour no appearance has, as the window is see-through on macOS alone, so what the
+        // strip leaves unpainted reads as the marker on every platform
+        QWidget* pBehind = pTabBar->parentWidget();
+        const QPalette before = pBehind->palette();
+        const bool filledBefore = pBehind->autoFillBackground();
+        const auto restore = qScopeGuard([pTabBar, pBehind, before, filledBefore]() {
+            pTabBar->setStyleSheet(QString());
+            pBehind->setAutoFillBackground(filledBefore);
+            pBehind->setPalette(before);
+            QCoreApplication::processEvents();
+        });
+        QPalette marked = before;
+        marked.setColor(QPalette::Window, Qt::magenta);
+        pBehind->setPalette(marked);
+        pBehind->setAutoFillBackground(true);
+
+        pTabBar->setStyleSheet(qsl("QTabBar::tab { background: transparent; border: none; color: black; }"));
+        QTRY_VERIFY(pTabBar->expanding());
+        const QPoint middle = pTabBar->mapTo(mudlet::self(), QPoint(pTabBar->width() / 2, 1));
+        const QColor read = TestPixels::sampled(TestPixels::shot(mudlet::self()), middle);
+        QVERIFY2(TestPixels::readsAs(read, QColor(Qt::magenta), 0), qPrintable(qsl("under a script's sheet the strip is painted %1 over what stands behind it").arg(read.name(QColor::HexArgb))));
+        pTabBar->setStyleSheet(QString());
+        QTRY_VERIFY(!pTabBar->expanding());
+        profileStripStandsOnThePage(qsl("with the script's sheet gone"));
+    }
+
+    // A theme's background reaches the strip through either sheet, as it did before the strip painted the page; Qt draws
+    // a sheet's background before the bar paints
+    void test_aScriptSheetsBackgroundShowsOnTheProfileStrip_data()
+    {
+        QTest::addColumn<bool>("onTheApplication");
+        QTest::newRow("the profile's sheet, on the bar") << false;
+        QTest::newRow("the application's sheet") << true;
+    }
+
+    void test_aScriptSheetsBackgroundShowsOnTheProfileStrip()
+    {
+        QFETCH(bool, onTheApplication);
+        TTabBar* pTabBar = mudlet::self()->mpTabBar;
+        Host* pHost = mSession.host();
+        QVERIFY(pHost);
+        // theme-fixed: the sheet's own colour, which only the sheet paints
+        const QColor sheetColour(0x10, 0x18, 0x20);
+        const QString sheet = qsl("QWidget { background-color: %1; }").arg(sheetColour.name());
+        const auto setSheet = [pHost, onTheApplication](const QString& styleSheet) {
+            if (onTheApplication) {
+                mudlet::self()->setAppStyleSheet(styleSheet);
+            } else {
+                pHost->setProfileStyleSheet(styleSheet);
+            }
+            TestPixels::settle();
+        };
+        const auto restore = qScopeGuard([&setSheet]() {
+            setSheet(QString());
+        });
+        setSheet(sheet);
+        QVERIFY2(onTheApplication || pTabBar->styleSheet() == sheet, "SETUP: the profile's sheet did not reach the tab bar");
+
+        const QImage window = TestPixels::shot(mudlet::self());
+        const QRect first = pTabBar->tabRect(0);
+        for (const QPoint& inBar : {QPoint(first.left() + 2, 2), QPoint(pTabBar->width() - 1, 2)}) {
+            const QPoint at = pTabBar->mapTo(mudlet::self(), inBar);
+            const QColor read = TestPixels::sampled(window, at);
+            QVERIFY2(TestPixels::readsAs(read, sheetColour, 0),
+                     qPrintable(qsl("at %1 the profile strip reads %2 rather than the sheet's background %3").arg(saidAs(at), read.name(QColor::HexArgb), sheetColour.name())));
+        }
+        setSheet(QString());
+        profileStripStandsOnThePage(qsl("with the sheet gone"));
+    }
+
+    void test_aTabsCrossWashMatchesAToolbarButtonsFill()
+    {
+        crossWashMatchesAButtonsFill(qsl("as started"));
+        for (const enums::Appearance appearance : {enums::Appearance::dark, enums::Appearance::light}) {
+            if (QTest::currentTestFailed()) {
+                break;
+            }
+            TestPixels::setAppearanceAndWait(appearance, mudlet::self());
+            crossWashMatchesAButtonsFill(appearanceSaidAs(appearance));
         }
         TestPixels::setAppearanceAndWait(enums::Appearance::systemSetting);
     }

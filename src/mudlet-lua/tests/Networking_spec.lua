@@ -986,6 +986,40 @@ describe("Downloads and HTTP verbs against the local fixture server", function()
       assertFixtureResponse(response)
       assert.is_true(contains(body, "only /echo answers this method"), body)
     end)
+
+    it("reports a HEAD request in sysCustomHttpDone", function()
+      if noFixtureServer() then
+        return
+      end
+      local queued, _, id = customHTTP("HEAD", "", fixtureUrl("/fixture.txt"))
+      assert.is_true(queued)
+
+      local event, url, body, method, response, eventId = waitForEvent("sysCustomHttpDone", 2000)
+      assert.equals("sysCustomHttpDone", event)
+      assert.equals(fixtureUrl("/fixture.txt"), url)
+      assert.equals("", body)
+      assert.equals("HEAD", method)
+      assertFixtureResponse(response)
+      assert.equals(tostring(#fixtureBody), headerValue(response, "Content-Length"))
+      assert.equals(id, eventId)
+    end)
+
+    it("reports a failed HEAD request in sysCustomHttpError", function()
+      if noFixtureServer() then
+        return
+      end
+      local queued, _, id = customHTTP("HEAD", "", fixtureUrl("/no-such-fixture.txt"))
+      assert.is_true(queued)
+
+      local event, message, url, method, response, body, eventId = waitForEvent("sysCustomHttpError", 2000)
+      assert.equals("sysCustomHttpError", event)
+      assert.is_string(message)
+      assert.equals(fixtureUrl("/no-such-fixture.txt"), url)
+      assert.equals("HEAD", method)
+      assertFixtureResponse(response)
+      assert.equals("", body)
+      assert.equals(id, eventId)
+    end)
   end)
 
   describe("request ids", function()
@@ -3112,8 +3146,10 @@ describe("MMCP effects against a scripted chat peer", function()
       if peerUnavailable() then return end
       ensurePeer()
       local mark = captureSeq()
-      assert.is_true(mmcp.disconnect(PEER_NAME))
-      assert.equals("sysMMCPPeerUpdateEvent", waitForEvent("sysMMCPPeerUpdateEvent", 2000))
+      collectEvents("sysMMCPPeerUpdateEvent", function(seen)
+        assert.is_true(mmcp.disconnect(PEER_NAME))
+        assert.is_true(waitUntil(function() return #seen > 0 end, 2000))
+      end)
       assert.is_nil(mmcp.getClientList())
       assert.is_table(waitForPeerEvent(mark, function(event)
         return event.type == "disconnect"
@@ -3658,10 +3694,11 @@ end)
 
 describe("getNetworkLatency", function()
   it("reports zero on a profile whose game socket has never been timed", function()
-    -- The latency is measured between a command going out and the game's reply
-    -- being read, and nothing in the suite connects the game socket - so the
-    -- untouched value is what this reads, which is also what pins it to the
-    -- right member. A meaningful reading needs a game server.
+    -- The latency comes from a connected game socket - the operating system's
+    -- round trip for it, or a command timed to the game's reply - and nothing
+    -- ahead of this in the suite connects one, so the untouched value is what
+    -- this reads, which is also what pins it to the right member. A meaningful
+    -- reading needs a game server.
     local latency = getNetworkLatency()
     assert.is_number(latency)
     assert.equals(0, latency)
@@ -4019,8 +4056,81 @@ describe("sending protocol data to a game server that has not negotiated", funct
     local function linesSince()
       return table.concat(getLines("main", mark, getLastLineNumber("main") + 1), "\n")
     end
-    assert.is_true(waitUntil(function() return contains(linesSince(), "User Disconnected") end, 2000),
+    -- Mudlet Web says "User Disconnected"
+    local function reportedAsTheUsers()
+      local lines = linesSince()
+      return contains(lines, "Disconnected, as requested") or contains(lines, "User Disconnected")
+    end
+    assert.is_true(waitUntil(reportedAsTheUsers, 2000),
                    "the disconnect was not reported as the user's, saw: " .. linesSince())
+  end)
+
+  it("reports how long the connection lasted when a sysDisconnectionEvent handler reconnects", function()
+    if serverUnavailable() then return end
+    connectToServer("127.0.0.1", serverPort())
+    assert.is_true(waitUntil(connected, 5000), "never connected to the telnet fixture")
+    local lasted = 400
+    pumpEvents(lasted)
+
+    local reconnected = false
+    local handler
+    handler = registerAnonymousEventHandler("sysDisconnectionEvent", function()
+      killAnonymousEventHandler(handler)
+      reconnected = true
+      reconnect()
+    end)
+    finally(function() killAnonymousEventHandler(handler) end)
+
+    local mark = getLastLineNumber("main")
+    disconnect()
+    assert.is_true(waitUntil(function() return reconnected end, 5000), "sysDisconnectionEvent never fired")
+    local function linesSince()
+      return table.concat(getLines("main", mark, getLastLineNumber("main") + 1), "\n")
+    end
+    local function reportedTime()
+      local hours, minutes, seconds, ms = linesSince():match("Connection time: (%d+):(%d+):(%d+)%.(%d+)")
+      return hours and ((tonumber(hours) * 60 + tonumber(minutes)) * 60 + tonumber(seconds)) * 1000 + tonumber(ms)
+    end
+    assert.is_true(waitUntil(function() return reportedTime() ~= nil end, 2000),
+                   "no connection time was reported, saw: " .. linesSince())
+    assert.is_true(reportedTime() >= lasted,
+                   "the connection lasted at least " .. lasted .. "ms, saw: " .. linesSince())
+  end)
+
+  -- The socket's error is left from whatever ended an earlier connection, and the one reconnect() drops is young
+  it("names a live connection that reconnect() drops the user's, not the game's", function()
+    if serverUnavailable() then return end
+    connectToServer("127.0.0.1", serverPort())
+    assert.is_true(waitUntil(connected, 5000), "never connected to the telnet fixture")
+
+    local mark = getLastLineNumber("main")
+    reconnect()
+    assert.is_true(waitUntil(connected, 5000), "reconnect() never connected again")
+    local lines = table.concat(getLines("main", mark, getLastLineNumber("main") + 1), "\n")
+    -- Mudlet Web says "User Disconnected"
+    assert.is_true(contains(lines, "Disconnected, as requested") or contains(lines, "User Disconnected"), lines)
+    assert.is_false(contains(lines, "rejected by server"), lines)
+  end)
+
+  it("still names a connection reconnect() drops the user's when a sysDisconnectionEvent handler reconnects too", function()
+    if serverUnavailable() then return end
+    connectToServer("127.0.0.1", serverPort())
+    assert.is_true(waitUntil(connected, 5000), "never connected to the telnet fixture")
+
+    local handler
+    handler = registerAnonymousEventHandler("sysDisconnectionEvent", function()
+      killAnonymousEventHandler(handler)
+      reconnect()
+    end)
+    finally(function() killAnonymousEventHandler(handler) end)
+
+    local mark = getLastLineNumber("main")
+    reconnect()
+    assert.is_true(waitUntil(connected, 5000), "reconnect() never connected again")
+    local lines = table.concat(getLines("main", mark, getLastLineNumber("main") + 1), "\n")
+    -- Mudlet Web says "User Disconnected"
+    assert.is_true(contains(lines, "Disconnected, as requested") or contains(lines, "User Disconnected"), lines)
+    assert.is_false(contains(lines, "rejected by server"), lines)
   end)
 end)
 
@@ -4098,8 +4208,9 @@ describe("MMCP chat with a profile that closes", function()
     end)
 
     -- a port of its own, so a server left over from another run is not called;
-    -- math.random is unseeded here and would give every run the same one
-    local port = 20000 + os.time() % 40000
+    -- math.random is unseeded here and would give every run the same one;
+    -- and under 32768, where Linux's ephemeral range starts, as a port lent to an outgoing socket cannot be listened on
+    local port = 20000 + os.time() % 12000
     lfs.mkdir(profileDirectory)
     io.open(fixtureMarker, "w"):close()
     lfs.mkdir(profileDirectory .. "/current")

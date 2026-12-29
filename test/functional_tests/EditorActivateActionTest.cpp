@@ -33,6 +33,7 @@
 #include "ScriptUnit.h"
 #include "TLuaInterpreter.h"
 #include "TScript.h"
+#include "dlgScriptsMainArea.h"
 #include "dlgTriggerEditor.h"
 #include "uiDesign.h"
 #include "mudlet.h"
@@ -104,7 +105,11 @@ private slots:
         QCoreApplication::processEvents();
         TScript* pScript = chosenScript();
         QVERIFY2(pScript, "Adding a script should choose it");
-        pScript->setName(mScriptName);
+        // Saved, as a new item's button offers to save it rather than to switch it
+        mpEditor->mpScriptsMainArea->lineEdit_script_name->setText(mScriptName);
+        mpEditor->slot_saveEdits();
+        QCoreApplication::processEvents();
+        QCOMPARE(pScript->getName(), mScriptName);
     }
 
     void cleanup()

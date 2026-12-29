@@ -26,6 +26,7 @@
 #include <QPainter>
 #include <QPalette>
 #include <QUrl>
+#include <QtMath>
 
 namespace {
 constexpr int scmPaddingVertical = 10;
@@ -88,7 +89,8 @@ QSize AboutLinkButton::sizeHint() const
     nameFont.setBold(true);
     const QFontMetrics nameMetrics(nameFont);
     const QFontMetrics theHostMetrics(hostFont(font()));
-    const int words = std::max(nameMetrics.horizontalAdvance(text()), theHostMetrics.horizontalAdvance(mHost));
+    // Rounded up: elidedText() measures the unrounded advance, and cuts off at a width rounded down from it
+    const int words = qCeil(std::max(QFontMetricsF(nameFont).horizontalAdvance(text()), QFontMetricsF(hostFont(font())).horizontalAdvance(mHost)));
     const int height = 2 * scmPaddingVertical + nameMetrics.height() + theHostMetrics.height();
     return {2 * scmPaddingHorizontal + scmGlyphSize + scmGlyphGap + words, height};
 }
@@ -114,7 +116,7 @@ void AboutLinkButton::paintEvent(QPaintEvent* pEvent)
     const QColor surface = lit ? uiDesign::blend(mTokens.card, mTokens.text, scmHoverStrength) : mTokens.card;
     // Half a pen inset, or half the antialiased hairline falls off the edge
     const QRectF frame = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-    painter.setPen(QPen(lit ? mTokens.accent : mTokens.border, 1.0));
+    painter.setPen(QPen(hasFocus() ? mTokens.focus : (lit ? mTokens.accent : mTokens.border), 1.0));
     painter.setBrush(surface);
     painter.drawRoundedRect(frame, uiDesign::scmRadiusPanel, uiDesign::scmRadiusPanel);
 
@@ -142,10 +144,12 @@ void AboutLinkButton::paintEvent(QPaintEvent* pEvent)
             QRect(wordsLeft, wordsTop + nameMetrics.height(), wordsWidth, theHostMetrics.height()), Qt::AlignLeft | Qt::AlignVCenter, theHostMetrics.elidedText(mHost, Qt::ElideRight, wordsWidth));
 
     if (hasFocus()) {
-        // Focus needs a mark of its own, or it reads the same as hover
-        painter.setPen(QPen(mTokens.accent, 1.0));
+        // Focus needs a mark of its own, or it reads the same as hover. Grown inwards from the hairline, on its arc
+        const qreal inset = uiDesign::scmFocusBorderWidth / 2.0;
+        const qreal radius = uiDesign::scmRadiusPanel + 0.5 - inset;
+        painter.setPen(QPen(mTokens.focus, uiDesign::scmFocusBorderWidth));
         painter.setBrush(Qt::NoBrush);
-        painter.drawRoundedRect(frame.adjusted(1.5, 1.5, -1.5, -1.5), uiDesign::scmRadiusPanel - 2, uiDesign::scmRadiusPanel - 2);
+        painter.drawRoundedRect(QRectF(rect()).adjusted(inset, inset, -inset, -inset), radius, radius);
     }
 }
 

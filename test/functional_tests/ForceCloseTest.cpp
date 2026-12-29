@@ -24,13 +24,18 @@
  */
 
 #include "Host.h"
+#include "HostDialogs.h"
 #include "HostManager.h"
 #include "MudletApp.h"
 #include "MudletInstanceCoordinator.h"
 #include "PortableModeTestHelper.h"
 #include "TLuaInterpreter.h"
+#include "TMap.h"
 #include "TTabBar.h"
+#include "dlgTriggerEditor.h"
 #include "mudlet.h"
+
+#include "edbee/models/textdocument.h"
 
 #include "GroupedTest.h"
 
@@ -206,6 +211,42 @@ private slots:
         QVERIFY2(saved, "the close did not save the change made after the running save began");
     }
 
+    void test_whatIsBeingTypedInTheEditorIsSavedAtTheClose()
+    {
+        const QString name = mProfileNames.first();
+        QVERIFY(provisionProfileOnDisk(name));
+        mWindow->startAutoLogin({name}, true);
+        QPointer<Host> host = HostManager::self()->getHost(name);
+        QVERIFY2(host, "the profile did not load");
+        host->waitForProfileSave();
+        QVERIFY(host->getLuaInterpreter()->compileAndExecuteScript(qsl("permAlias('forceclose-open-alias', '', '^forceclose$', '')")));
+        mWindow->slot_showEditorDialog();
+        dlgTriggerEditor* pEditor = HostDialogs::of(host).mpEditorDialog;
+        QVERIFY(pEditor);
+        // Being shown puts the editor on a view of its own once events run
+        QCoreApplication::processEvents();
+        pEditor->slot_showAliases();
+        QCoreApplication::processEvents();
+        const QList<QTreeWidgetItem*> rows = pEditor->treeWidget_aliases->findItems(qsl("forceclose-open-alias"), Qt::MatchExactly | Qt::MatchRecursive, 0);
+        QCOMPARE(rows.size(), 1);
+        pEditor->treeWidget_aliases->setCurrentItem(rows.first());
+        QCoreApplication::processEvents();
+        QCOMPARE(pEditor->mCurrentView, EditorViewType::cmAliasView);
+        const QString typed = qsl("-- forceclose-typed-text");
+        pEditor->mpSourceEditorEdbeeDocument->setText(typed);
+
+        mWindow->forceClose();
+
+        QTRY_VERIFY2_WITH_TIMEOUT(mWindow.isNull(), "forceClose() never closed the window", 30s);
+        const QDir current(MudletApp::getMudletPath(enums::profileXmlFilesPath, name));
+        bool saved = false;
+        for (const auto& entry : current.entryList(QStringList{qsl("*.xml")}, QDir::Files)) {
+            QFile file(current.absoluteFilePath(entry));
+            saved = saved || (file.open(QFile::ReadOnly | QFile::Text) && QString::fromUtf8(file.readAll()).contains(typed));
+        }
+        QVERIFY2(saved, "the text being typed in the editor was lost at the close");
+    }
+
     // Closing would take the dialog down inside its own exec(), so closeMudlet() waits for the player to close it
     void test_aCloseMudletWhileADialogIsOpenWaitsForTheDialog()
     {
@@ -375,6 +416,47 @@ private slots:
         QVERIFY(mWindow);
         QVERIFY(other);
         QCOMPARE(mWindow->mpTabBar->tabIndex(reconnecting), -1);
+    }
+
+    // The import runs the event loop to keep its progress dialog alive, so a quit can arrive with the import, and the
+    // script that asked for it, still on the stack
+    void test_aQuitDuringAMapImportWaitsForIt()
+    {
+        const QString name = mProfileNames.first();
+        QVERIFY(provisionProfileOnDisk(name));
+        mWindow->startAutoLogin({name}, true);
+        const QPointer<Host> host = HostManager::self()->getHost(name);
+        QVERIFY2(host, "the profile did not load");
+        const QString mapFile = qsl("%1/quit-during-import.json").arg(mConfigDir.path());
+        QVERIFY(host->getLuaInterpreter()->compileAndExecuteScript(qsl("openMapWidget()\n"
+                                                                       "local area = addAreaName('quit-during-import')\n"
+                                                                       "for id = 1, 20 do assert(addRoom(id)) setRoomArea(id, area) end\n"
+                                                                       "assert(saveJsonMap([[%1]]))")
+                                                                           .arg(mapFile)));
+
+        bool quitDuringImport = false;
+        bool quitHeld = false;
+        bool importStopped = false;
+        std::optional<bool> outlivedImport;
+        QTimer::singleShot(0, host, [this, &host, &mapFile, &quitDuringImport, &quitHeld, &importStopped, &outlivedImport]() {
+            QTimer::singleShot(0, mWindow, [this, &host, &quitDuringImport, &quitHeld]() {
+                quitDuringImport = host->mpMap->mapOperationInProgress();
+                // close() reports false only when its QCloseEvent was ignored
+                quitHeld = !mWindow->close();
+            });
+            importStopped = host->getLuaInterpreter()->compileAndExecuteScript(qsl("local loaded, reason = loadJsonMap([[%1]])\n"
+                                                                                   "assert(loaded == nil and reason == 'aborted by user')")
+                                                                                       .arg(mapFile));
+            outlivedImport = mWindow && host;
+        });
+
+        QTRY_VERIFY_WITH_TIMEOUT(outlivedImport.has_value(), 30s);
+        QVERIFY2(quitDuringImport, "SETUP: the quit did not arrive inside the import");
+        QVERIFY2(quitHeld, "the quit went ahead in the middle of the map import");
+        QVERIFY2(*outlivedImport, "the quit deleted the profile in the middle of its map import");
+        QVERIFY2(importStopped, "the quit did not stop the map import");
+        QTRY_VERIFY2_WITH_TIMEOUT(mWindow.isNull(), "the quit asked for during the import never happened", 30s);
+        QVERIFY(host.isNull());
     }
 };
 

@@ -21,6 +21,7 @@
 #include <QtTest/QtTest>
 
 #include <QElapsedTimer>
+#include <QThread>
 #include <QTimer>
 
 #include "EventLoopPump.h"
@@ -42,6 +43,7 @@ private slots:
     void stopsAsSoonAsTheConditionHolds();
     void stopsWithoutPumpingWhenTheConditionAlreadyHolds();
     void deliversATimerThatComesDueWhilePumping();
+    void deliversATimerThatCameDueWhileTheThreadWasStalled();
     void pumpingFromInsideATimerCallback();
 
 private:
@@ -115,6 +117,26 @@ void EventLoopPumpTest::deliversATimerThatComesDueWhilePumping()
 
     QVERIFY(!EventLoopPump::pumpFor(300));
     QVERIFY2(fired, "a timer that came due during the pump did not fire");
+}
+
+void EventLoopPumpTest::deliversATimerThatCameDueWhileTheThreadWasStalled()
+{
+    bool fired = false;
+    QTimer::singleShot(40ms, this, [&fired]() {
+        fired = true;
+    });
+
+    // Stall between a pass and the loop's exit test, where a descheduled CI runner loses its time;
+    // the first call comes before any pass, so stall on the second
+    int calls = 0;
+    QVERIFY(!EventLoopPump::pumpFor(100, [&calls]() {
+        if (++calls == 2) {
+            QThread::sleep(300ms);
+        }
+        return false;
+    }));
+    QVERIFY(calls >= 2);
+    QVERIFY2(fired, "a timer that came due while the thread was stalled did not fire");
 }
 
 void EventLoopPumpTest::pumpingFromInsideATimerCallback()

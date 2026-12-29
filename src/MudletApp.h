@@ -3,8 +3,7 @@
 
 /***************************************************************************
  *   Copyright (C) 2017 by WackyWormer - WackyWormer@hotmail.com           *
- *   Copyright (C) 2017, 2019-2020, 2022 by Stephen Lyons                  *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2017, 2019-2020, 2022 by Stephen Lyons - slysven1@pm.me *
  *   Copyright (C) 2017, 2021 by Vadim Peretokin - vperetokin@gmail.com    *
  *   Copyright (C) 2019 by Mike Conley - sousesider@gmail.com              *
  *   Copyright (C) 2023 by Geert Konijnendijk - geert@konijnendijk.info    *
@@ -36,6 +35,7 @@
 #include <QStringList>
 
 class QNetworkRequest;
+class QRegularExpression;
 class QTranslator;
 class QUrl;
 
@@ -157,6 +157,7 @@ public:
     // name a folder of its own and have none of the characters sanitizeForPath() rewrites, which
     // CredentialManager::generateFilePath() refuses, so its password could never be stored.
     static const QString scmAllowedProfileNameChars;
+    static const QRegularExpression scmUnusableProfileNameChars;
     static QChar firstInvalidProfileNameChar(const QString& name);
     static bool profileNameUsableAsIs(const QString& name);
     static bool gamePortUsable(int port) { return port >= 1 && port <= 65535; }
@@ -265,6 +266,9 @@ public:
     static QString clientName();
     static bool release();
     static bool publicTest();
+    // The desktop entry Mudlet's windows belong to, without ".desktop": taskbars find its name and
+    // icon by this, which otherwise falls back to the executable's file name. Flatpak renames the entry.
+    static QString desktopFileName();
     static bool development();
     static void setNetworkRequestDefaults(const QUrl& url, QNetworkRequest& request);
 
@@ -274,10 +278,13 @@ public:
     static constexpr QLatin1String scmEditorThemeFileLight{"Mudlet Light.tmTheme"};
     static constexpr QLatin1String scmEditorThemeNameDark{"Mudlet Dark"};
     static constexpr QLatin1String scmEditorThemeFileDark{"Mudlet Dark.tmTheme"};
-    // The light theme's names before the pair existed; profiles saved then still carry them
+    // The light theme's names before the pair existed, and still the ones a profile is saved with:
+    // 5.1 and older resolve no other name to their bundled theme
     static constexpr QLatin1String scmEditorThemeNameLegacy{"Mudlet"};
     static constexpr QLatin1String scmEditorThemeFileLegacy{"Mudlet.tmTheme"};
     static void migrateBundledEditorTheme(QString& themeName, QString& themeFile);
+    static QString savedEditorThemeName(const QString& themeName);
+    static QString savedEditorThemeFile(const QString& themeFile);
     static bool editorThemeResolves(const QString& themeFile);
 
 private:

@@ -1,7 +1,6 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
- *   Copyright (C) 2013-2016, 2021 by Stephen Lyons                        *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2013-2016, 2021 by Stephen Lyons - slysven1@pm.me       *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2025 by Lecker Kebap - Leris@mudlet.org                 *
  *                                                                         *
@@ -583,6 +582,18 @@ void dlgRoomExits::save()
         pR->setSpecialExit(-1, value);
     }
 
+    // A special exit named like the normal one, still there after the loop above, shares its weight and custom line
+    const auto clearExitExtras = [this](const QString& exitKey) {
+        if (pR->getSpecialExits().contains(exitKey)) {
+            return;
+        }
+        pR->setExitWeight(exitKey, 0);
+        pR->customLinesArrow.remove(exitKey);
+        pR->customLinesColor.remove(exitKey);
+        pR->customLinesStyle.remove(exitKey);
+        pR->customLines.remove(exitKey);
+    };
+
     QString exitKey = qsl("nw");
     int dirCode = DIR_NORTHWEST;
     auto it_nw = originalExits.find(dirCode);
@@ -608,11 +619,7 @@ void dlgRoomExits::save()
             // Does the stub exit setting differ from what is stored
             pR->setExitStub(dirCode, stub_nw->isChecked()); // So change stored idea to match
         }
-        pR->setExitWeight(exitKey, 0); // And clear any weighting that was stored
-        pR->customLinesArrow.remove(exitKey);
-        pR->customLinesColor.remove(exitKey);
-        pR->customLinesStyle.remove(exitKey);
-        pR->customLines.remove(exitKey); // And remove any custom line stuff, which uses opposite case keys - *sigh*
+        clearExitExtras(exitKey);
     }
 
     exitKey = qsl("n");
@@ -640,11 +647,7 @@ void dlgRoomExits::save()
         if (stub_n->isChecked() != pR->hasExitStub(dirCode)) {
             pR->setExitStub(dirCode, stub_n->isChecked());
         }
-        pR->setExitWeight(exitKey, 0);
-        pR->customLinesArrow.remove(exitKey);
-        pR->customLinesColor.remove(exitKey);
-        pR->customLinesStyle.remove(exitKey);
-        pR->customLines.remove(exitKey);
+        clearExitExtras(exitKey);
     }
 
     exitKey = qsl("ne");
@@ -672,11 +675,7 @@ void dlgRoomExits::save()
         if (stub_ne->isChecked() != pR->hasExitStub(dirCode)) {
             pR->setExitStub(dirCode, stub_ne->isChecked());
         }
-        pR->setExitWeight(exitKey, 0);
-        pR->customLinesArrow.remove(exitKey);
-        pR->customLinesColor.remove(exitKey);
-        pR->customLinesStyle.remove(exitKey);
-        pR->customLines.remove(exitKey);
+        clearExitExtras(exitKey);
     }
 
     exitKey = qsl("up");
@@ -704,11 +703,7 @@ void dlgRoomExits::save()
         if (stub_up->isChecked() != pR->hasExitStub(dirCode)) {
             pR->setExitStub(dirCode, stub_up->isChecked());
         }
-        pR->setExitWeight(exitKey, 0);
-        pR->customLinesArrow.remove(exitKey);
-        pR->customLinesColor.remove(exitKey);
-        pR->customLinesStyle.remove(exitKey);
-        pR->customLines.remove(exitKey);
+        clearExitExtras(exitKey);
     }
 
     exitKey = qsl("w");
@@ -736,11 +731,7 @@ void dlgRoomExits::save()
         if (stub_w->isChecked() != pR->hasExitStub(dirCode)) {
             pR->setExitStub(dirCode, stub_w->isChecked());
         }
-        pR->setExitWeight(exitKey, 0);
-        pR->customLinesArrow.remove(exitKey);
-        pR->customLinesColor.remove(exitKey);
-        pR->customLinesStyle.remove(exitKey);
-        pR->customLines.remove(exitKey);
+        clearExitExtras(exitKey);
     }
 
     exitKey = qsl("e");
@@ -768,11 +759,7 @@ void dlgRoomExits::save()
         if (stub_e->isChecked() != pR->hasExitStub(dirCode)) {
             pR->setExitStub(dirCode, stub_e->isChecked());
         }
-        pR->setExitWeight(exitKey, 0);
-        pR->customLinesArrow.remove(exitKey);
-        pR->customLinesColor.remove(exitKey);
-        pR->customLinesStyle.remove(exitKey);
-        pR->customLines.remove(exitKey);
+        clearExitExtras(exitKey);
     }
 
     exitKey = qsl("down");
@@ -800,11 +787,7 @@ void dlgRoomExits::save()
         if (stub_down->isChecked() != pR->hasExitStub(dirCode)) {
             pR->setExitStub(dirCode, stub_down->isChecked());
         }
-        pR->setExitWeight(exitKey, 0);
-        pR->customLinesArrow.remove(exitKey);
-        pR->customLinesColor.remove(exitKey);
-        pR->customLinesStyle.remove(exitKey);
-        pR->customLines.remove(exitKey);
+        clearExitExtras(exitKey);
     }
 
     exitKey = qsl("sw");
@@ -832,11 +815,7 @@ void dlgRoomExits::save()
         if (stub_sw->isChecked() != pR->hasExitStub(dirCode)) {
             pR->setExitStub(dirCode, stub_sw->isChecked());
         }
-        pR->setExitWeight(exitKey, 0);
-        pR->customLinesArrow.remove(exitKey);
-        pR->customLinesColor.remove(exitKey);
-        pR->customLinesStyle.remove(exitKey);
-        pR->customLines.remove(exitKey);
+        clearExitExtras(exitKey);
     }
 
     exitKey = qsl("s");
@@ -864,11 +843,7 @@ void dlgRoomExits::save()
         if (stub_s->isChecked() != pR->hasExitStub(dirCode)) {
             pR->setExitStub(dirCode, stub_s->isChecked());
         }
-        pR->setExitWeight(exitKey, 0);
-        pR->customLinesArrow.remove(exitKey);
-        pR->customLinesColor.remove(exitKey);
-        pR->customLinesStyle.remove(exitKey);
-        pR->customLines.remove(exitKey);
+        clearExitExtras(exitKey);
     }
 
     exitKey = qsl("se");
@@ -896,11 +871,7 @@ void dlgRoomExits::save()
         if (stub_se->isChecked() != pR->hasExitStub(dirCode)) {
             pR->setExitStub(dirCode, stub_se->isChecked());
         }
-        pR->setExitWeight(exitKey, 0);
-        pR->customLinesArrow.remove(exitKey);
-        pR->customLinesColor.remove(exitKey);
-        pR->customLinesStyle.remove(exitKey);
-        pR->customLines.remove(exitKey);
+        clearExitExtras(exitKey);
     }
 
     exitKey = qsl("in");
@@ -928,11 +899,7 @@ void dlgRoomExits::save()
         if (stub_in->isChecked() != pR->hasExitStub(dirCode)) {
             pR->setExitStub(dirCode, stub_in->isChecked());
         }
-        pR->setExitWeight(exitKey, 0);
-        pR->customLinesArrow.remove(exitKey);
-        pR->customLinesColor.remove(exitKey);
-        pR->customLinesStyle.remove(exitKey);
-        pR->customLines.remove(exitKey);
+        clearExitExtras(exitKey);
     }
 
     exitKey = qsl("out");
@@ -960,11 +927,7 @@ void dlgRoomExits::save()
         if (stub_out->isChecked() != pR->hasExitStub(dirCode)) {
             pR->setExitStub(dirCode, stub_out->isChecked());
         }
-        pR->setExitWeight(exitKey, 0);
-        pR->customLinesArrow.remove(exitKey);
-        pR->customLinesColor.remove(exitKey);
-        pR->customLinesStyle.remove(exitKey);
-        pR->customLines.remove(exitKey);
+        clearExitExtras(exitKey);
     }
 
     // A box greys out, still ticked, while its roomID is retyped, so it only counts where an exit or stub was saved
@@ -991,8 +954,12 @@ void dlgRoomExits::save()
         if (checkedId >= -1) {
             return;
         }
+        const QString doorKey{TRoom::dirCodeToShortString(dirCode)};
         const bool exitOrStubSaved = pR->getExit(dirCode) > 0 || pR->hasExitStub(dirCode);
-        pR->setDoor(TRoom::dirCodeToShortString(dirCode), exitOrStubSaved ? -2 - checkedId : 0);
+        if (!exitOrStubSaved && pR->getSpecialExits().contains(doorKey)) {
+            return;
+        }
+        pR->setDoor(doorKey, exitOrStubSaved ? -2 - checkedId : 0);
     };
     saveDoor(DIR_NORTHWEST, doortype_nw);
     saveDoor(DIR_NORTH, doortype_n);

@@ -53,7 +53,8 @@ spec = os.environ["TESTS_DIRECTORY"]
 name = os.path.basename(spec)
 records = os.environ["STUB_RECORD_DIR"]
 with open(spec, "rb") as source:
-    fixture = b"MUDLET_TEST_" in source.read()
+    text = source.read()
+fixture = b"MUDLET_TEST_" in text
 if "Stubborn" in name:
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
 
@@ -81,6 +82,12 @@ if barrier and name.startswith("Wait"):
         most = max(most, count)
         if count >= barrier:
             open(released, "w").close()
+        time.sleep(0.02)
+
+if b"-- run-lua-specs: alone" in text:
+    give_up = time.time() + float(os.environ.get("STUB_ALONE_HOLD", "0"))
+    while time.time() < give_up:
+        most = max(most, len(os.listdir(running)))
         time.sleep(0.02)
 
 fixtures_most = 0
@@ -153,6 +160,7 @@ exec sleep 60
 """
 
 FIXTURE_TEXT = 'local port = os.getenv("MUDLET_TEST_HTTP_PORT")\n'
+ALONE_TEXT = '-- run-lua-specs: alone\ndescribe("a spec", function() end)\n'
 SUMMARY_LINE = re.compile(r"^(\d+) success(?:es)? / (\d+) failures? / (\d+) errors? / (\d+) pending : \d+\.\d seconds$")
 
 
@@ -254,7 +262,7 @@ class RunLuaSpecs(unittest.TestCase):
         return arguments
 
     def runner_environment(self, environment):
-        env = {key: value for key, value in os.environ.items() if key not in ("GITHUB_ACTIONS", "PROBE", "STUB_BARRIER", "STUB_FIXTURE_HOLD", "STUB_RELEASE", "TESTS_DIRECTORY")}
+        env = {key: value for key, value in os.environ.items() if key not in ("GITHUB_ACTIONS", "PROBE", "STUB_ALONE_HOLD", "STUB_BARRIER", "STUB_FIXTURE_HOLD", "STUB_RELEASE", "TESTS_DIRECTORY")}
         env["STUB_RECORD_DIR"] = self.records
         # A portable.txt in the real home's .config/mudlet would make the runner refuse every run here
         env["HOME"] = self.home
@@ -388,6 +396,32 @@ class RunLuaSpecs(unittest.TestCase):
         self.assertEqual(status, 0, output)
         order = [record["name"] for record in self.stub_records()[len(records):]]
         self.assertEqual(order, ["Fix1_spec.lua", "Fix2_spec.lua", "Fix3_spec.lua", "Alpha_spec.lua", "Beta_spec.lua"])
+
+    def test_runs_an_alone_spec_with_nothing_beside_it(self):
+        self.specs("Wait1_spec.lua", "Wait2_spec.lua", "Zeta_spec.lua")
+        self.spec("Walone_spec.lua", ALONE_TEXT)
+        status, output = self.run_runner("--jobs", "3", environment={"STUB_BARRIER": "2", "STUB_ALONE_HOLD": "0.4"})
+        self.assertEqual(status, 0, output)
+        self.assertIn("0 of them talk to a fixture and run one at a time, 1 run alone", output)
+        records = {record["name"]: record for record in self.stub_records()}
+        self.assertEqual(max(records[name]["most"] for name in ("Wait1_spec.lua", "Wait2_spec.lua")), 2)
+        alone = records["Walone_spec.lua"]
+        self.assertEqual(alone["most"], 1)
+        self.assertGreater(alone["started"], max(records[name]["ended"] for name in ("Wait1_spec.lua", "Wait2_spec.lua")))
+        self.assertGreater(records["Zeta_spec.lua"]["started"], alone["ended"])
+
+    def test_starts_a_waiting_alone_spec_before_the_next_fixture(self):
+        self.specs("Able_spec.lua")
+        self.spec("Alone_spec.lua", ALONE_TEXT)
+        for name in ("Fix1_spec.lua", "Fix2_spec.lua"):
+            self.spec(name, FIXTURE_TEXT)
+        status, output = self.run_runner("--jobs", "2", environment={"STUB_FIXTURE_HOLD": "0.4"})
+        self.assertEqual(status, 0, output)
+        records = {record["name"]: record for record in self.stub_records()}
+        alone = records["Alone_spec.lua"]
+        self.assertEqual(alone["most"], 1)
+        self.assertGreater(alone["started"], records["Fix1_spec.lua"]["ended"])
+        self.assertGreater(records["Fix2_spec.lua"]["started"], alone["ended"])
 
     def test_gives_the_fixture_variables_to_fixture_specs_only(self):
         self.specs("Alpha_spec.lua", "Beta_spec.lua")
@@ -524,7 +558,7 @@ class RunLuaSpecs(unittest.TestCase):
             given.append(options)
             return FakeTree(4242)
 
-        spec = runner.Spec(1, self.spec("Alpha_spec.lua"), "Alpha_spec.lua", False)
+        spec = runner.Spec(1, self.spec("Alpha_spec.lua"), "Alpha_spec.lua", False, False)
         work = os.path.join(self.directory.name, "work")
         with mock.patch.object(runner.subprocess, "Popen", popen):
             runner.WINDOWS = True
@@ -574,7 +608,7 @@ class RunLuaSpecs(unittest.TestCase):
     def test_names_the_folder_by_index_alone_on_windows(self):
         runner = load_runner()
         work = os.path.join(self.directory.name, "work")
-        spec = runner.Spec(37, self.spec("Alpha_spec.lua"), "Alpha_spec.lua", False)
+        spec = runner.Spec(37, self.spec("Alpha_spec.lua"), "Alpha_spec.lua", False, False)
         names = []
         for windows in (True, False):
             runner.WINDOWS = windows
@@ -672,9 +706,11 @@ class RunLuaSpecs(unittest.TestCase):
     def test_list_starts_nothing(self):
         self.specs("Alpha_spec.lua", "Beta_spec.lua")
         self.spec("Fix_spec.lua", FIXTURE_TEXT)
+        self.spec("Solo_spec.lua", ALONE_TEXT)
+        self.spec("SoloFix_spec.lua", ALONE_TEXT + FIXTURE_TEXT)
         status, output = self.run_runner("--list", "--jobs", "2")
         self.assertEqual(status, 0, output)
-        self.assertEqual(output.splitlines()[1:], ["  Alpha_spec.lua", "  Beta_spec.lua", "  Fix_spec.lua  (fixture)"])
+        self.assertEqual(output.splitlines()[1:], ["  Alpha_spec.lua", "  Beta_spec.lua", "  Fix_spec.lua  (fixture)", "  SoloFix_spec.lua  (fixture, alone)", "  Solo_spec.lua  (alone)"])
         self.assertEqual(os.listdir(self.records), [])
 
     def test_takes_the_folder_from_tests_directory_only_when_it_is_one(self):

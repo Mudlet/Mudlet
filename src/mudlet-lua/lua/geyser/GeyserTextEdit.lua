@@ -57,6 +57,10 @@ end
 function Geyser.TextEdit:new (cons, container)
   cons = cons or {}
   cons.type = cons.type or "textEdit"
+  -- the console functions read "" as the main console, so it is no name for a widget
+  if cons.name == "" then
+    cons.name = nil
+  end
 
   local taken = mudlet.nameTakenByOtherKind(cons.name, "textedit", cons.windowname or (container or Geyser).windowname)
   if taken then

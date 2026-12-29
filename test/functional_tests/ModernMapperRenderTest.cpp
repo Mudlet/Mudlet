@@ -5784,6 +5784,44 @@ private slots:
         QCOMPARE(offTheCircle(round), 0);
     }
 
+    // As on the 2D map, a special exit that its custom line shows gets no dot, but one whose line never leaves the room
+    // does, and so does every special exit in grid mode
+    void test_aSpecialExitsCustomLineStandsInForItsDotWithoutGL()
+    {
+        constexpr int kSpecialRoomId = 4;
+        const int areaId = addArea();
+        QVERIFY(areaId > 0);
+        QVERIFY(addRoomAt(kSpecialRoomId, areaId, 4, 0, 0));
+        TRoom* pRoom = map()->mpRoomDB->getRoom(kSpecialRoomId);
+        pRoom->setSpecialExit(kPlayerRoomId, qsl("climb tree"));
+        const bool savedMarkers = mpHost->mMapperShowSpecialExitMarkers;
+        const auto restore = qScopeGuard([this, savedMarkers]() {
+            mpHost->mMapperShowSpecialExitMarkers = savedMarkers;
+        });
+        mpHost->mMapperShowSpecialExitMarkers = true;
+        const auto markersDrawn = [this, areaId]() {
+            ModernGLWidget widget(map(), mpHost);
+            queueFrame(widget, areaId);
+            QStringList markers;
+            for (const QString& key : std::as_const(widget.mRoomTexturesInUse)) {
+                if (key.startsWith(qsl("markers|"))) {
+                    markers.append(key.section(QLatin1Char('|'), 2));
+                }
+            }
+            return markers;
+        };
+
+        pRoom->customLines.insert(qsl("climb tree"), {QPointF(4.0, 2.0), QPointF(0.0, 2.0)});
+        QCOMPARE(markersDrawn(), QStringList());
+
+        pRoom->customLines.insert(qsl("climb tree"), {QPointF(4.0, 0.0)});
+        QCOMPARE(markersDrawn(), QStringList{qsl("0000|s")});
+
+        pRoom->customLines.insert(qsl("climb tree"), {QPointF(4.0, 2.0), QPointF(0.0, 2.0)});
+        map()->mpRoomDB->getArea(areaId)->gridMode = true;
+        QCOMPARE(markersDrawn(), QStringList{qsl("0000|s")});
+    }
+
     // A script may fade a 2D highlight out from its center with a clear outer color, which a one-color shape would draw unseen
     void test_aClearHighlightColorGivesWayToItsCenterColorWithoutGL()
     {

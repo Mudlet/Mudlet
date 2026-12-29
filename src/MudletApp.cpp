@@ -1,7 +1,6 @@
 /***************************************************************************
  *   Copyright (C) 2017 by WackyWormer - WackyWormer@hotmail.com           *
- *   Copyright (C) 2017, 2019-2020, 2022 by Stephen Lyons                  *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2017, 2019-2020, 2022 by Stephen Lyons - slysven1@pm.me *
  *   Copyright (C) 2017, 2021 by Vadim Peretokin - vperetokin@gmail.com    *
  *   Copyright (C) 2019 by Mike Conley - sousesider@gmail.com              *
  *   Copyright (C) 2023 by Geert Konijnendijk - geert@konijnendijk.info    *
@@ -630,11 +629,11 @@ QString MudletApp::getMudletPath(const enums::mudletPathType mode, const QString
         return qsl("%1/profiles/%2/log/errors.txt").arg(confPath, extra1);
     case enums::editorWidgetThemePathFile:
         // Takes one extra argument (theme file name). The legacy file name resolves too, for
-        // a profile whose stored value has not been migrated yet.
-        if (!extra1.compare(scmEditorThemeFileLight, Qt::CaseSensitive) || !extra1.compare(scmEditorThemeFileLegacy, Qt::CaseSensitive)) {
+        // a value that has not been through migrateBundledEditorTheme().
+        if (extra1 == scmEditorThemeFileLight || extra1 == scmEditorThemeFileLegacy) {
             return qsl(":/edbee_defaults/%1").arg(scmEditorThemeFileLight);
         }
-        if (!extra1.compare(scmEditorThemeFileDark, Qt::CaseSensitive)) {
+        if (extra1 == scmEditorThemeFileDark) {
             return qsl(":/edbee_defaults/%1").arg(scmEditorThemeFileDark);
         }
         return qsl("%1/edbee/Colorsublime-Themes-master/themes/%2").arg(confPath, extra1);
@@ -753,12 +752,28 @@ QString MudletApp::getMudletPath(const enums::mudletPathType mode, const QString
 // showing no theme at all
 void MudletApp::migrateBundledEditorTheme(QString& themeName, QString& themeFile)
 {
-    if (!themeName.compare(scmEditorThemeNameLegacy, Qt::CaseSensitive)) {
+    if (themeName == scmEditorThemeNameLegacy) {
         themeName = scmEditorThemeNameLight;
     }
-    if (!themeFile.compare(scmEditorThemeFileLegacy, Qt::CaseSensitive)) {
+    if (themeFile == scmEditorThemeFileLegacy) {
         themeFile = scmEditorThemeFileLight;
     }
+}
+
+QString MudletApp::savedEditorThemeName(const QString& themeName)
+{
+    if (themeName == scmEditorThemeNameLight) {
+        return scmEditorThemeNameLegacy;
+    }
+    return themeName;
+}
+
+QString MudletApp::savedEditorThemeFile(const QString& themeFile)
+{
+    if (themeFile == scmEditorThemeFileLight) {
+        return scmEditorThemeFileLegacy;
+    }
+    return themeFile;
 }
 
 bool MudletApp::editorThemeResolves(const QString& themeFile)
@@ -776,6 +791,7 @@ bool MudletApp::profileDataItemHoldsSecret(const QString& item)
 }
 
 const QString MudletApp::scmAllowedProfileNameChars = qsl(". _()0123456789-#&aAbBcCdDeEfFgGhHiIjJkKlLmMnNoOpPqQrRsStTuUvVwWxXyYzZ");
+const QRegularExpression MudletApp::scmUnusableProfileNameChars{qsl(R"REGEX(\.\.|[/\\<>:"|?*\x00-\x1f])REGEX")};
 
 // An embedded U+0000 is indistinguishable from the all-clear sentinel; profileNameUsableAsIs(), which every
 // caller also applies, refuses it
@@ -793,8 +809,7 @@ QChar MudletApp::firstInvalidProfileNameChar(const QString& name)
 // directory rather than a profile of its own, as does ".."
 bool MudletApp::profileNameUsableAsIs(const QString& name)
 {
-    static const QRegularExpression unusableChars{qsl(R"REGEX(\.\.|[/\\<>:"|?*\x00-\x1f])REGEX")};
-    return !name.isEmpty() && name != qsl(".") && !name.contains(unusableChars);
+    return !name.isEmpty() && name != qsl(".") && !name.contains(scmUnusableProfileNameChars);
 }
 
 QString MudletApp::connectionDetailsProblem(const QString& givenHost, const int port, const bool tls)
@@ -1315,6 +1330,12 @@ bool MudletApp::release()
 bool MudletApp::publicTest()
 {
     return buildSuffix().startsWith(qsl("-ptb"));
+}
+
+QString MudletApp::desktopFileName()
+{
+    const QString flatpakId = qEnvironmentVariable("FLATPAK_ID");
+    return flatpakId.isEmpty() ? qsl("mudlet") : flatpakId;
 }
 
 bool MudletApp::development()
