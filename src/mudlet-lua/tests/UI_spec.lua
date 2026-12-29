@@ -2720,12 +2720,15 @@ describe("Tests UI functions", function()
       assert.are.equal(70, wrap)
     end)
 
-    it("should fit the wrap when the main console's font changes, and only its font", function()
-      BaseUI.fitDock = function() end
+    it("should fit the wrap and the dock when the main console's font changes, and only its font", function()
+      local dockFits = 0
+      BaseUI.fitDock = function() dockFits = dockFits + 1 end
       raiseEvent("sysFontChangeEvent", "someMiniConsole", "Bitstream Vera Sans Mono", 10)
       assert.are.equal(100, wrap)
+      assert.are.equal(0, dockFits)
       raiseEvent("sysFontChangeEvent", "main", "Bitstream Vera Sans Mono", 10)
       assert.are.equal(70, wrap)
+      assert.are.equal(1, dockFits)
     end)
   end)
 
