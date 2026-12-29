@@ -1624,6 +1624,34 @@ describe("Tests the Client.GUI package offer", function()
     assert.is_truthy(shownSince(result.mark, "Upgrading the GUI to new version '3'"), displayedSince(result.mark))
   end)
 
+  it("starts no other Client.GUI download while a save holds back an install", function()
+    local first, second = "mudlet-spec-heldgui", "mudlet-spec-aftergui"
+    local mark = getLastLineNumber("main")
+    local startedEarly
+    local handler = registerAnonymousEventHandler("sysServerGuiInstalled", function(_, packageName)
+      if packageName == first then
+        startedEarly = downloadStarted(mark, second)
+      end
+    end)
+    finally(function()
+      killAnonymousEventHandler(handler)
+      cleanUpServedGuis()
+    end)
+    local result = offerServedGui(first, minimalGuiPackage, "1", function()
+      assert.is_true(saveProfile())
+      feedTelnet('<T_IAC><T_SB><O_GMCP>Client.GUI {"version": "1", "url": "' .. offerUrl(second) .. '"}<T_IAC><T_SE>')
+    end)
+    for _ = 1, 150 do
+      if shownSince(mark, "Package download failed from '" .. offerUrl(second) .. "'") then
+        break
+      end
+      pumpEvents(20)
+    end
+    assert.same({first}, result.guis, displayedSince(mark))
+    assert.is_falsy(startedEarly, "the second package was downloaded before the first one was installed")
+    assert.is_truthy(shownSince(mark, "Package download failed from '" .. offerUrl(second) .. "'"), displayedSince(mark))
+  end)
+
   it("upgrades a Client.GUI package once the save running when it was offered ends", function()
     local name = "mudlet-spec-upgradedoversavegui"
     finally(cleanUpServedGuis)

@@ -347,8 +347,10 @@ public:
         QString version;
         bool upgradeDeclined = false;
     };
-    // offers made while another package was downloading
+    // offers made while another package was downloading or waiting to install, so they install in the order offered
     QList<GUIPackageOffer> mWaitingGUIPackages;
+    // downloaded, but held back by a running profile save
+    bool mGUIPackageAwaitsInstall = false;
     QString mProfileName;
 
 
