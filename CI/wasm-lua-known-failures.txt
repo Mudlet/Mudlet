@@ -20,6 +20,7 @@ Failure Miscallaneous_spec.lua: Tests C++ functions in the Miscallaneous categor
 Failure Miscallaneous_spec.lua: Tests C++ functions in the Miscallaneous category Tests a profile torn down while its script spins the event loop loads another profile after closeProfile(), then closes
 Failure Miscallaneous_spec.lua: Tests C++ functions in the Miscallaneous category Tests a profile torn down while its script spins the event loop loads another profile after resetProfile(), then resets
 Failure Miscallaneous_spec.lua: Tests C++ functions in the Miscallaneous category Tests a profile torn down while its script spins the event loop never runs another function for a timer made while its state closed
+Failure Miscallaneous_spec.lua: Tests C++ functions in the Miscallaneous category Tests a profile torn down while its script spins the event loop puts back the usual escape sequences on resetProfile()
 Failure Networking_spec.lua: MMCP chat with a profile that closes should hang up its calls when the profile running the server closes
 Failure Other_spec.lua: Tests the timer API Tests the functionality of tempTimer runs nothing and reports nothing for a timer with no code
 Failure Package_spec.lua: Tests opening a profile whose script fails as it loads names a package's script when a module has the package's name too
