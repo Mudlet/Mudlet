@@ -10,7 +10,7 @@ describe("Tests the starter UI while a game's own interface downloads", function
   local gamePackage = "StarterUiSpecGameUI"
   local installedHere = false
   local real, timers, timerCount, mappersMade, gamePackageInstalled, phoneLayout
-  local borders, wrap, msdpEnabled, savedSettings
+  local borders, wrap, msdpEnabled, ownUI, savedSettings
   local settingsFile = getMudletHomeDir() .. "/base_ui_settings.lua"
 
   local function waitUntil(condition, timeoutMilliseconds)
@@ -97,7 +97,7 @@ describe("Tests the starter UI while a game's own interface downloads", function
     -- the starter UI switches this on when it is first run
     msdpEnabled = getConfig("enableMSDP")
     if packageIsInstalled() then
-      savedSettings = table.deepcopy(BaseUI.settings)
+      ownUI, savedSettings = BaseUI, table.deepcopy(BaseUI.settings)
     else
       assert.is_true(waitUntil(waitForProfileSaveToPass, 5000), "a profile save never finished")
       local installed, reason = installPackage(":/packages/mudlet-base-ui/mudlet-base-ui.mpackage")
@@ -111,8 +111,14 @@ describe("Tests the starter UI while a game's own interface downloads", function
     if savedSettings then
       -- the profile's own starter UI again, without what these specs replaced
       BaseUI.uninstall()
+      -- in the table it had, as busted puts that one back once this file ends
+      for key in pairs(ownUI) do
+        ownUI[key] = nil
+      end
+      _G.BaseUI = ownUI
       table.save(settingsFile, savedSettings)
       assert(loadstring(getScript("Mudlet base UI")))()
+      assert.are.equal(ownUI, _G.BaseUI)
     end
     -- before the uninstall, as after_each has left no dock for it to change these with
     setConfig("enableMSDP", msdpEnabled)
