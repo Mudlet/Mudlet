@@ -205,6 +205,12 @@ include_optional_module(ENVIRONMENT_VARIABLE WITH_MCPSERVER
                         OPTION_VARIABLE USE_MCPSERVER
                         READABLE_NAME "MCP server"
                         DEFAULT ${DESKTOP_ONLY_DEFAULT})
+# Fetches libdatachannel or the QR code generator at configure time where the system lacks it; see
+# cmake/RemoteAccess.cmake
+include_optional_module(ENVIRONMENT_VARIABLE WITH_REMOTE_ACCESS
+                        OPTION_VARIABLE USE_REMOTE_ACCESS
+                        READABLE_NAME "playing from a phone through this Mudlet"
+                        DEFAULT ${DESKTOP_ONLY_DEFAULT})
 include_optional_module(ENVIRONMENT_VARIABLE WITH_SHADER_HOT_RELOAD
                         OPTION_VARIABLE USE_SHADER_HOT_RELOAD
                         READABLE_NAME "shader hot-reloading"
@@ -482,6 +488,11 @@ if(USE_BUNDLED_LUA)
   add_subdirectory(3rdparty/lua51)
 endif()
 add_subdirectory(translations/translated)
+# Configured here, above src/, so the sanitizer flags src/ adds do not reach libdatachannel and its dependencies
+if(USE_REMOTE_ACCESS AND USE_GUI)
+  include(RemoteAccess)
+endif()
+
 add_subdirectory(src)
 
 option(BUILD_TESTING "Build the test tree" ON)
