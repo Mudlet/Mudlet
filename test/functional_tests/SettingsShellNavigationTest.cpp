@@ -1213,6 +1213,48 @@ private slots:
         }
     }
 
+    // The title's room is measured apart from the shell's own sheet, which from the
+    // second restyle on holds the last card rules
+    void test_aRestyleLeavesTheCardsTheHeightTheyOpenedWith()
+    {
+        const auto appearanceBefore = mudlet::self()->mAppearance;
+        auto restore = qScopeGuard([appearanceBefore]() {
+            mudlet::self()->setAppearance(appearanceBefore);
+        });
+        selectCategory(qsl("privacy"));
+
+        QGroupBox* pCheckable = mpPreferences->groupBox_ssl;
+        auto* pPlain = mpPreferences->findChild<QGroupBox*>(qsl("card_passwords"));
+        QVERIFY(pPlain);
+        QVERIFY2(pCheckable->isCheckable(), "the checkable card this case measures is not checkable");
+        const QList<QGroupBox*> cards{pCheckable, pPlain};
+
+        const auto contentsTop = [](QGroupBox* pCard) {
+            QStyleOptionGroupBox option = groupBoxStyleOption(pCard);
+            return pCard->style()->subControlRect(QStyle::CC_GroupBox, &option, QStyle::SC_GroupBoxContents, pCard).top();
+        };
+        QList<int> openedTops;
+        QList<int> openedHeights;
+        for (QGroupBox* pCard : cards) {
+            openedTops << contentsTop(pCard);
+            openedHeights << pCard->sizeHint().height();
+        }
+
+        const bool openedDark = MudletApp::darkMode();
+        mudlet::self()->setAppearance(openedDark ? enums::Appearance::light : enums::Appearance::dark);
+        QCoreApplication::processEvents();
+        mudlet::self()->setAppearance(openedDark ? enums::Appearance::dark : enums::Appearance::light);
+        QCoreApplication::processEvents();
+
+        for (int i = 0; i < cards.size(); ++i) {
+            const QString card = cards.at(i)->objectName();
+            QVERIFY2(contentsTop(cards.at(i)) == openedTops.at(i),
+                     qPrintable(qsl("the card %1 starts its controls at y=%2 after a restyle, against y=%3 as it opened").arg(card).arg(contentsTop(cards.at(i))).arg(openedTops.at(i))));
+            QVERIFY2(cards.at(i)->sizeHint().height() == openedHeights.at(i),
+                     qPrintable(qsl("the card %1 is %2px tall after a restyle, against %3px as it opened").arg(card).arg(cards.at(i)->sizeHint().height()).arg(openedHeights.at(i))));
+        }
+    }
+
     // Both appearances: unstyled, the platform draws a grey Fusion square on one, a
     // blue rounded box on the other, and Qt::PartiallyChecked as a filled grey square
     void test_everyChoiceOnAPageCarriesTheOneMark()

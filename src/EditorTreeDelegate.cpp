@@ -387,6 +387,11 @@ QString EditorTreeDelegate::dotToolTip(const QModelIndex& index) const
             tip = tr("Switched on, but its code has an error, so it is not running. Click to switch it off.");
             break;
         }
+        if (state.mark == RowMark::NewItem || state.mark == RowMark::NewFolder) {
+            //: Tooltip on the dot of a new item in the script editor's trees that has never been saved
+            tip = tr("Not saved yet, so not running. Click to save it, which switches it on.");
+            break;
+        }
         QString offGroup;
         for (QModelIndex parent = index.parent(); parent.isValid() && offGroup.isEmpty(); parent = parent.parent()) {
             const ItemState parentState = stateOf(parent);

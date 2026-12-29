@@ -731,7 +731,7 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
 
     if (mType & (CentralDebugConsole | ErrorConsole)) {
         // No command line here to take the key and copy for the panes, as the main console's does
-        mUpperPane->setFocusPolicy(Qt::ClickFocus);
+        mUpperPane->setFocusPolicy(mType == CentralDebugConsole ? Qt::StrongFocus : Qt::ClickFocus);
         mLowerPane->setFocusPolicy(Qt::ClickFocus);
         auto* pShortcut_copy = new QShortcut(QKeySequence::Copy, this);
         pShortcut_copy->setContext(Qt::WidgetWithChildrenShortcut);
@@ -1071,18 +1071,36 @@ void TConsole::resizeEvent(QResizeEvent* event)
     if (!(mType & (MainConsole | UserWindow))) {
         return;
     }
-    // QMainWindow::restoreState() resizes windows part way through rearranging the docks, and a
-    // handler that docks, floats, shows or hides one then leaves freed items in Qt's dock layout
-    if (mudlet* const app = mudlet::self(); app && app->restoringLayout()) {
-        // Dropped if the window has been resized since, as that resize reports the newer size
-        app->callAfterLayoutRestore(this, [this, x, y, heldSize = event->size()]() {
-            if (size() == heldSize) {
+    const bool hold = mustHoldResizeEvents();
+    mLaidOutSize = size();
+    if (hold) {
+        // Dropped if the window has been resized since, as that resize reports the newer size, or its profile has closed
+        mudlet::self()->callAfterDockLayout(this, [this, x, y, heldSize = event->size()]() {
+            if (mpHost && size() == heldSize) {
                 raiseResizeEvents(x, y);
             }
         });
         return;
     }
     raiseResizeEvents(x, y);
+}
+
+// Qt resizes docked windows part way through rearranging the docks, and a handler that docks, floats, shows or hides one
+// then leaves freed items in Qt's dock layout
+bool TConsole::mustHoldResizeEvents() const
+{
+    const mudlet* const app = mudlet::self();
+    if (!app) {
+        return false;
+    }
+    if (app->restoringLayout()) {
+        return true;
+    }
+    if (mpDockWidget) {
+        return !mpDockWidget->isFloating() && size() != mLaidOutSize;
+    }
+    // Qt resizes the main console after the docks, so scripts are told of it after them too
+    return (mType & MainConsole) && app->callsWaitForDockLayout();
 }
 
 void TConsole::raiseResizeEvents(const int overallWidth, const int overallHeight)
@@ -2407,7 +2425,10 @@ void TConsole::openSearch()
 
 void TConsole::focusOnSearchResultAndAnnounce(int searchX, int searchY)
 {
-    mpHost->setCaretEnabled(true);
+    // The debug console's text keeps a caret of its own
+    if (mType != CentralDebugConsole) {
+        mpHost->setCaretEnabled(true);
+    }
     mUpperPane->initializeCaret();
     moveCursor(searchX, searchY);
     mUpperPane->setCaretPosition(searchY, searchX);
@@ -3180,14 +3201,20 @@ void TConsole::clearSplit()
 
 void TConsole::raiseMudletResizeEvent()
 {
-    // Held while Qt restores the layout, as in resizeEvent(), and measured when delivered
-    if (mudlet* const app = mudlet::self(); app && app->restoringLayout()) {
-        app->callAfterLayoutRestore(this, [this]() {
-            raiseMudletResizeEvent();
-        });
+    if (!mustHoldResizeEvents()) {
+        raiseConsoleSizeEvent();
         return;
     }
+    // Held as in resizeEvent(), and measured when delivered
+    mudlet::self()->callAfterDockLayout(this, [this]() {
+        if (mpHost) {
+            raiseConsoleSizeEvent();
+        }
+    });
+}
 
+void TConsole::raiseConsoleSizeEvent()
+{
     // Hiding the TConsole - particularly the main one, multiview is not active
     // and the profile is being switched away from causes a zero column count
     // even though the TConsole is not actually resized - so don't raise the
@@ -3249,6 +3276,7 @@ void TConsole::applyTimeStamps()
             // QAbstractButton::toggled one
             timeStampButton->setChecked(state);
         }
+        mudlet::self()->syncTimeStampAction();
     }
 
     // These hardly do anything now - just forces a redraw

@@ -763,6 +763,16 @@ bool LuaInterface::savedWalkCanCopyAlias(lua_State* L, const void* pKey, const v
     return true;
 }
 
+static TVar* enclosingTableRow(TVar* tVar, const void* pValue)
+{
+    for (TVar* pTable = tVar; pTable; pTable = pTable->getParent()) {
+        if (pTable->pValue == pValue) {
+            return pTable;
+        }
+    }
+    return nullptr;
+}
+
 void LuaInterface::iterateTable(lua_State* L, int index, TVar* tVar, bool hide)
 {
     if (index == LUA_GLOBALSINDEX) {
@@ -847,10 +857,21 @@ void LuaInterface::iterateTable(lua_State* L, int index, TVar* tVar, bool hide)
             skip = false;
             aliasCopy = true;
         }
+        if (skip && !mSavedVarsOnly && vType == LUA_TTABLE && keyName != qsl("_G")) {
+            // Dropped, a member leading back to a table it sits in would leave
+            // that table looking emptier than it is
+            var->sameTableAs = enclosingTableRow(tVar, pValue);
+            skip = !var->sameTableAs;
+        }
         if (skip) {
             lua_pop(L, 1);
             tVar->removeChild(var);
             delete var;
+            continue;
+        }
+        if (var->sameTableAs) {
+            var->setValue(qsl("{}"), LUA_TTABLE);
+            lua_pop(L, 1);
             continue;
         }
         var->aliasCopy = aliasCopy && mAliasCopyDepth == 0;
@@ -890,6 +911,7 @@ void LuaInterface::iterateTable(lua_State* L, int index, TVar* tVar, bool hide)
                 qWarning().noquote().nospace() << "LuaInterface::iterateTable() WARNING - not reading the contents of the table \"" << variableName
                                                << "\": " << (tooDeep ? qsl("it is nested more than %1 tables deep").arg(scmMaxTableDepth) : qsl("the Lua stack could not be grown"))
                                                << ". It is being treated as an empty table.";
+                var->contentsUnread = true;
                 if (mSavedVarsOnly) {
                     mTruncatedSavedTables.append(variableName);
                 }

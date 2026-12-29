@@ -434,10 +434,9 @@ void GMCPAuthenticator::addCommonFields(QJsonObject& payload) const
     // storage and replayed later - which is what lets the game decide whether it can honestly offer to
     // remember this player before it writes its sign-in screen.
     //
-    // Constant true for Mudlet: CredentialManager writes to the system keychain, or to its own encrypted
-    // file store when the player keeps passwords in the profile, when the install is portable and when a
-    // keychain write fails. The standard asks per connection because a client that has no store at all
-    // has to say so; ours always has one to try.
+    // Always so on the profile's own game, the only one a profile keeps a sign-in for: CredentialManager
+    // writes to the system keychain, or to its own encrypted file store when the player keeps passwords
+    // in the profile, when the install is portable and when a keychain write fails.
     //
     // A version 1 server gets the fields too. An unknown member is inert to it, and we already echo
     // `version` - itself a version 2 addition - to such servers today. Only the hand-off is special-cased
@@ -447,12 +446,12 @@ void GMCPAuthenticator::addCommonFields(QJsonObject& payload) const
     // reported to the player by storeReconnectToken. The standard puts no obligation on a client that
     // answered true and then could not save - only on one that answered false, which must then discard a
     // token that arrives. Qt serialises a real JSON boolean, the form the standard prefers.
-    payload[qsl("token_storage")] = true;
+    payload[qsl("token_storage")] = mpHost->mTelnet.savedLoginIsForThisGame();
 }
 
-bool GMCPAuthenticator::savedCredentialsOutrankToken() const
+bool GMCPAuthenticator::canAutofillCredentials() const
 {
-    return mSupportedAuthTypes.contains(qsl("password-credentials")) && !mpHost->getLogin().isEmpty() && !mpHost->getPass().isEmpty();
+    return mSupportedAuthTypes.contains(qsl("password-credentials")) && mpHost->mTelnet.savedLoginIsForThisGame() && !mpHost->getLogin().isEmpty() && !mpHost->getPass().isEmpty();
 }
 
 bool GMCPAuthenticator::clientDrivenOAuthAvailable() const
@@ -472,7 +471,7 @@ void GMCPAuthenticator::sendCredentials(bool interactiveHandoff)
     // Autofill stored credentials only when this is not an explicit interactive hand-off and the game
     // actually accepts password-credentials; otherwise this is the deliberate hand-off telling the game
     // to run its own sign-in screen (see selectAuthMethod).
-    if (!interactiveHandoff && mSupportedAuthTypes.contains(qsl("password-credentials")) && !character.isEmpty() && !password.isEmpty()) {
+    if (!interactiveHandoff && canAutofillCredentials()) {
         credentials[qsl("account")] = character;
         credentials[qsl("password")] = password;
         addCommonFields(credentials);
@@ -710,7 +709,7 @@ void GMCPAuthenticator::storeReconnectToken(const QString& account, QString toke
     // Nor while a saved name and password sign the player in ahead of it: the token is kept, for when
     // they are removed, but the player is already signed in automatically and the promise would be
     // repeated on every connection.
-    const bool worthAnnouncing = !mConn.reconnectingWithToken && !(secureOnly && !mpHost->mTelnet.currentlySecure()) && !savedCredentialsOutrankToken();
+    const bool worthAnnouncing = !mConn.reconnectingWithToken && !(secureOnly && !mpHost->mTelnet.currentlySecure()) && !canAutofillCredentials();
     // Which sign-in attempt this save belongs to, so its announcement is deduplicated against that
     // attempt rather than whichever is live when the write lands; see mAnnouncedSaveForAttempt.
     const auto attemptGeneration = mAuthAttemptGeneration;
@@ -1303,6 +1302,10 @@ void GMCPAuthenticator::handleAuthToken(const QString& packageMessage, const QSt
         qWarning().noquote() << "GMCP" << packageMessage << "- ignored: this connection's Char.Login.Default named no way to sign in, so no saved token could be replayed";
         return;
     }
+    if (!mpHost->mTelnet.savedLoginIsForThisGame()) {
+        qWarning().noquote() << "GMCP" << packageMessage << "- ignored: the profile keeps one saved sign-in, for its own game, and this is another";
+        return;
+    }
 
     QJsonParseError parseError;
     // The payload carries a bearer token; parse from an owned buffer and scrub it once parsed so the
@@ -1399,6 +1402,12 @@ void GMCPAuthenticator::attemptReconnect()
 {
     mpHost->mTelnet.cancelLoginTimers();
 
+    // The saved sign-in is only for the profile's own game
+    if (!mpHost->mTelnet.savedLoginIsForThisGame()) {
+        selectAuthMethod();
+        return;
+    }
+
     // We reconnected after a rejected token (see handleAuthResult) to sign in cleanly. The stored entry
     // may still hold it - the rewrite into a resume hint is asynchronous, and skipped when the token could
     // not be read back - so read it but never replay a token this once.
@@ -1412,7 +1421,7 @@ void GMCPAuthenticator::attemptReconnect()
     // so it outranks a saved reconnect token: typed credentials name the exact character the player
     // wants to play, whereas the token names whatever account last signed in. selectAuthMethod() sends
     // them as its first rung.
-    if (savedCredentialsOutrankToken()) {
+    if (canAutofillCredentials()) {
         selectAuthMethod();
         return;
     }
@@ -1714,13 +1723,11 @@ void GMCPAuthenticator::selectAuthMethod()
 
     // The game owns the interactive sign-in screen; this client automates around it rather than
     // rendering a pop-up of its own (see the "who owns the screen" design).
-    const bool serverOffersPassword = mSupportedAuthTypes.contains(qsl("password-credentials"));
-    const bool haveCredentials = !mpHost->getLogin().isEmpty() && !mpHost->getPass().isEmpty();
-
+    //
     // A complete stored character name and password is the player's choice of sign-in method - they
     // typed both into this profile deliberately - so autofill it whenever the game accepts
     // password-credentials. A partial pair cannot be sent and falls through to the rungs below.
-    if (serverOffersPassword && haveCredentials) {
+    if (canAutofillCredentials()) {
         sendCredentials();
         return;
     }

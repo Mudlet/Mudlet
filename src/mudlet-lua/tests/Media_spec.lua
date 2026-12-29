@@ -509,6 +509,17 @@ describe("Media playback effects with a generated sound file", function()
     cleanups[#cleanups + 1] = undo
   end
 
+  local function writeTemporaryMedia(files)
+    lfs.mkdir(mediaDirectory)
+    for name, contents in pairs(files) do
+      local path = mediaDirectory .. "/" .. name
+      local handle = assert(io.open(path, "wb"))
+      handle:write(contents)
+      handle:close()
+      onCleanup(function() os.remove(path) end)
+    end
+  end
+
   -- purgeMediaCache() empties the whole media directory, not just the fixtures
   -- these specs wrote, and the self-test profile persists between runs on a
   -- developer's machine. Anything else already in there is moved aside for the
@@ -740,24 +751,18 @@ describe("Media playback effects with a generated sound file", function()
       ["busted-turns-mono-last-48k.mp3"] = frames({stereo}, 40) .. frames({mono}, 1, 1),
       -- playback can start in the stereo part
       ["busted-mono-stereo-mono.mp3"] = frames({mono}, 20) .. frames({stereo}, 20) .. frames({mono}, 20),
+      ["busted-turns-mono-padded.mp3"] = string.rep("\0", 100000) .. frames({stereo}, 40) .. frames({mono}, 40),
       ["busted-wildcard-a.mp3"] = frames({stereo}, 20) .. frames({mono}, 20),
       ["busted-wildcard-b.mp3"] = frames({stereo}, 40),
       ["busted-turns-stereo.mp3"] = frames({mono}, 40) .. frames({stereo}, 40),
       ["busted-stereo-tagged.mp3"] = tagged,
     }
-    lfs.mkdir(mediaDirectory)
-    for name, contents in pairs(files) do
-      local path = mediaDirectory .. "/" .. name
-      local handle = io.open(path, "wb")
-      handle:write(contents)
-      handle:close()
-      onCleanup(function() os.remove(path) end)
-    end
+    writeTemporaryMedia(files)
     local started = {}
     collect("sysMediaStarted", started)
 
     for _, name in ipairs({"busted-turns-mono.mp3", "busted-turns-mono-48k.mp3", "busted-turns-mono-last.mp3", "busted-turns-mono-last-48k.mp3",
-                          "busted-mono-stereo-mono.mp3"}) do
+                          "busted-mono-stereo-mono.mp3", "busted-turns-mono-padded.mp3"}) do
       playSoundFile({name = name})
     end
     -- past the first second, where the mono frames would reach the resampler
@@ -777,6 +782,56 @@ describe("Media playback effects with a generated sound file", function()
       assert.equals("sysMediaFinished", (waitForEvent("sysMediaFinished", 5000)))
       assert.equals("busted-wildcard-b.mp3", started[i].file)
     end
+  end)
+
+  it("playSoundFile refuses any sound that drops to fewer channels, whatever its name", function()
+    if mediaPlaybackUnavailable() then
+      return
+    end
+    local function mp3Frames(mode, count)
+      return (string.char(0xFF, 0xFB, 0x90, mode * 64) .. string.rep("\0", 413)):rep(count)
+    end
+    -- silent AAC frames at 48 kHz, each with an ADTS header that gives the channel configuration
+    local function aacFrames(channels, count)
+      local payload = channels == 1 and string.char(0x01, 0x18, 0x20, 0x07) or string.char(0x21, 0x10, 0x04, 0x60, 0x8C, 0x1C)
+      local length = 7 + #payload
+      return (string.char(0xFF, 0xF1, 0x4C, channels * 64, math.floor(length / 8), length % 8 * 32 + 0x1F, 0xFC) .. payload):rep(count)
+    end
+    local function oggPage(flags, body)
+      return "OggS\0" .. string.char(flags) .. string.rep("\0", 20) .. string.char(1, #body) .. body
+    end
+    local function vorbisHeader(channels)
+      return oggPage(2, "\1vorbis" .. string.rep("\0", 4) .. string.char(channels) .. string.rep("\0", 18))
+    end
+    local audio = oggPage(0, string.rep("\0", 40))
+    local stereo, mono = 0, 3
+    local files = {
+      ["busted-drops-mp3.wav"] = mp3Frames(stereo, 40) .. mp3Frames(mono, 40),
+      ["busted-drops-padded-mp3.wav"] = string.rep("\0", 100000) .. mp3Frames(stereo, 40) .. mp3Frames(mono, 40),
+      ["busted-drops.aac"] = aacFrames(2, 40) .. aacFrames(1, 40),
+      ["busted-drops.ogg"] = vorbisHeader(2) .. audio .. vorbisHeader(1) .. audio,
+      ["busted-two-tracks.ogg"] = vorbisHeader(2) .. vorbisHeader(1) .. audio,
+      ["busted-rises.aac"] = aacFrames(1, 40) .. aacFrames(2, 40),
+    }
+    writeTemporaryMedia(files)
+    local started = {}
+    collect("sysMediaStarted", started)
+
+    local function refused(name)
+      playSoundFile({name = name})
+      return table.concat(getLines(getLineCount() - 8, getLineCount())):find(name, 1, true) ~= nil
+    end
+
+    for _, name in ipairs({"busted-drops-mp3.wav", "busted-drops-padded-mp3.wav", "busted-drops.aac", "busted-drops.ogg"}) do
+      assert.is_true(refused(name), name .. " was not refused")
+    end
+    assert.is_false(refused("busted-two-tracks.ogg"))
+    pumpEvents(2000)
+    assert.equals(0, #started)
+
+    playSoundFile({name = "busted-rises.aac"})
+    assert.equals("sysMediaFinished", (waitForEvent("sysMediaFinished", 5000)))
+    assert.equals("busted-rises.aac", started[1].file)
   end)
 
   it("playSoundFile plays a file given in the ordered argument form", function()

@@ -309,6 +309,38 @@ private slots:
         }
     }
 
+    // As when a script closes the profile or Mudlet while the menu is open
+    void test_theWindowCanGoWhileOneOfItsMenusIsOpen_data()
+    {
+        QTest::addColumn<bool>("fromToolBar");
+        QTest::newRow("a tab's menu") << false;
+        QTest::newRow("the toolbar's menu") << true;
+    }
+
+    void test_theWindowCanGoWhileOneOfItsMenusIsOpen()
+    {
+        QFETCH(bool, fromToolBar);
+        QVERIFY(mpDetachedWindow);
+        auto* pTabBar = mpDetachedWindow->findChild<TTabBar*>();
+        QVERIFY(pTabBar);
+
+        bool menuWasOpen = false;
+        // On a timer, so that it would also run inside a menu's exec()
+        QTimer::singleShot(0ms, this, [this, &menuWasOpen]() {
+            menuWasOpen = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            mudlet::self()->slot_tabReattachRequested(mSecondHostname);
+        });
+        if (fromToolBar) {
+            emit mpDetachedWindow->toolBar()->customContextMenuRequested(QPoint(1, 1));
+        } else {
+            emit pTabBar->customContextMenuRequested(pTabBar->tabRect(0).center());
+        }
+
+        QTRY_VERIFY(!mpDetachedWindow);
+        QVERIFY2(menuWasOpen, "no menu was open as the window went");
+        QVERIFY(!QApplication::activePopupWidget());
+    }
+
     void test_theMainWindowTabMenuNamesAProfileWithItsAmpersand()
     {
         // Detaching is only offered while the main window holds more than one tab
@@ -462,31 +494,20 @@ private:
         return shown;
     }
 
-    // exec() does not return until the menu closes, so it is read and closed from inside its event loop
     QStringList popupItemTexts(const std::function<void()>& openMenu)
     {
-        bool seen = false;
-        QStringList texts;
-        QTimer popupReader;
-        popupReader.setInterval(0);
-        connect(&popupReader, &QTimer::timeout, this, [&]() {
-            auto* pMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
-            if (!pMenu) {
-                return;
-            }
-            seen = true;
-            const auto actions = pMenu->actions();
-            for (const QAction* pAction : actions) {
-                texts << pAction->text();
-            }
-            pMenu->close();
-        });
-        popupReader.start();
         openMenu();
-        popupReader.stop();
-        if (!seen) {
+        auto* pMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        if (!pMenu) {
             QTest::qFail("no menu opened", __FILE__, __LINE__);
+            return {};
         }
+        QStringList texts;
+        const auto actions = pMenu->actions();
+        for (const QAction* pAction : actions) {
+            texts << pAction->text();
+        }
+        pMenu->close();
         return texts;
     }
 

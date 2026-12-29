@@ -29,6 +29,7 @@
 #include "ConsoleColourPreview.h"
 #include "CredentialManager.h"
 #include "EditorAutoCompleteFocusHandler.h"
+#include "EditorInputMethodGuard.h"
 #include "FlowLayout.h"
 #include "GMCPAuthenticator.h"
 #include "Host.h"
@@ -348,6 +349,7 @@ dlgProfilePreferences::dlgProfilePreferences(QWidget* pParentWidget, Host* pHost
     // (see #5310). Done here rather than in loadEditorTab() so it holds even
     // when that returns early for want of a profile.
     new EditorAutoCompleteFocusHandler(edbeePreviewWidget, this);
+    new EditorInputMethodGuard(edbeePreviewWidget, this);
     // The preview completes Lua like the editor, which may not have been built yet
     dlgTriggerEditor::ensureLuaAutoCompleteProvider();
 
@@ -438,6 +440,8 @@ dlgProfilePreferences::dlgProfilePreferences(QWidget* pParentWidget, Host* pHost
     connect(checkBox_monospacedFontsOnly, &QCheckBox::toggled, this, [this]() {
         showDisplayFont(fontComboBox_displayFont->currentFont());
     });
+    // After the font list's own refill for a font package coming or going, which QFontComboBox connected first
+    connect(qApp, &QGuiApplication::fontDatabaseChanged, fontComboBox_displayFont->view(), &QAbstractItemView::doItemsLayout);
 
     connect(checkBox_showTabConnectionIndicators, &QCheckBox::toggled, this, [=](bool checked) {
         mudlet::self()->setShowTabConnectionIndicators(checked);
@@ -6173,6 +6177,9 @@ void dlgProfilePreferences::clearHostDetails()
     // updateShortcutConflictWarning() (e.g. from slot_setAppearance()) would
     // re-show the warning for the no longer active profile:
     currentShortcuts.clear();
+    // An editor still showing a sequence would differ from currentShortcuts, which pendingEdits() takes
+    // for an edit, and refreshFromSettings() would never re-read the application settings again
+    mSnapshot.clearEditors();
 
     checkBox_mVersionInTTYPE->setChecked(false);
     checkBox_mForceMXPProcessorOn->setChecked(false);
@@ -6305,6 +6312,16 @@ void dlgProfilePreferences::clearHostDetails()
     setWindowTitle(tr("Profile preferences"));
 }
 
+static void selectStoredEditorTheme(const Host& host, QComboBox* pThemeBox)
+{
+    QString name;
+    QString file;
+    host.storedEditorTheme(name, file);
+    const int index = pThemeBox->findData(file);
+    const QSignalBlocker blocker(pThemeBox);
+    pThemeBox->setCurrentIndex(pThemeBox->itemText(index) == name ? index : -1);
+}
+
 void dlgProfilePreferences::loadEditorTab()
 {
     Host* pHost = mpHost;
@@ -6344,14 +6361,10 @@ void dlgProfilePreferences::loadEditorTab()
     // this machine, and the control is where the profile's own choice is shown
     // and written back from. Showing the fallback here would offer to save it
     // over the choice.
-    QString storedThemeName;
-    QString storedThemeFile;
-    pHost->storedEditorTheme(storedThemeName, storedThemeFile);
+    mEditorThemeForDarkMode = MudletApp::darkMode();
     //: Placeholder of the editor colour theme picker on the Editor page of the settings
     code_editor_theme_selection_combobox->lineEdit()->setPlaceholderText(tr("Select theme"));
-    auto themeIndex = code_editor_theme_selection_combobox->findText(storedThemeName);
-    code_editor_theme_selection_combobox->setCurrentIndex(themeIndex);
-    slot_themeSelected(themeIndex);
+    selectStoredEditorTheme(*pHost, code_editor_theme_selection_combobox);
 
     code_editor_theme_selection_combobox->setInsertPolicy(QComboBox::NoInsert);
     code_editor_theme_selection_combobox->setMaxVisibleItems(20);
@@ -8082,13 +8095,7 @@ void dlgProfilePreferences::applyAll()
             pHost->setEnableBlinkText(checkBox_enableBlinkText->isChecked());
         }
         if (mSnapshot.dirty(code_editor_theme_selection_combobox)) {
-            if (MudletApp::darkMode()) {
-                pHost->mEditorThemeDark = code_editor_theme_selection_combobox->currentText();
-                pHost->mEditorThemeFileDark = code_editor_theme_selection_combobox->currentData().toString();
-            } else {
-                pHost->mEditorTheme = code_editor_theme_selection_combobox->currentText();
-                pHost->mEditorThemeFile = code_editor_theme_selection_combobox->currentData().toString();
-            }
+            saveEditorThemeSelection();
         }
         if (mSnapshot.dirty(checkBox_autocompleteLuaCode)) {
             pHost->mEditorAutoComplete = checkBox_autocompleteLuaCode->isChecked();
@@ -8881,41 +8888,70 @@ QString dlgProfilePreferences::findThemeCounterpart(const QString& themeName, co
     return {};
 }
 
-// Switches the editor theme combobox to the given theme name, triggering the
-// preview update. If themes haven't loaded yet, defers until they're available.
-void dlgProfilePreferences::switchEditorTheme(const QString& themeName)
+void dlgProfilePreferences::saveEditorThemeSelection()
 {
-    auto index = code_editor_theme_selection_combobox->findText(themeName);
-    if (index != -1) {
-        code_editor_theme_selection_combobox->setCurrentIndex(index);
+    auto* pThemeBox = code_editor_theme_selection_combobox;
+    const int index = pThemeBox->currentIndex();
+    if (index < 0) {
+        return;
+    }
+    auto& name = mEditorThemeForDarkMode ? mpHost->mEditorThemeDark : mpHost->mEditorTheme;
+    auto& file = mEditorThemeForDarkMode ? mpHost->mEditorThemeFileDark : mpHost->mEditorThemeFile;
+    name = pThemeBox->itemText(index);
+    file = pThemeBox->itemData(index).toString();
+}
+
+void dlgProfilePreferences::syncEditorTheme(bool dark)
+{
+    Host* pHost = mpHost;
+    if (!pHost || mEditorThemeForDarkMode == dark) {
         return;
     }
 
-    // theme may not be in the list yet (still downloading), so switch once the download completes
-    KDToolBox::connectSingleShot(this, &dlgProfilePreferences::signal_themeUpdateCompleted, this, [=, this]() {
-        auto deferredIndex = code_editor_theme_selection_combobox->findText(themeName);
-        if (deferredIndex != -1) {
-            code_editor_theme_selection_combobox->setCurrentIndex(deferredIndex);
-        } else {
-            qWarning() << "dlgProfilePreferences::switchEditorTheme() - theme" << themeName << "not found after theme update completed";
+    auto* pThemeBox = code_editor_theme_selection_combobox;
+    const bool pendingChoice = mSnapshot.dirty(pThemeBox);
+    if (pendingChoice) {
+        // The global mode has already changed, but a pending edit belongs to the picker's old mode.
+        saveEditorThemeSelection();
+    }
+    mEditorThemeForDarkMode = dark;
+
+    auto& targetName = dark ? pHost->mEditorThemeDark : pHost->mEditorTheme;
+    auto& targetFile = dark ? pHost->mEditorThemeFileDark : pHost->mEditorThemeFile;
+    // A recorded theme can be unavailable on this machine and resolve to a fallback.
+    if (targetName.isEmpty() && targetFile.isEmpty()) {
+        const auto counterpart = findThemeCounterpart(pThemeBox->itemText(pThemeBox->currentIndex()), pThemeBox, dark);
+        const int index = counterpart.isEmpty() ? -1 : pThemeBox->findText(counterpart);
+        if (index >= 0) {
+            targetName = counterpart;
+            targetFile = pThemeBox->itemData(index).toString();
         }
-    });
+    }
+
+    selectStoredEditorTheme(*pHost, pThemeBox);
+    mSnapshot.takeWithParts(pThemeBox);
+
+    const QString theme = pHost->getEditorTheme();
+    if (pendingChoice || theme != edbeePreviewWidget->config()->themeName()) {
+        previewEditorTheme(theme, pHost->getEditorThemeFile());
+    }
 }
 
-// user has picked a different theme to preview, so apply it
-void dlgProfilePreferences::slot_themeSelected(int index)
+void dlgProfilePreferences::previewEditorTheme(const QString& name, const QString& file)
 {
-    auto themeFileName = code_editor_theme_selection_combobox->itemData(index).toString();
-    auto themeName = code_editor_theme_selection_combobox->itemText(index);
-
-    if (!mudlet::loadEdbeeTheme(themeName, themeFileName)) {
+    if (!mudlet::loadEdbeeTheme(name, file)) {
         return;
     }
 
     auto config = edbeePreviewWidget->config();
     config->beginChanges();
-    config->setThemeName(themeName);
+    config->setThemeName(name);
     config->endChanges();
+}
+
+void dlgProfilePreferences::slot_themeSelected(int index)
+{
+    previewEditorTheme(code_editor_theme_selection_combobox->itemText(index), code_editor_theme_selection_combobox->itemData(index).toString());
 }
 
 // user has picked a different script to preview, so show it
@@ -9344,6 +9380,10 @@ void dlgProfilePreferences::slot_showMapGlyphUsage()
     mpDialogMapGlyphUsage->setWindowIcon(QIcon(qsl(":/icons/place_of_interest.png")));
     mpDialogMapGlyphUsage->setWindowTitle(tr("Map symbol usage - %1").arg(mpHost->getName()));
     mpDialogMapGlyphUsage->setAttribute(Qt::WA_DeleteOnClose);
+    if (auto* pTableWidget = mpDialogMapGlyphUsage->findChild<QTableWidget*>(qsl("tableWidget"))) {
+        //: Name a screen reader announces for the table of map symbols and the rooms that use them in the Map symbol usage dialog
+        pTableWidget->setAccessibleName(tr("Map symbols"));
+    }
     generateMapGlyphDisplay();
 }
 
@@ -9968,64 +10008,23 @@ void dlgProfilePreferences::restyleCertificateWarnings()
     }
 }
 
-// Reached both from this dialog's own combo box and from the application
-// telling everything that the appearance moved - which is what a second
-// profile's settings dialog hears, and the only thing any other caller of
-// mudlet::setAppearance() ever gets. That signal is emitted after the mode has
-// already turned over, so a before/after reading around the call below says
-// "nothing changed" on precisely the path that has everything to redraw. What
-// this dialog was last drawn for is the honest question, and applyShellStyle()
-// is where the answer is written down.
 void dlgProfilePreferences::slot_setAppearance(const enums::Appearance state)
 {
     if (comboBox_appearance->currentIndex() != state) {
         comboBox_appearance->setCurrentIndex(state);
     }
 
-    // A no-op when the change came in through the signal, since the application
-    // is already in this state. When it came from the combo box it emits that
-    // signal, which re-enters here and does the work below - so the outer call
-    // finds the shell already drawn for the new mode and stops at the line after.
+    // The setter may synchronously re-enter through signal_appearanceChanged.
     mudlet::self()->setAppearance(state);
-    const bool isDarkMode = MudletApp::darkMode();
+    const bool dark = MudletApp::darkMode();
 
-    if (isDarkMode == mShellStyledForDarkPage) {
-        return;
+    if (dark != mShellStyledForDarkPage) {
+        applyShellStyle();
+        updateShortcutConflictWarning();
     }
 
-    // The shell's colours come from the palette, which has just been swapped -
-    // and the certificate warnings, which are washed in a state colour, are
-    // restyled from in there
-    applyShellStyle();
-
-    // Restyle the shortcut clash warning (if it is showing) for the new
-    // palette:
-    updateShortcutConflictWarning();
-
-    Host* pHost = mpHost;
-    if (!pHost) {
-        return;
-    }
-
-    const auto currentTheme = code_editor_theme_selection_combobox->currentText();
-
-    if (isDarkMode) {
-        const auto counterpart = findThemeCounterpart(currentTheme, code_editor_theme_selection_combobox, true);
-        if (!counterpart.isEmpty()) {
-            // save current as the light theme before switching
-            pHost->mEditorTheme = currentTheme;
-            pHost->mEditorThemeFile = code_editor_theme_selection_combobox->currentData().toString();
-            switchEditorTheme(counterpart);
-        }
-    } else {
-        const auto counterpart = findThemeCounterpart(currentTheme, code_editor_theme_selection_combobox, false);
-        if (!counterpart.isEmpty()) {
-            // save current as the dark theme before switching
-            pHost->mEditorThemeDark = currentTheme;
-            pHost->mEditorThemeFileDark = code_editor_theme_selection_combobox->currentData().toString();
-            switchEditorTheme(counterpart);
-        }
-    }
+    // A native StyleChange can repaint the shell before the appearance signal.
+    syncEditorTheme(dark);
 }
 
 // This slot is called when the mudlet singleton tells everything that the
@@ -10620,6 +10619,8 @@ void dlgProfilePreferences::showDisplayFont(const QFont& font)
     const bool monospacedOnly = checkBox_monospacedFontsOnly->isChecked() && QFontDatabase::isFixedPitch(font.family());
     const QSignalBlocker blocker(fontComboBox_displayFont);
     fontComboBox_displayFont->setFontFilters(monospacedOnly ? QFontComboBox::MonospacedFonts : QFontComboBox::AllFonts);
+    // QFontComboBox refills its model with the model's signals blocked, so its list keeps the old row layout
+    fontComboBox_displayFont->view()->doItemsLayout();
     fontComboBox_displayFont->setCurrentFont(font);
 }
 
