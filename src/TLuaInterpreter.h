@@ -4,7 +4,7 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2013-2016, 2018-2023, 2025 by Stephen Lyons             *
- *                                               - slysven@virginmedia.com *
+ *                                                        - slysven1@pm.me *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2016-2018 by Ian Adkins - ieadkins@gmail.com            *
  *   Copyright (C) 2017 by Chris Reid - WackyWormer@hotmail.com            *
@@ -68,6 +68,7 @@ class TAction;
 class TEvent;
 class TLuaThread;
 class TMapLabel;
+class TMapLabelScript;
 
 
 #define SERVEROUTPUT 1
@@ -103,6 +104,10 @@ public:
     // disk, in every Lua state made afterwards. The last one given for a name is the one found; one with
     // no name or no function is refused.
     static void preloadModule(const QByteArray& name, lua_CFunction open);
+    // Set by an app that draws a phone layout, which leaves out the interface of a package not declaring
+    // mobile = [[yes]]; every profile reads it with getConfig("mobileLayout")
+    static void setMobileLayout(bool mobile);
+    static bool mobileLayout();
     // See THeadlessSession::prepareBuiltinLua()
     static void prepareBuiltinLua();
     void abortAllDownloads();
@@ -119,7 +124,9 @@ public:
     void delete_luafunction(const QString& name);
     std::pair<bool, bool> callLuaFunctionReturnBool(int functionRef, const QString& itemName = QString());
     double condenseMapLoad();
-    bool compile(const QString& code, QString& error, const QString& name);
+    bool compile(const QString& code, QString& error, const QString& name, int lastScriptLine = 0);
+    bool compileFunctionBody(const QString& functionName, const QString& script, QString& error, const QString& name);
+    static QString pointSyntaxErrorAtScript(const QString& luaError, int lastScriptLine);
     static QString compileErrorAsPlainText(const QString& error);
     void setAtcpTable(const QString&, const QString&);
     void signalMXPEvent(const QString& type, const QMap<QString, QString>& attrs, const QStringList& actions, const QString& caption = QString());
@@ -257,10 +264,17 @@ public:
     static int auditAreas(lua_State*);
     static int getAreaExits(lua_State*);
     static int getAreaGraph(lua_State*);
+    static int setAreaParent(lua_State*);
+    static int getAreaParent(lua_State*);
+    static int getAreaChildren(lua_State*);
     static int getAreaExploration(lua_State*);
     static int getAreaConnections(lua_State*);
     static int setMergeTables(lua_State*);
     static int addSupportedTelnetOption(lua_State*);
+    //****ai snippet
+    static int setCustomEscapeDelimiters(lua_State* L);
+    static int clearCustomEscapeDelimiters(lua_State* L);
+    //end of ai snippet
     static int setDoor(lua_State*);
     static int getDoors(lua_State*);
     static int setExitWeight(lua_State*);
@@ -270,6 +284,16 @@ public:
     static int setMapZoom(lua_State*);
     static int getMapZoom(lua_State*);
     static int createMapImageLabel(lua_State*);
+    static int setMapLabelClickCallback(lua_State*);
+    static int setMapLabelDoubleClickCallback(lua_State*);
+    static int setMapLabelOnEnter(lua_State*);
+    static int setMapLabelOnLeave(lua_State*);
+    static int setMapLabelToolTip(lua_State*);
+    static int setMapLabelCursor(lua_State*);
+    static int setMapLabelMenu(lua_State*);
+    static int setMapLabelHoverImage(lua_State*);
+    static int setMapLabelName(lua_State*);
+    static int getMapLabelId(lua_State*);
     static int installPackage(lua_State*);
     static int installModule(lua_State*);
     static int uninstallModule(lua_State*);
@@ -622,6 +646,12 @@ public:
     static int resetCmdLineAction(lua_State*);
     static int setCmdLineStyleSheet(lua_State*);
     static int getCmdLineStyleSheet(lua_State*);
+    static int setMainCommandLineGeometry(lua_State*);
+    static int resetMainCommandLineGeometry(lua_State*);
+    static int getMainCommandLineGeometry(lua_State*);
+    static int setCmdLinePlaceholder(lua_State*);
+    static int resetCmdLinePlaceholder(lua_State*);
+    static int getCmdLinePlaceholder(lua_State*);
     static int getImageSize(lua_State*);
     static int setLabelDoubleClickCallback(lua_State*);
     static int setLabelReleaseCallback(lua_State*);
@@ -812,6 +842,9 @@ public:
     static int alert(lua_State*);
     // See THeadlessSession::setScriptSpeech()
     static void setScriptSpeech(std::function<bool(const QString&)> speak);
+    // Application-wide: while set, ttsSpeak(), ttsQueue(), announce() and live-region labels say nothing and incoming text is not read out
+    static void setSpeechSilenced(bool silenced);
+    static bool speechSilenced();
 #ifdef QT_TEXTTOSPEECH_LIB
     static int ttsSpeak(lua_State*);
     static int ttsSkip(lua_State*);
@@ -1019,6 +1052,8 @@ private:
     static int warnArgumentValue(lua_State*, const char* functionName, const char* message, const bool useFalseInsteadofNil = false);
     static int warnArgumentChoice(lua_State*, const char* functionName, const QString& argumentName, const QStringList& accepted, const QString& value);
     static int setLabelCallback(lua_State*, const char* funcName);
+    static std::pair<TMapLabel*, QString> scriptedMapLabel(lua_State*, const char* funcName);
+    static int setMapLabelCallback(lua_State*, const char* funcName, int TMapLabelScript::* slot);
     static int movieFunc(lua_State*, const char* funcName);
     static int setMapMenuItemHidden(lua_State*, const char* functionName, const bool hidden);
     static std::pair<bool, QString> discordApiEnabled(lua_State*, bool writeAccess = false);

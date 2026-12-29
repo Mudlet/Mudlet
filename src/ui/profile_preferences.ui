@@ -417,7 +417,7 @@
              <string>Save log files in:</string>
             </property>
             <property name="buddy">
-             <cstring>pushButton_whereToLog</cstring>
+             <cstring>lineEdit_logFileFolder</cstring>
             </property>
            </widget>
           </item>
@@ -613,17 +613,23 @@
            </widget>
           </item>
           <item row="2" column="1">
-           <spacer name="horizontalSpacer_disable_password_masking">
-            <property name="orientation">
-             <enum>Qt::Orientation::Horizontal</enum>
+           <widget class="QCheckBox" name="checkBox_highlightAliasesInInput">
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="MinimumExpanding" vsizetype="Fixed">
+              <horstretch>0</horstretch>
+              <verstretch>0</verstretch>
+             </sizepolicy>
             </property>
-            <property name="sizeHint" stdset="0">
-             <size>
-              <width>40</width>
-              <height>20</height>
-             </size>
+            <property name="toolTip">
+             <string extracomment="Tooltip of the profile preference that tints input line text which would run an alias">&lt;p&gt;Tints the part of what you are typing that would run one of your aliases, so you can see before you press Enter which commands go to an alias.&lt;/p&gt;</string>
             </property>
-           </spacer>
+            <property name="accessibleDescription">
+             <string extracomment="Accessibility-friendly description of the profile preference that tints input line text which would run an alias">Tints the part of what you are typing that would run one of your aliases, so you can see before you press Enter which commands go to an alias.</string>
+            </property>
+            <property name="text">
+             <string extracomment="Label of the profile preference that tints input line text which would run an alias">Tint text that would run an alias</string>
+            </property>
+           </widget>
           </item>
           <item row="3" column="0">
            <widget class="QLabel" name="label_show_sent_text">
@@ -748,6 +754,9 @@
           </item>
           <item row="0" column="1" colspan="4">
            <widget class="QComboBox" name="comboBox_dictionary">
+            <property name="accessibleName">
+             <string>System/Mudlet dictionary:</string>
+            </property>
             <property name="sizePolicy">
              <sizepolicy hsizetype="MinimumExpanding" vsizetype="Fixed">
               <horstretch>0</horstretch>
@@ -1180,9 +1189,6 @@ you can use it but there could be issues with aligning columns of text</string>
            <horstretch>0</horstretch>
            <verstretch>0</verstretch>
           </sizepolicy>
-         </property>
-         <property name="layoutDirection">
-          <enum>Qt::LayoutDirection::LeftToRight</enum>
          </property>
          <property name="title">
           <string>Word wrapping</string>
@@ -1654,7 +1660,7 @@ you can use it but there could be issues with aligning columns of text</string>
           <item row="3" column="0" colspan="2">
            <widget class="QCheckBox" name="checkBox_showTabConnectionIndicators">
             <property name="toolTip">
-             <string>Display whenever a tab is connected or a disconnected</string>
+             <string>Display whenever a tab is connected or disconnected</string>
             </property>
             <property name="text">
              <string>Show connection status on tabs</string>
@@ -2664,6 +2670,9 @@ you can use it but there could be issues with aligning columns of text</string>
             <property name="text">
              <string>Or load an older version:</string>
             </property>
+            <property name="buddy">
+             <cstring>comboBox_mapHistory</cstring>
+            </property>
            </widget>
           </item>
           <item row="2" column="1">
@@ -3161,6 +3170,9 @@ you can use it but there could be issues with aligning columns of text</string>
               <widget class="QLabel" name="label_mapSymbolsFont">
                <property name="text">
                 <string>2D Map Room Symbol Font</string>
+               </property>
+               <property name="buddy">
+                <cstring>fontComboBox_mapSymbols</cstring>
                </property>
               </widget>
              </item>
@@ -4405,7 +4417,7 @@ you can use it but there could be issues with aligning columns of text</string>
              <string extracomment="Ignore all SSL/TLS errors - this negates the point of a secure connection, use carefully"/>
             </property>
             <property name="text">
-             <string>Accept all certificate errors       (unsecure)</string>
+             <string>Accept all certificate errors       (insecure)</string>
             </property>
            </widget>
           </item>
@@ -4663,6 +4675,9 @@ you can use it but there could be issues with aligning columns of text</string>
          <layout class="QHBoxLayout" name="hBoxLayout_groupBox_proxy">
           <item>
            <widget class="QLineEdit" name="lineEdit_proxyAddress">
+            <property name="accessibleName">
+             <string>Address</string>
+            </property>
             <property name="text">
              <string/>
             </property>
@@ -4683,6 +4698,9 @@ you can use it but there could be issues with aligning columns of text</string>
           </item>
           <item>
            <widget class="QLineEdit" name="lineEdit_proxyPort">
+            <property name="accessibleName">
+             <string>port</string>
+            </property>
             <property name="inputMask">
              <string notr="true">00009</string>
             </property>
@@ -4696,6 +4714,9 @@ you can use it but there could be issues with aligning columns of text</string>
           </item>
           <item>
            <widget class="QLineEdit" name="lineEdit_proxyUsername">
+            <property name="accessibleName">
+             <string>username (optional)</string>
+            </property>
             <property name="toolTip">
              <string>&lt;p&gt;Username for logging into the proxy if required.&lt;/p&gt;</string>
             </property>
@@ -4715,6 +4736,9 @@ you can use it but there could be issues with aligning columns of text</string>
           </item>
           <item>
            <widget class="QLineEdit" name="lineEdit_proxyPassword">
+            <property name="accessibleName">
+             <string>password (optional)</string>
+            </property>
             <property name="toolTip">
              <string>&lt;p&gt;Password for logging into the proxy if required.&lt;/p&gt;</string>
             </property>
@@ -5508,7 +5532,11 @@ you can use it but there could be issues with aligning columns of text</string>
          </property>
          <layout class="QVBoxLayout" name="verticalLayout_searchEngineSelection">
           <item>
-           <widget class="QComboBox" name="search_engine_combobox"/>
+           <widget class="QComboBox" name="search_engine_combobox">
+            <property name="accessibleName">
+             <string>Search Engine</string>
+            </property>
+           </widget>
           </item>
          </layout>
         </widget>
@@ -5804,6 +5832,7 @@ you can use it but there could be issues with aligning columns of text</string>
   <tabstop>USE_UNIX_EOL</tabstop>
   <tabstop>checkBox_highlightHistory</tabstop>
   <tabstop>disable_password_masking_checkbox</tabstop>
+  <tabstop>checkBox_highlightAliasesInInput</tabstop>
   <tabstop>auto_clear_input_line_checkbox</tabstop>
   <tabstop>checkBox_runAllKeyBindings</tabstop>
   <tabstop>show_sent_text_combobox</tabstop>

@@ -1,7 +1,7 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
- *   Copyright (C) 2016-2023 by Stephen Lyons - slysven@virginmedia.com    *
+ *   Copyright (C) 2016-2023 by Stephen Lyons - slysven1@pm.me             *
  *   Copyright (C) 2016-2017 by Ian Adkins - ieadkins@gmail.com            *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
@@ -209,8 +209,6 @@ std::pair<bool, QString> XMLimport::importPackage(QFile* pfile, QString packName
                 } else {
                     readMap();
                     mpHost->mpMap->audit();
-                    mpHost->mpMap->announceMapLoaded(true);
-                    mpHost->mpMap->requestMapperShown();
                 }
             } else {
                 qDebug().nospace() << "XMLimport::importPackage(...) ERROR: "
@@ -271,6 +269,7 @@ std::pair<EditorViewType, int> XMLimport::importFromClipboard()
     QString xml;
     QClipboard* clipboard = QGuiApplication::clipboard();
     std::pair<EditorViewType, int> result;
+    mFromClipboard = true;
 
     xml = clipboard->text(QClipboard::Clipboard);
 
@@ -366,12 +365,65 @@ void XMLimport::readHiddenVariables()
     }
 }
 
+void XMLimport::readLeftOutVariables()
+{
+    LuaInterface* lI = mpHost->getLuaInterface();
+    VarUnit* vu = lI->getVarUnit();
+
+    while (!atEnd()) {
+        readNext();
+        if (isEndElement()) {
+            break;
+        }
+
+        if (isStartElement()) {
+            if (name() == qsl("name")) {
+                vu->leftOutVars.insert(readElementText());
+                gotOtherContent = true;
+                continue;
+            }
+        }
+    }
+}
+
+// A profile saved before the left-out list existed held a member the user hid only if the member had an entry of its
+// own. Such a member goes into a save with its table otherwise, so the ones that profile left out go on the list to
+// stay out. Names alone are enough: readVariable() gives every variable the file holds an entry, so a hidden member
+// under a saved table with none is one the file does not hold.
+static void leaveOutHiddenMembersOfSavedTables(VarUnit* pVarUnit)
+{
+    // Hidden names are not escaped as the saved ones are
+    QSet<QString> savedNames;
+    for (const QString& savedPath : std::as_const(pVarUnit->savedVars)) {
+        savedNames.insert(VarUnit::shortPathOfSavedPath(savedPath));
+    }
+    for (const QString& name : std::as_const(pVarUnit->hiddenByUser)) {
+        if (savedNames.contains(name)) {
+            continue;
+        }
+        for (qsizetype dot = name.indexOf(QLatin1Char('.')); dot != -1; dot = name.indexOf(QLatin1Char('.'), dot + 1)) {
+            if (dot && savedNames.contains(name.left(dot))) {
+                // A global's name is never escaped, and a dot inside a member's key cannot be told from a separator here
+                const qsizetype globalEnd = name.indexOf(QLatin1Char('.'), 1);
+                const qsizetype keyStart = name.lastIndexOf(QLatin1Char('.')) + 1;
+                const QString parentPath = name.left(globalEnd) + name.sliced(globalEnd, keyStart - globalEnd).replace(QLatin1Char('\\'), qsl("\\\\"));
+                // Nor can the number 5 be told from the text "5", so both stay out
+                for (const int keyType : {LUA_TNUMBER, LUA_TSTRING}) {
+                    pVarUnit->leftOutVars.insert(parentPath + VarUnit::savedPathPart(name.sliced(keyStart), keyType));
+                }
+                break;
+            }
+        }
+    }
+}
+
 void XMLimport::readVariablePackage()
 {
     LuaInterface* lI = mpHost->getLuaInterface();
     VarUnit* vu = lI->getVarUnit();
 
     mpVar = vu->getBase();
+    bool gotLeftOutVariables = false;
     while (!atEnd()) {
         readNext();
         if (isStartElement()) {
@@ -379,10 +431,18 @@ void XMLimport::readVariablePackage()
                 readVariable(mpVar);
             } else if (name() == qsl("HiddenVariables")) {
                 readHiddenVariables();
+            } else if (name() == qsl("LeftOutVariables")) {
+                gotLeftOutVariables = true;
+                readLeftOutVariables();
             } else {
                 readUnknownElement(qsl("VariablePackage"));
             }
         }
+    }
+    // Only on a profile load, where every hidden name is one the save holds: a package's come from its author, and a
+    // paste lands in a live profile, whose hidden members go into a save with their tables
+    if (!gotLeftOutVariables && mPackageName.isEmpty() && !mFromClipboard) {
+        leaveOutHiddenMembersOfSavedTables(vu);
     }
 }
 
@@ -940,6 +1000,8 @@ void XMLimport::readHost(Host* pHost)
 
     pHost->set_USE_IRE_DRIVER_BUGFIX(attributes().value(qsl("USE_IRE_DRIVER_BUGFIX")) == YES);
     pHost->mHighlightHistory = readDefaultTrueBool(qsl("HighlightHistory"));
+    // Off for profiles saved before the setting existed, so only new profiles get it
+    pHost->mHighlightAliasesInInput = attributes().value(qsl("HighlightAliasesInInput")) == YES;
     pHost->mLogDir = attributes().value(qsl("logDirectory")).toString();
     pHost->mFORCE_SAVE_ON_EXIT = readDefaultTrueBool(qsl("mFORCE_SAVE_ON_EXIT"));
     const bool enableUserDictionary = attributes().value(qsl("mEnableUserDictionary")) == YES;

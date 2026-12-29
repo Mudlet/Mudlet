@@ -7,7 +7,7 @@
  *   Copyright (C) 2014-2017 by Ahmed Charles - acharles@outlook.com       *
  *   Copyright (C) 2014-2015 by Florian Scheel - keneanung@googlemail.com  *
  *   Copyright (C) 2015, 2017-2019, 2021-2022, 2025-2026 by Stephen Lyons  *
- *                                               - slysven@virginmedia.com *
+ *                                                        - slysven1@pm.me *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -271,7 +271,12 @@ public:
     QAbstractSocket::SocketState getConnectionState() const;
     // Game commands sendData() could not write, as with no connection, over the profile's life
     int gameCommandsNotWritten() const { return mGameCommandsNotWritten; }
+    void reportTypedCommandNotSent();
     std::tuple<QString, int, bool> getConnectionInfo() const;
+    // connectToServer() or a game's link can have dialled another game than the profile's, even one on the same host
+    bool dialledProfilesGame() const;
+    // A profile without an address leaves connecting to its scripts, so its login is for wherever they go
+    bool savedLoginIsForThisGame() const;
     void setPostingTimeout(const int);
     int getPostingTimeout() const { return mTimeOut; }
     void loopbackTest(QByteArray& data);
@@ -313,14 +318,18 @@ public:
     static bool isRawIPv6Address(const QString&);
     static QString connectionTimeText(qint64 elapsedMs);
     QString assembleTelnetOptionsReport() const;
+    // Whether networkLatencyTime has a source on this connection: the operating system has a round-trip time for it, or
+    // its prompts end with GA or EOR, so that a command can be timed to its reply
+    bool networkLatencyKnown() const { return mNetworkLatencyFromKernel || mGA_Driver; }
 
 
     QMap<int, bool> supportedTelnetOptions;
     bool mResponseProcessed = true;
-    // The last round trip that could be measured - a reading taken while Mudlet
-    // was too busy to notice the reply arriving is dropped rather than
-    // published, so this can be older than the last command sent. See
-    // NETWORK_LATENCY_BEAT in ctelnet.cpp:
+    // The operating system's smoothed round trip as of the last read, or where it
+    // has none the last command-to-reply time that could be measured - a reading
+    // taken while Mudlet was too busy to notice the reply arriving is dropped
+    // rather than published, so this can be older than the last command sent.
+    // See NETWORK_LATENCY_BEAT in ctelnet.cpp:
     double networkLatencyTime = 0.0;
     QElapsedTimer networkLatencyTimer;
     bool mGA_Driver = false;
@@ -330,6 +339,18 @@ public:
     QString mServerPackage;
     // recorded as Host::mServerGUI_Package_version only once the download installs
     QString mServerPackageVersion;
+    struct GUIPackageOffer
+    {
+        QString packageName;
+        QString fileName;
+        QString url;
+        QString version;
+        bool upgradeDeclined = false;
+    };
+    // offers made while another package was downloading or waiting to install, so they install in the order offered
+    QList<GUIPackageOffer> mWaitingGUIPackages;
+    // downloaded, but held back by a running profile save
+    bool mGUIPackageAwaitsInstall = false;
     QString mProfileName;
 
 
@@ -363,6 +384,11 @@ signals:
     // Signal when GA (Go Ahead) or EOR (End of Record) telnet codes are received
     // Used by hyperlink visibility manager to trigger expire actions
     void signal_promptReceived();
+    // However a replay ends; the latency readout shows timings while one plays and nothing else refreshes it afterwards
+    void signal_replayEnded();
+    // The operating system had a round-trip time for the connection just made, so the latency
+    // outputs have a figure to show before any text arrives
+    void signal_networkLatencyKnown();
 
     void signal_bell();
     // Whether this player still needs telling is the frontend's call; it answers
@@ -415,6 +441,8 @@ private:
     // Shorten mFailedConnectionRetryDelay, mConnectionUnansweredNoticeDelay and mNetworkLatencyTimeout rather than sitting them out
     friend class TelnetConnectFailureTest;
     friend class TelnetLatencyMeasurementTest;
+    // Clears mKernelNetworkLatencyAllowed, as TelnetLatencyMeasurementTest does too
+    friend class HeadlessSessionOutputTest;
 
     // Reads a proxy's reply into the dialling socket's proxy engine without running the event loop
     friend class HeadlessSessionTest;
@@ -508,6 +536,7 @@ private:
     void beginNetworkLatencyMeasurement();
     void finishNetworkLatencyMeasurement();
     void abandonNetworkLatencyMeasurement();
+    bool readKernelNetworkLatency();
     void setKeepAlive(int socketHandle);
     void processChunks();
 
@@ -543,11 +572,16 @@ private:
     void transportReceived(const QByteArray& data);
     void transportClosed(const QString& reason);
     void drainBeforeDisconnection();
+    enum class DisconnectionCause { Requested, GameClosed, Unknown };
+    void postDisconnectionMessage(DisconnectionCause);
     void finishDisconnection();
     QString parseGUIVersionFromJSON(const QJsonObject& json);
     QString parseGUIUrlFromJSON(const QJsonObject& json);
     bool parseGUIBaseUiDeclinedFromJSON(const QJsonObject& json);
-    void downloadAndInstallGUIPackage(const QString& packageName, const QString& fileName, const QString& url);
+    bool parseGUIUpgradeDeclinedFromJSON(const QJsonObject& json);
+    void handleGUIPackageOffer(const GUIPackageOffer& offer);
+    void downloadAndInstallGUIPackage(const GUIPackageOffer& offer);
+    void startNextGUIPackageDownload();
     void installDownloadedGUIPackage(const QString& packagePath, const QString& packageVersion);
     void handleGUIPackageInstallationAndUpgrade(QJsonDocument document);
 
@@ -615,6 +649,8 @@ private:
     // getConnectionState() reports HostLookupState during DNS lookup.
     bool mLookingUpHost = false;
     int mReconnectsOnStack = 0;
+    // The attempt whose connection the innermost reconnect is aborting
+    quint64 mAbortedAttempt = 0;
     // How many of the connection attempts started for the current connect - one per address
     // family the lookup turned up - have yet to succeed or fail.
     int mPendingConnectionAttempts = 0;
@@ -629,7 +665,7 @@ private:
     // on with every connectIt(), so a callback from a lookup a later call
     // superseded would pair its own host name with the newer port.
     int mHostLookupId = -1;
-    // Counted so that a failure can tell when a sysDisconnectionEvent handler has already dialled again
+    // Counted so that the end of a connection or attempt can tell when a trigger or handler has already dialled again
     quint64 mConnectAttempts = 0;
     int mLoopbackProcessingDepth = 0;
     std::queue<int> mCommandQueue;
@@ -663,6 +699,28 @@ private:
     bool iac = false;
     bool iac2 = false;
     bool insb = false;
+    // Whether the text for TBuffer is inside an ANSI string sequence (OSC, DCS, SOS, PM or APC), by
+    // TBuffer::translateToPlainText()'s rules: the BEL that ends one is its terminator and not a bell.
+    // Fed every byte cTelnet puts into cleandata, a replay's too, as both reach the same TBuffer state; the
+    // carriage return slot_timerPosting() adds is left out, as it ends nothing (endsStringSequence()).
+    class StringSequenceTracker
+    {
+    public:
+        void feed(const char* bytes, size_t length);
+        void feed(const char byte) { feed(&byte, 1); }
+        bool open() const { return mOpen; }
+        void reset()
+        {
+            mOpen = false;
+            mEscapePending = false;
+        }
+
+    private:
+        bool mOpen = false;
+        // The last byte fed was an ESC, which the next one can make an introducer or, inside a sequence, a String Terminator
+        bool mEscapePending = false;
+    };
+    StringSequenceTracker mStringSequence;
     // Set once a subnegotiation passes the size cap: drop the rest of it until
     // IAC SE instead of buffering or leaking the unterminated payload.
     bool mDiscardingOversizedSubnegotiation = false;
@@ -711,6 +769,12 @@ private:
     QElapsedTimer mPartialLineHeldSince;
     // The last bytes trackMXPElementDetection() saw, so an ESC[#z split between two reads is found
     std::string mMxpDetectionTail;
+    // networkLatencyTime is the operating system's figure for this connection,
+    // so no command is timed to its reply
+    bool mNetworkLatencyFromKernel = false;
+    // Cleared by tests to time commands to their replies over loopback, where
+    // the operating system always has a figure
+    bool mKernelNetworkLatencyAllowed = true;
     // Beats while a write waits on its reply - see NETWORK_LATENCY_BEAT in
     // ctelnet.cpp:
     QTimer* mpNetworkLatencyBeatTimer = nullptr;
@@ -815,6 +879,10 @@ private:
     // Same sort of thing if an encoder fails to be found/loaded:
     bool mEncoderFailureNoticeIssued = false;
     int mGameCommandsNotWritten = 0;
+    // Until the player next connects, tries to or disconnects, so a player typing on is told once
+    bool mTypedCommandNotSentReported = false;
+    // Set while disconnecting only to connect again straight after, so the player is not told how to reconnect
+    bool mRedialFollows = false;
 
     // Set if the current connection is via a proxy
     bool mConnectViaProxy = false;

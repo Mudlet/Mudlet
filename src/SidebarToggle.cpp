@@ -120,10 +120,18 @@ void SidebarToggle::paintEvent(QPaintEvent* event)
     // fall outside the widget
     const QRectF pill = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
     const qreal radius = pill.width() / 2.0;
-    const QColor frame = hasFocus() ? tokens.accent : tokens.border;
+    const QColor frame = hasFocus() ? tokens.focus : tokens.border;
     painter.setPen(QPen(frame, 1.0));
     painter.setBrush(lit ? blend(tokens.card, tokens.text, scmHoverWeight) : tokens.card);
     painter.drawRoundedRect(pill, radius, radius);
+    if (hasFocus()) {
+        // Grown inwards from the hairline, on its arc
+        const qreal inset = scmFocusBorderWidth / 2.0;
+        const QRectF ring = QRectF(rect()).adjusted(inset, inset, -inset, -inset);
+        painter.setPen(QPen(tokens.focus, scmFocusBorderWidth));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRoundedRect(ring, ring.width() / 2.0, ring.width() / 2.0);
+    }
 
     QColor ink = tokens.mutedText;
     if (!isEnabled()) {

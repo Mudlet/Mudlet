@@ -1,6 +1,6 @@
 /***************************************************************************
  *   Copyright (C) 2025 by Mike Conley - mike.conley@stickmud.com          *
- *   Copyright (C) 2026 by Stephen Lyons - slysven@virginmedia.com         *
+ *   Copyright (C) 2026 by Stephen Lyons - slysven1@pm.me                  *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -55,6 +55,14 @@
 #include <sys/stat.h>
 #endif
 
+#if defined(Q_OS_UNIX) && !defined(Q_OS_DARWIN) && !defined(Q_OS_ANDROID) && !defined(Q_OS_WASM)
+#define MUDLET_HAS_SECRET_SERVICE
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusMetaType>
+#include <QDBusObjectPath>
+#endif
+
 namespace {
 // A chosen root the keychain is open to, which only an Android app makes (the player's preference may still
 // keep its passwords in files): the KeyStore there is shared with every other root the app may name
@@ -73,6 +81,27 @@ QString keychainStoreFailure(const QKeychain::Job& job)
     }
     const QSettings store(job.service());
     return store.status() == QSettings::NoError ? QString() : qsl("the keychain's store %1 could not be opened").arg(store.fileName());
+}
+
+// libsecret answers the read of a locked entry whose unlock prompt was dismissed as if there were no such entry.
+// This search neither unlocks nor prompts.
+bool secretServiceHoldsLocked(const QKeychain::Job& job)
+{
+#if defined(MUDLET_HAS_SECRET_SERVICE)
+    constexpr int timeoutMs = 1000;
+    using Attributes = QMap<QString, QString>;
+    qDBusRegisterMetaType<Attributes>();
+    QDBusMessage search = QDBusMessage::createMethodCall(qsl("org.freedesktop.secrets"), qsl("/org/freedesktop/secrets"), qsl("org.freedesktop.Secret.Service"), qsl("SearchItems"));
+    search.setAutoStartService(false);
+    search << QVariant::fromValue(Attributes{{qsl("server"), job.service()}, {qsl("user"), job.key()}});
+    const QDBusMessage reply = QDBusConnection::sessionBus().call(search, QDBus::Block, timeoutMs);
+    const QVariantList found = reply.arguments();
+    // The unlocked entries come first, then the locked ones
+    return reply.type() == QDBusMessage::ReplyMessage && found.size() == 2 && !qdbus_cast<QList<QDBusObjectPath>>(found.at(1)).isEmpty();
+#else
+    Q_UNUSED(job)
+    return false;
+#endif
 }
 
 // Whether a delete job's result means the credential is not left behind, with why not in why. EntryNotFound
@@ -238,6 +267,18 @@ bool readWasRefusedOutright(QKeychain::Error error)
     return false;
 #else
     return error == QKeychain::AccessDenied || error == QKeychain::AccessDeniedByUser;
+#endif
+}
+
+// What every read answers when there is no keychain service, as keychainDeleteSucceeded() explains, beyond the
+// NoBackendAvailable readFoundNothing() takes for nothing stored
+bool readMayMeanNoKeychainService(QKeychain::Error error)
+{
+#if !defined(Q_OS_DARWIN) && !defined(Q_OS_WIN) && !defined(Q_OS_ANDROID)
+    return error == QKeychain::OtherError;
+#else
+    Q_UNUSED(error)
+    return false;
 #endif
 }
 
@@ -586,6 +627,7 @@ void CredentialManager::retrievePassword(
         lookup->profileName = profileName;
         lookup->key = key;
         lookup->callback = std::move(callback);
+        lookup->stopAtUnreadableEntries = mStopAtUnreadableKeychainEntries;
         if (lateContext && lateCallback) {
             lookup->lateContext = lateContext;
             lookup->lateCallback = std::move(lateCallback);
@@ -688,8 +730,10 @@ void CredentialManager::retrievePassword(
             // a keychain write leaves an older copy in the file, which the keychain's answer replaces
             awaitLateAnswer(lookup);
             // The file needs nothing from the keychain, so a read stalled ahead of it is no reason
-            // to leave it unread - and the next lookup would stall at the same read
-            for (std::size_t index = lookup->currentStage + 1; index < lookup->stages.size(); ++index) {
+            // to leave it unread - and the next lookup would stall at the same read. Unless told to
+            // stop at an unreadable entry: the stalled one may hold a newer password than the file
+            const std::size_t firstUnread = lookup->stopAtUnreadableEntries ? lookup->stages.size() : lookup->currentStage + 1;
+            for (std::size_t index = firstUnread; index < lookup->stages.size(); ++index) {
                 if (!lookup->stages[index].fromFile) {
                     continue;
                 }
@@ -878,6 +922,9 @@ void CredentialManager::runLookupStage(const LookupPtr& lookup, std::size_t inde
     if (lookup->answered || !lookup->scope) {
         return;
     }
+    if (lookup->stopAtUnreadableEntries && !lookup->keychainError.isEmpty()) {
+        index = lookup->stages.size();
+    }
     if (index >= lookup->stages.size()) {
         // A store that refused a read - keychain or file - may still hold the password, so say so rather
         // than reporting that nothing is stored.
@@ -937,16 +984,26 @@ void CredentialManager::runLookupStage(const LookupPtr& lookup, std::size_t inde
             job->deleteLater();
         });
         QKeychain::Error error = job->error();
-        QString password = (error == QKeychain::NoError) ? job->textData() : QString();
+        QString password = (error == QKeychain::NoError) ? readTextForTesting().value_or(job->textData()) : QString();
         QString errorString = job->errorString();
         if (error == QKeychain::EntryNotFound) {
             if (QString failure = keychainStoreFailure(*job); !failure.isEmpty()) {
                 error = QKeychain::OtherError;
                 errorString = std::move(failure);
+            } else if (secretServiceHoldsLocked(*job)) {
+                error = QKeychain::AccessDeniedByUser;
+                errorString = qsl("the entry is locked");
             }
         }
         if (lookup->answered) {
             SecureStringUtils::secureStringClear(password);
+            return;
+        }
+        if (lookup->stopAtUnreadableEntries && !lookup->unconfirmedKeychainError.isEmpty() && (error == QKeychain::NoError || readFoundNothing(error))) {
+            // The store is there after all, so the read that failed was that entry's own
+            SecureStringUtils::secureStringClear(password);
+            lookup->keychainError = lookup->unconfirmedKeychainError;
+            runLookupStage(lookup, index + 1);
             return;
         }
 
@@ -973,6 +1030,10 @@ void CredentialManager::runLookupStage(const LookupPtr& lookup, std::size_t inde
             lookup->storeHasAnswered = true;
             lookup->consecutiveRefusals = 0;
             storeRefusals().remove(lookup->profileName);
+        } else if (lookup->stopAtUnreadableEntries && !lookup->storeHasAnswered && readMayMeanNoKeychainService(error)) {
+            qWarning() << "CredentialManager: Keychain read of the" << finishedStage.description << "failed for profile" << lookup->profileName << "-" << errorString
+                       << "- taken for no keychain service unless the store answers another read";
+            lookup->unconfirmedKeychainError = errorString;
         } else {
             // A hard keychain error is distinct from "no such entry" and is the likely reason a saved
             // password appears to have vanished - surface it rather than treating it as not found

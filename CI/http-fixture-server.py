@@ -191,11 +191,14 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
         self.wfile.write(payload)
 
 
+class ThreadingServer(socketserver.ThreadingTCPServer):
+    # Qt can open a spare connection and leave it idle; served on one thread, the
+    # wait for its request line would hold up every connection queued behind it.
+    daemon_threads = True
+
+
 def main():
-    # Single-threaded on purpose: the specs issue one request at a time, and
-    # HTTP/1.0 (the default here) closes each connection, so no request can
-    # block another.
-    with socketserver.TCPServer(("127.0.0.1", 0), QuietHandler) as httpd:
+    with ThreadingServer(("127.0.0.1", 0), QuietHandler) as httpd:
         port = httpd.server_address[1]
         port_file = os.environ.get("MUDLET_TEST_HTTP_PORT_FILE")
         if port_file:

@@ -1,6 +1,6 @@
 /***************************************************************************
  *   Copyright (C) 2025 by Mike Conley - mike.conley@stickmud.com          *
- *   Copyright (C) 2026 by Stephen Lyons - slysven@virginmedia.com         *
+ *   Copyright (C) 2026 by Stephen Lyons - slysven1@pm.me                  *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -112,7 +112,7 @@ QString THyperlinkSelectionManager::modifyUriForSelection(Mudlet::HyperlinkStyli
     case Mudlet::HyperlinkStyling::ActionSend:
         return qsl("send(%1, false)").arg(LuaLiteral::quote(command));
     case Mudlet::HyperlinkStyling::ActionPrompt:
-        return qsl("sendCmdLine(%1)").arg(LuaLiteral::quote(command));
+        return qsl("printCmdLine(%1)").arg(LuaLiteral::quote(command));
     case Mudlet::HyperlinkStyling::ActionGmcp:
         return qsl("sendGMCP(%1)").arg(LuaLiteral::quote(gmcpMessageWithSelected(baseCommand, isSelected)));
     case Mudlet::HyperlinkStyling::ActionOpenUrl:

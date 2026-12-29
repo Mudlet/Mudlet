@@ -34,6 +34,7 @@
 #include "Host.h"
 #include "MudletInstanceCoordinator.h"
 #include "TLuaInterpreter.h"
+#include "TTrigger.h"
 #include "TelnetServerStub.h"
 #include "mudlet.h"
 
@@ -120,6 +121,50 @@ private slots:
         QVERIFY(!compiled);
         QVERIFY2(error.contains(qsl("Lua error:not enough memory")), qPrintable(error));
         QVERIFY2(!error.contains(qsl("syntax error")), qPrintable(qsl("a load that ran out of memory was reported as a syntax error: %1").arg(error)));
+    }
+
+    // Item scripts are compiled inside "function Name() <script>\nend"; that "end" is not the player's
+    void test_anErrorAtTheHiddenEndPointsAtTheScriptsLastLine_data()
+    {
+        QTest::addColumn<QString>("script");
+        QTest::addColumn<QString>("expected");
+        QTest::addColumn<QString>("absent");
+        QTest::newRow("unclosed call") << qsl("send(\"a\")\nsend(\"b\"") << qsl(":2: ')' expected (to close '(' at line 2) before the end of the script") << qsl("near 'end'");
+        QTest::newRow("unclosed block") << qsl("if true then\n  send(\"a\")") << qsl(":2: 'end' expected before the end of the script") << qsl("'function'");
+        QTest::newRow("unfinished comment") << qsl("send(\"a\") --[[ note") << qsl(":1: unfinished long comment before the end of the script") << qsl("<eof>");
+        QTest::newRow("lines ended by CR") << qsl("send(\"a\")\rsend(\"b\"") << qsl(":2: ')' expected (to close '(' at line 2) before the end of the script") << qsl("near 'end'");
+        QTest::newRow("extra end") << qsl("x = 1\nend") << qsl(":2: '<eof>' expected near 'end'") << qsl("before the end of the script");
+    }
+
+    void test_anErrorAtTheHiddenEndPointsAtTheScriptsLastLine()
+    {
+        QFETCH(QString, script);
+        QFETCH(QString, expected);
+        QFETCH(QString, absent);
+        QString error;
+        QVERIFY(!mpHost->mLuaInterpreter.compileFunctionBody(qsl("CompileErrorLabelTestBody"), script, error, qsl("Trigger: hidden end")));
+        const QString plain = TLuaInterpreter::compileErrorAsPlainText(error);
+        QVERIFY2(plain.contains(expected), qPrintable(plain));
+        QVERIFY2(!plain.contains(absent), qPrintable(plain));
+    }
+
+    void test_anErrorOnAScriptLineIsLeftAsLuaGaveIt()
+    {
+        QString error;
+        QVERIFY(!mpHost->mLuaInterpreter.compileFunctionBody(qsl("CompileErrorLabelTestBody"), qsl("x = = 1\nsend(\"a\")"), error, qsl("Trigger: own line")));
+        const QString plain = TLuaInterpreter::compileErrorAsPlainText(error);
+        QVERIFY2(plain.contains(qsl(":1: unexpected symbol near '='")), qPrintable(plain));
+    }
+
+    void test_eachItemKindCompilesItsScriptThisWay()
+    {
+        const QString script = qsl("send(\"a\")\nsend(\"b\"");
+        auto* pTrigger = new TTrigger(nullptr, mpHost);
+        pTrigger->setName(qsl("CompileErrorLabelTrigger"));
+        QVERIFY(!pTrigger->setScript(script));
+        QVERIFY2(TLuaInterpreter::compileErrorAsPlainText(pTrigger->getError()).contains(qsl(":2: ')' expected (to close '(' at line 2) before the end of the script")),
+                 qPrintable(pTrigger->getError()));
+        delete pTrigger;
     }
 };
 

@@ -2,7 +2,7 @@
  *   Copyright (C) 2008-2012 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2014, 2016-2018, 2020-2023, 2025-2026 by Stephen Lyons  *
- *                                               - slysven@virginmedia.com *
+ *                                                        - slysven1@pm.me *
  *   Copyright (C) 2016 by Ian Adkins - ieadkins@gmail.com                 *
  *   Copyright (C) 2025 by Lecker Kebap - Leris@mudlet.org                 *
  *                                                                         *
@@ -29,6 +29,7 @@
 #include "ConsoleColourPreview.h"
 #include "CredentialManager.h"
 #include "EditorAutoCompleteFocusHandler.h"
+#include "EditorInputMethodGuard.h"
 #include "FlowLayout.h"
 #include "GMCPAuthenticator.h"
 #include "Host.h"
@@ -45,6 +46,7 @@
 #include "TAction.h"
 #include "TAlias.h"
 #include "TConsole.h"
+#include "TFeatureCallout.h"
 #include "TKey.h"
 #include "TMainConsole.h"
 #include "TMap.h"
@@ -75,6 +77,7 @@
 
 #include <chrono>
 #include <filesystem> // NOLINT(build/c++17)
+#include <tuple>
 #include <vector>
 #include <QtConcurrentRun>
 #include <QAbstractScrollArea>
@@ -165,6 +168,8 @@ using uiDesign::scmRadiusPanel;
 using uiDesign::scmRadiusProminentInput;
 using uiDesign::scrollBarGapStyleSheet;
 using uiDesign::scrollBarStyleSheet;
+using uiDesign::searchNeedles;
+using uiDesign::searchTextMatches;
 using uiDesign::setSearchMatch;
 using uiDesign::SettingsSnapshot;
 using uiDesign::SidebarItemDelegate;
@@ -219,6 +224,11 @@ static uiDesign::SidebarMetrics settingsSidebarMetrics(const int expandedWidth)
 // line inside the frame rather than a heading above it, how far in from the
 // frame the title starts as well
 static constexpr int scmCardPadding = 16;
+
+// Named, as the focus rules take the focus frame's extra width out of them
+static constexpr int scmSearchFieldPaddingLeading = 6;
+static constexpr int scmBackButtonPaddingVertical = 2;
+static constexpr int scmBackButtonPaddingHorizontal = 6;
 
 // ...which, with the property the rules select on and the two variants this
 // dialog has that the editor's column does not, is the whole of what its cards
@@ -339,6 +349,7 @@ dlgProfilePreferences::dlgProfilePreferences(QWidget* pParentWidget, Host* pHost
     // (see #5310). Done here rather than in loadEditorTab() so it holds even
     // when that returns early for want of a profile.
     new EditorAutoCompleteFocusHandler(edbeePreviewWidget, this);
+    new EditorInputMethodGuard(edbeePreviewWidget, this);
     // The preview completes Lua like the editor, which may not have been built yet
     dlgTriggerEditor::ensureLuaAutoCompleteProvider();
 
@@ -429,6 +440,8 @@ dlgProfilePreferences::dlgProfilePreferences(QWidget* pParentWidget, Host* pHost
     connect(checkBox_monospacedFontsOnly, &QCheckBox::toggled, this, [this]() {
         showDisplayFont(fontComboBox_displayFont->currentFont());
     });
+    // After the font list's own refill for a font package coming or going, which QFontComboBox connected first
+    connect(qApp, &QGuiApplication::fontDatabaseChanged, fontComboBox_displayFont->view(), &QAbstractItemView::doItemsLayout);
 
     connect(checkBox_showTabConnectionIndicators, &QCheckBox::toggled, this, [=](bool checked) {
         mudlet::self()->setShowTabConnectionIndicators(checked);
@@ -960,7 +973,8 @@ void dlgProfilePreferences::buildShell()
     // groupBox_doubleClick's two controls read better as one more display option than as a card
     moveIntoCard(groupBox_displayOptions, {doubleclick_ignore_label, doubleclick_ignore_lineedit, checkBox_enableOSC8Hyperlinks});
     groupBox_doubleClick->hide();
-    reflowDisplayOptionsCard();
+    reflowMainDisplayCards();
+    buildInputLineFontNotice();
     buildCategoryPage(scmCategory_mainDisplay, {groupBox_font, groupBox_displayColors, groupBox_borders, groupBox_wrapping, groupBox_consoleBuffer, groupBox_displayOptions});
 
     buildCategoryPage(scmCategory_inputLine, {groupBox_input, groupBox_spellCheck});
@@ -1066,6 +1080,11 @@ void dlgProfilePreferences::placeScrollBarRoom()
 void dlgProfilePreferences::buildMigrationBanner()
 {
     if (MudletApp::getQSettings()->value(qsl("settingsRedesignBannerSeen"), false).toBool()) {
+        return;
+    }
+    // Marked seen, or a newcomer would get the banner once they had played long enough to count as experienced
+    if (!mudlet::self()->experiencedMudletPlayer()) {
+        MudletApp::getQSettings()->setValue(qsl("settingsRedesignBannerSeen"), true);
         return;
     }
 
@@ -1398,6 +1417,7 @@ void dlgProfilePreferences::retranslateShell()
     mpLabel_noProfileNotice->setText(tr("These settings are not linked to an open profile, so the ones that belong to a profile are greyed out. "
                                         "To change those, including the accessibility options, open Settings from a loaded profile."));
     updateNoProfileNotice();
+    updateInputLineFontNotice();
 
     //: Settings, Mapper page, Player room marker card: words in front of the outer ring's color and the button that chooses it
     mpLabel_playerRoomOuterRing->setText(tr("Outer ring"));
@@ -1647,8 +1667,10 @@ void dlgProfilePreferences::setSearchKeywords()
     synonyms.append({label_store_passwords_in, tr("password, keyring, keychain, credentials, sign in, two-factor, 2FA")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for showing the password as it is typed.
     synonyms.append({disable_password_masking_checkbox, tr("password, masking, hidden characters")});
+    //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for tinting input line text that would run an alias.
+    synonyms.append({checkBox_highlightAliasesInInput, tr("alias, highlight, tint, command line")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for telling the game that a screen reader is in use.
-    synonyms.append({checkBox_advertiseScreenReader, tr("screen reader, NVDA, JAWS, VoiceOver, Orca, accessibility")});
+    synonyms.append({checkBox_advertiseScreenReader, tr("screen reader, NVDA, JAWS, VoiceOver, Orca, accessibility, blind, low vision")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for reaching buttons in scripts and packages with the keyboard.
     synonyms.append({checkBox_accessibleLabels, tr("keyboard, tab, focus, buttons, labels, screen reader, accessibility")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for reading incoming text out loud.
@@ -1660,7 +1682,7 @@ void dlgProfilePreferences::setSearchKeywords()
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the format logs are written in.
     synonyms.append({mIsToLogInHtml, tr("transcript, HTML, plain text, log format")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for where long lines are broken.
-    synonyms.append({groupBox_wrapping, tr("wrap, word wrap, line length, columns, indent")});
+    synonyms.append({groupBox_wrapping, tr("wrap, word wrap, line length, columns, indent, long lines, line breaks")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for how much past text is kept.
     synonyms.append({groupBox_consoleBuffer, tr("scrollback, history, buffer, lines kept")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for fetching a map the game offers.
@@ -1682,7 +1704,7 @@ void dlgProfilePreferences::setSearchKeywords()
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the language Mudlet's own interface is in.
     synonyms.append({label_guiLanguage, tr("language, locale, translation, interface language")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the light or dark look of Mudlet.
-    synonyms.append({label_appearance, tr("dark mode, light mode, night mode, theme, colour scheme")});
+    synonyms.append({label_appearance, tr("dark mode, light mode, night mode, theme, colour scheme, color scheme")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for whether crash reports are sent.
     synonyms.append({label_crashReportPolicy, tr("crash, telemetry, diagnostics, error reports")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for what Discord is told about the game being played.
@@ -1691,6 +1713,12 @@ void dlgProfilePreferences::setSearchKeywords()
     synonyms.append({groupBox_MMCPOptions, tr("MMCP, chat, MudMaster, player to player")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the telnet protocols Mudlet negotiates with the game.
     synonyms.append({groupBox_protocols, tr("protocols, compression, MCCP, negotiation, telnet options")});
+    //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for letting the game play sounds and music, which is also how to silence them.
+    synonyms.append({acceptServerMedia, tr("sound, sounds, music, audio, mute, silence, quiet, volume")});
+    //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the input line the player types commands into.
+    synonyms.append({groupBox_input, tr("command line, input line, input box, typing, commands")});
+    //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for saving what the game shows to a file.
+    synonyms.append({groupBox_logOptions, tr("log, logs, logging, record, recording, transcript, save output")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for throwing away downloaded sounds and music.
     synonyms.append({groupBox_purgeMediaCache, tr("cache, sounds, music, downloaded media, clear")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the main window's keyboard shortcuts.
@@ -1698,11 +1726,11 @@ void dlgProfilePreferences::setSearchKeywords()
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for saving the profile when Mudlet is closed.
     synonyms.append({mFORCE_SAVE_ON_EXIT, tr("autosave, save on exit, backup")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the colours the game's text and background are drawn in.
-    synonyms.append({groupBox_displayColors, tr("colour, colours, palette, ANSI colours, background")});
+    synonyms.append({groupBox_displayColors, tr("colour, colours, palette, ANSI colours, background, text colour, text color, theme")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the colours the map is drawn in.
     synonyms.append({groupBox_mapperColors, tr("colour, colours, map colours, palette, background")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the font the game's text is drawn in.
-    synonyms.append({groupBox_font, tr("font, typeface, size, monospace, antialiasing")});
+    synonyms.append({groupBox_font, tr("font, typeface, size, monospace, antialiasing, text size, font size, bigger, smaller, larger, zoom, readable")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the font the script editor's code is written in.
     synonyms.append({groupBox_editorFont, tr("editor font, code font, script font, typeface, size, monospace")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for how long Mudlet waits for the game to answer.
@@ -2467,14 +2495,6 @@ static void takeOutOfLayout(QLayout* pLayout, const QList<QWidget*>& widgets)
 // The .ui laid these grids across a tab's full width, in rows of three or four cells too wide for the reading column
 void dlgProfilePreferences::reflowWideCards()
 {
-    takeOutOfLayout(horizontalLayout_groupBox_wrapping, {frame_wrap_at, frame_indent_wrapped, frame_hanging_indent_wrapped});
-    int wrappingRow = 0;
-    for (auto* pFrame : {frame_wrap_at, frame_indent_wrapped, frame_hanging_indent_wrapped}) {
-        // Without a trailing stretch the spin box grows to the card's width
-        qobject_cast<QHBoxLayout*>(pFrame->layout())->addStretch(1);
-        verticalLayout_groupBox_wrapping->insertWidget(wrappingRow++, pFrame);
-    }
-
     const QList<QWidget*> discordRows{radioButton_discordGameDetails,
                                       radioButton_discordMudletOnly,
                                       radioButton_discordDisabled,
@@ -2536,7 +2556,134 @@ void dlgProfilePreferences::reflowWideCards()
     // Both show runtime text (a profile name, a file path) that can exceed any column; wrapping stops them
     // setting the column's minimum width
     label_mapFileActionResult->setWordWrap(true);
+    // Left to guess, the label takes text holding "&lt;" as markup, so no escaping of a path or profile name suits every one
+    label_mapFileActionResult->setTextFormat(Qt::PlainText);
     label_password_migration_notification->setWordWrap(true);
+}
+
+void dlgProfilePreferences::buildInputLineFontNotice()
+{
+    mpFrame_inputLineFontNotice = new QFrame(groupBox_font);
+    mpFrame_inputLineFontNotice->setObjectName(qsl("settingsInputLineFontNotice"));
+    mpFrame_inputLineFontNotice->hide();
+    auto* pLayout = new QHBoxLayout(mpFrame_inputLineFontNotice);
+    pLayout->setContentsMargins(uiDesign::scmNoticePaddingHorizontal, uiDesign::scmNoticePaddingVertical, uiDesign::scmNoticePaddingHorizontal, uiDesign::scmNoticePaddingVertical);
+    pLayout->setSpacing(uiDesign::scmNoticeSpacing);
+    mpLabel_inputLineFontNoticeGlyph = new QLabel(mpFrame_inputLineFontNotice);
+    pLayout->addWidget(mpLabel_inputLineFontNoticeGlyph);
+    mpLabel_inputLineFontNoticeText = new QLabel(mpFrame_inputLineFontNotice);
+    mpLabel_inputLineFontNoticeText->setObjectName(qsl("settingsInputLineFontNoticeText"));
+    // Rich for the link to the item that set the sheet; package, item and file names are escaped into it
+    mpLabel_inputLineFontNoticeText->setTextFormat(Qt::RichText);
+    mpLabel_inputLineFontNoticeText->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+    mpLabel_inputLineFontNoticeText->setWordWrap(true);
+    connect(mpLabel_inputLineFontNoticeText, &QLabel::linkActivated, this, &dlgProfilePreferences::showInputLineFontOrigin);
+    pLayout->addWidget(mpLabel_inputLineFontNoticeText, 1);
+
+    takeOutOfLayout(gridLayout_groupBox_font, {label_invalidFontError, label_variableWidthFontWarning});
+    const QList<QWidget*> rowsUnderTheFont{mpFrame_inputLineFontNotice, label_invalidFontError, label_variableWidthFontWarning};
+    // Under the font picker's row and the monospaced-only box's
+    int row = 2;
+    for (auto* pWidget : rowsUnderTheFont) {
+        gridLayout_groupBox_font->addWidget(pWidget, row++, 0, 1, gridLayout_groupBox_font->columnCount());
+    }
+}
+
+// The item's name in a "Script: name" style chunk name, or the name of a file's without its folder
+static QString nameInChunk(const QString& chunkName)
+{
+    if (chunkName.startsWith(QLatin1Char('@'))) {
+        return QFileInfo(QDir::fromNativeSeparators(chunkName.mid(1))).fileName();
+    }
+    const qsizetype separator = chunkName.indexOf(qsl(": "));
+    return separator < 0 ? QString() : chunkName.mid(separator + 2);
+}
+
+void dlgProfilePreferences::updateInputLineFontNotice()
+{
+    using Hold = TMainConsole::CommandLineFontHold;
+    const TMainConsole* pConsole = mpHost ? mpHost->mainConsoleView() : nullptr;
+    const Hold hold = pConsole ? pConsole->commandLineFontHeldBySheet() : Hold::None;
+    if (hold == Hold::None) {
+        mpFrame_inputLineFontNotice->hide();
+        mpFrame_inputLineFontNotice->setAccessibleDescription(QString());
+        return;
+    }
+
+    // A font set by the profile's or the application's sheet is not the doing of whoever set the input line's own
+    const bool ownSheet = pConsole->commandLineFontFromOwnSheet(hold);
+    const QStringList packages = ownSheet ? mpHost->windowRegistry().mainCommandLineStyleSheetSetters() : QStringList();
+    QString text;
+    if (packages.isEmpty()) {
+        if (hold == Hold::Size) {
+            //: Settings, Main display page, under the font choice: shown while a script's style sheet for the main input line gives it a text size of its own
+            text = tr("A script sets the input line's text size, so the size chosen here does not change it.");
+        } else if (hold == Hold::Family) {
+            //: Settings, Main display page, under the font choice: shown while a script's style sheet for the main input line gives it a font of its own
+            text = tr("A script sets the input line's font, so the font chosen here does not change it.");
+        } else {
+            //: Settings, Main display page, under the font choice: shown while a script's style sheet for the main input line gives it a font and a text size of its own
+            text = tr("A script sets the input line's font and text size, so the choices here do not change it.");
+        }
+    } else {
+        const QString names = QLocale().createSeparatedList(packages);
+        if (hold == Hold::Size) {
+            //: Settings, Main display page, under the font choice: shown while a script's style sheet for the main input line gives it a text size of its own; %1 is the name of the package the script is in, or several package names in a list
+            text = tr("A script in %1 sets the input line's text size, so the size chosen here does not change it.").arg(names);
+        } else if (hold == Hold::Family) {
+            //: Settings, Main display page, under the font choice: shown while a script's style sheet for the main input line gives it a font of its own; %1 is the name of the package the script is in, or several package names in a list
+            text = tr("A script in %1 sets the input line's font, so the font chosen here does not change it.").arg(names);
+        } else {
+            //: Settings, Main display page, under the font choice: shown while a script's style sheet for the main input line gives it a font and a text size of its own; %1 is the name of the package the script is in, or several package names in a list
+            text = tr("A script in %1 sets the input line's font and text size, so the choices here do not change it.").arg(names);
+        }
+    }
+    QString richText = text.toHtmlEscaped();
+    const TWindowRegistry::ScriptOrigin origin = ownSheet ? mpHost->windowRegistry().mainCommandLineStyleSheetOrigin() : TWindowRegistry::ScriptOrigin();
+    if (const QString name = nameInChunk(origin.chunkName); !name.isEmpty() && origin.line > 0) {
+        //: Settings, Main display page, under the font choice: follows the sentence about a script setting the input line's font; %1 is the name of a script, trigger, alias, timer, key or button (shown as a link that opens it in the script editor) or the name of a Lua file; %2 is a line number
+        const QString where = tr("It is set in %1, line %2.");
+        const QString line = QString::number(origin.line);
+        // The item is looked up again when the link is followed, so the link carries nothing of it
+        const QString shownName = mpHost->itemOfChunk(origin.chunkName, packages) ? qsl("<a href=\"#origin\">%1</a>").arg(name.toHtmlEscaped()) : name.toHtmlEscaped();
+        text += QLatin1Char(' ') + where.arg(name, line);
+        // On a line of its own: a wrap could otherwise part "line" from its number, and a language written without
+        // spaces has none to join the sentences with
+        richText += qsl("<br>") + where.toHtmlEscaped().arg(shownName, line);
+    }
+    setLinkedText(mpLabel_inputLineFontNoticeText, richText);
+    mpFrame_inputLineFontNotice->setAccessibleDescription(text);
+    mpFrame_inputLineFontNotice->show();
+}
+
+void dlgProfilePreferences::showInputLineFontOrigin()
+{
+    if (!mpHost) {
+        return;
+    }
+    const TWindowRegistry& registry = mpHost->windowRegistry();
+    const TWindowRegistry::ScriptOrigin origin = registry.mainCommandLineStyleSheetOrigin();
+    const std::optional<Host::ChunkItem> item = mpHost->itemOfChunk(origin.chunkName, registry.mainCommandLineStyleSheetSetters());
+    if (!item) {
+        // Renamed or removed since the note was written, which then names it without a link
+        updateInputLineFontNotice();
+        return;
+    }
+    dlgTriggerEditor* pEditor = HostDialogs::editor(mpHost);
+    if (!pEditor->isVisible()) {
+        // As an editor opened from the toolbar or a menu gets it, for when this window has gone by the time it closes
+        mudlet::setupEditorFocusRestoration(pEditor, mpHost->getName(), nullptr);
+    }
+    // Or closing the editor brings the main window up over this one, which is where the player came from
+    pEditor->returnFocusOnCloseTo(this);
+    // Not showNormal(), which would take a maximized or full-screen editor out of that state
+    pEditor->setWindowState(pEditor->windowState() & ~Qt::WindowMinimized);
+    pEditor->show();
+    pEditor->raise();
+    // After the show, which builds the trees of an editor never shown before and lays out the code pane the caret is
+    // scrolled into
+    pEditor->showItemAtLine(item->view, item->id, origin.line);
+    pEditor->activateWindow();
 }
 
 // The .ui's grids sized every column by its longest member, which in German widened the Mapper page's cards far
@@ -2714,6 +2861,8 @@ static QWidget* layOutColourCard(QGroupBox* pCard, QGridLayout* pCardGrid, const
     pLayout->setContentsMargins(0, 0, 0, 0);
     // The console colours' Light column stands this far from Normal's, and the pairs above line up with it
     pLayout->setPairSpacing(scmFieldPairGap);
+    // On a wide window the second column of colours stays beside the first rather than drifting to the card's middle
+    pLayout->setControlsKeepTheirWidth(true);
     const auto take = [](QWidget* pWidget) {
         if (pWidget) {
             detachFromLayout(pWidget);
@@ -2735,20 +2884,6 @@ static QWidget* layOutColourCard(QGroupBox* pCard, QGridLayout* pCardGrid, const
 // Narrower than this the preview shows too little of anything to judge a colour by
 static constexpr int scmColourPreviewMinimumWidth = 200;
 
-// The width a widget on a settings page has with the page's scroll bar showing, whether it is showing or not. A colour
-// card that wraps makes its page tall enough to need the bar, and the width the bar takes would hold it wrapped, so
-// the same window could show either arrangement.
-static int widthBesideScrollBar(const QWidget* pWidget)
-{
-    for (const QWidget* pAncestor = pWidget->parentWidget(); pAncestor; pAncestor = pAncestor->parentWidget()) {
-        if (const auto* pPage = qobject_cast<const QAbstractScrollArea*>(pAncestor)) {
-            const QScrollBar* pBar = pPage->verticalScrollBar();
-            return pBar->isVisibleTo(pPage) ? pWidget->width() : pWidget->width() - pBar->sizeHint().width();
-        }
-    }
-    return pWidget->width();
-}
-
 // Taken up at the width it needs plus the hysteresis and given up only below the width it needs, so a width at the
 // breakpoint keeps whichever it had
 static bool roomFor(const bool hadIt, const int width, const int needed, const int hysteresis)
@@ -2765,14 +2900,15 @@ static void offerColourPreview(QWidget* pConsoleColours, const int hysteresis)
     }
     QWidget* pTable = pBeside->itemAt(0)->widget();
     QWidget* pPreview = pBeside->itemAt(1)->widget();
-    const int besideTable = widthBesideScrollBar(pConsoleColours) - pTable->sizeHint().width() - pBeside->spacing();
+    const int besideTable = pConsoleColours->width() - pTable->sizeHint().width() - pBeside->spacing();
     const bool fits = roomFor(!pPreview->isHidden(), besideTable, scmColourPreviewMinimumWidth, hysteresis);
     if (pPreview->isHidden() == fits) {
         pPreview->setVisible(fits);
     }
 }
 
-// Two pairs to a row, the map's two columns side by side, and the previews follow the page's width and nothing else
+// Two pairs to a row, the map's two columns side by side, and the previews follow the page's width and nothing else.
+// Every page keeps its scroll bar's room whether the bar shows or not, so a card's own width already excludes it.
 void dlgProfilePreferences::arrangeColourCards()
 {
     for (QWidget* pColours : {mpWidget_displayColours, mpWidget_mapColours}) {
@@ -2781,7 +2917,7 @@ void dlgProfilePreferences::arrangeColourCards()
             continue;
         }
         const bool hadTwo = pGrid->pairsPerRow() == uiDesign::PairGridLayout::PairsPerRow::Two;
-        const bool two = roomFor(hadTwo, widthBesideScrollBar(pColours), pGrid->sizeHint().width(), scmColourArrangementHysteresis);
+        const bool two = roomFor(hadTwo, pColours->width(), pGrid->sizeHint().width(), scmColourArrangementHysteresis);
         pGrid->setPairsPerRow(two ? uiDesign::PairGridLayout::PairsPerRow::Two : uiDesign::PairGridLayout::PairsPerRow::One);
     }
     for (QWidget* pConsoleColours : {mpWidget_displayConsoleColours, mpWidget_mapConsoleColours}) {
@@ -3035,11 +3171,87 @@ void dlgProfilePreferences::nameColourControls()
     arrangeColourCards();
 }
 
-// Other pages took three of this card's checkboxes and the double-click controls joined it, leaving the .ui
-// grid with half-empty rows; re-laid as a checkbox pair, a row for each long-labelled checkbox, then one row per
-// label-and-control.
-void dlgProfilePreferences::reflowDisplayOptionsCard()
+// The .ui's grids and rows gave every field the card's whole width, so on a wide window a
+// box for a four-digit number ran across the page, away from its label. Each field is as wide
+// as what it holds, the fields of a card stand in one column under each other, and what is
+// left of the width stays empty at the trailing edge.
+void dlgProfilePreferences::reflowMainDisplayCards()
 {
+    // Font: the family, its size and anti-aliasing as one row, each part dropping under the
+    // one before whole when a translation leaves too little room for them side by side
+    takeOutOfLayout(gridLayout_groupBox_font, {label_displayFont, fontComboBox_displayFont, label_displayFontSize, spinBox_displayFontSize, checkBox_antiAlias, checkBox_monospacedFontsOnly});
+    fontComboBox_displayFont->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    const QList<QWidget*> fontPieces{makeFlowPiece(groupBox_font, qsl("settingsDisplayFontFamily"), QBoxLayout::LeftToRight, {label_displayFont, fontComboBox_displayFont}),
+                                     makeFlowPiece(groupBox_font, qsl("settingsDisplayFontSize"), QBoxLayout::LeftToRight, {label_displayFontSize, spinBox_displayFontSize}),
+                                     checkBox_antiAlias};
+    gridLayout_groupBox_font->addWidget(makeFlowRow(groupBox_font, qsl("settingsDisplayFontRow"), fontPieces, scmFieldPairGap), 0, 0, 1, 5);
+    gridLayout_groupBox_font->addWidget(checkBox_monospacedFontsOnly, 1, 0, 1, 5);
+    gridLayout_groupBox_font->setColumnStretch(1, 0);
+
+    // Borders: the top and bottom heights on one row and the left and right widths on the next,
+    // labels and boxes each in a column, one width for the four boxes, and one pair to a row
+    // once two do not fit the column (Polish needs 727px at 13pt for two)
+    auto* pBorders = new QWidget(groupBox_borders);
+    pBorders->setObjectName(qsl("settingsBorderPairs"));
+    QSizePolicy bordersPolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
+    bordersPolicy.setHeightForWidth(true);
+    pBorders->setSizePolicy(bordersPolicy);
+    auto* pBorderPairs = new uiDesign::PairGridLayout(pBorders, gridLayout_groupBox_borders->horizontalSpacing(), gridLayout_groupBox_borders->verticalSpacing());
+    pBorderPairs->setContentsMargins(0, 0, 0, 0);
+    pBorderPairs->setPairSpacing(scmFieldPairGap);
+    pBorderPairs->setControlsKeepTheirWidth(true);
+    for (const auto& [pLabel, pBox] : QList<QPair<QLabel*, QSpinBox*>>{{label_26, topBorderHeight}, {label_27, bottomBorderHeight}, {label_29, leftBorderWidth}, {label_28, rightBorderWidth}}) {
+        detachFromLayout(pLabel);
+        detachFromLayout(pBox);
+        // The .ui capped the labels at 200px, which cut German ones short
+        pLabel->setMaximumWidth(QWIDGETSIZE_MAX);
+        pLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+        pBorderPairs->addPair(pLabel, pBox);
+    }
+    gridLayout_groupBox_borders->addWidget(pBorders, 0, 0);
+    uiDesign::fitNumberBoxes({topBorderHeight, bottomBorderHeight, leftBorderWidth, rightBorderWidth});
+
+    // Word wrapping: the three widths and the game's own wrapping as one grid, so their boxes and
+    // their "characters" stand in a column each
+    const QList<std::tuple<QWidget*, QSpinBox*, QLabel*>> wrapping{{label_wrap_at_spinBox, wrap_at_spinBox, label_23},
+                                                                   {label_indent_wrapped_spinBox, indent_wrapped_spinBox, label_25},
+                                                                   {label_hanging_indent_wrapped, hanging_indent_wrapped_spinBox, label_41},
+                                                                   {checkBox_undoServerWrap, undo_server_wrap_width_spinBox, label_undo_server_wrap_characters}};
+    auto* pWrappingGrid = new QGridLayout();
+    pWrappingGrid->setObjectName(qsl("settingsWrappingGrid"));
+    int wrappingRow = 0;
+    for (const auto& [pName, pBox, pUnit] : wrapping) {
+        detachFromLayout(pName);
+        detachFromLayout(pBox);
+        detachFromLayout(pUnit);
+        pName->setMaximumWidth(QWIDGETSIZE_MAX);
+        pWrappingGrid->addWidget(pName, wrappingRow, 0);
+        pWrappingGrid->addWidget(pBox, wrappingRow, 1);
+        pWrappingGrid->addWidget(pUnit, wrappingRow++, 2);
+    }
+    pWrappingGrid->setColumnStretch(3, 1);
+    // What held them in the .ui is left empty
+    takeOutOfLayout(horizontalLayout_groupBox_wrapping, {frame_wrap_at, frame_indent_wrapped, frame_hanging_indent_wrapped});
+    for (auto* pFrame : {frame_wrap_at, frame_indent_wrapped, frame_hanging_indent_wrapped}) {
+        pFrame->hide();
+    }
+    horizontalLayout_undo_server_wrap->removeItem(horizontalSpacer_undo_server_wrap);
+    delete horizontalSpacer_undo_server_wrap;
+    horizontalSpacer_undo_server_wrap = nullptr;
+    verticalLayout_groupBox_wrapping->insertLayout(0, pWrappingGrid);
+    uiDesign::fitNumberBoxes({wrap_at_spinBox, indent_wrapped_spinBox, hanging_indent_wrapped_spinBox, undo_server_wrap_width_spinBox});
+
+    // Scrollback: the size and "Use maximum lines possible" as one row, the check box after the
+    // size rather than halfway across the card. Top to bottom, so setCardDescriptions() puts its
+    // line above the row.
+    uiDesign::fitNumberBoxes({console_buffer_size_spinBox});
+    label_console_buffer_size_spinBox->setMaximumWidth(QWIDGETSIZE_MAX);
+    horizontalLayout_groupBox_consoleBuffer->setDirection(QBoxLayout::TopToBottom);
+    horizontalLayout_groupBox_consoleBuffer->addWidget(makeFlowRow(groupBox_consoleBuffer, qsl("settingsScrollbackRow"), {frame_console_buffer_size, checkBox_useMaxBufferSize}, scmFieldPairGap));
+
+    // Display options: other pages took three of this card's check boxes and the double-click controls
+    // joined it, leaving the .ui grid with half-empty rows; re-laid as a check box pair, a row for each
+    // long-labelled check box, then the two fields beside their labels, as wide as the longer one needs
     const QList<QWidget*> displayOptions{checkBox_showTimeStamps,
                                          checkBox_enableTextAnalyzer,
                                          checkBox_useWideAmbiguousEastAsianGlyphs,
@@ -3058,6 +3270,12 @@ void dlgProfilePreferences::reflowDisplayOptionsCard()
     // Label beside its field rather than above, saving a row and lining up with the combo box above
     gridLayout_groupBox_displayOptions->addWidget(doubleclick_ignore_label, 4, 0);
     gridLayout_groupBox_displayOptions->addWidget(doubleclick_ignore_lineedit, 4, 1);
+    // As wide as its longest choice while there is room, the .ui having sized it from a minimum
+    // length of none; the width set below that lets the grid still narrow it on a narrow page,
+    // since without it the longest choice would also be its minimum
+    comboBox_controlCharacterHandling->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    comboBox_controlCharacterHandling->setMinimumWidth(1);
+    gridLayout_groupBox_displayOptions->setColumnStretch(2, 1);
 }
 
 // The .ui ends this card with the reconnect notice, but the workarounds moved here land after it,
@@ -3279,11 +3497,9 @@ void dlgProfilePreferences::updateSidebarToggle()
     // screen reader is given rather than anything on show
     mpToggle_sidebar->setText(wording);
     mpToggle_sidebar->setAccessibleName(wording);
-    // A window with no room for the names cannot be talked into them, so rather
-    // than doing nothing when it is pressed the control says why it will not
-    mpToggle_sidebar->setEnabled(mSidebarNamesFit);
-    //: Tooltip on that same chevron when the settings window is too narrow to fit the category names, which is why pressing it is not offered.
-    mpToggle_sidebar->setToolTip(utils::richText(mSidebarNamesFit ? wording : tr("The window is too narrow for the sidebar's labels")));
+    mpToggle_sidebar->setToolTip(utils::richText(wording));
+    // A window with no room for the names cannot be talked into them
+    mpToggle_sidebar->setVisible(mSidebarNamesFit);
     // The sidebar's width is what the seam is, and this is called from every
     // path that can have moved it
     mpToggle_sidebar->reposition();
@@ -3531,7 +3747,9 @@ void dlgProfilePreferences::buildSearchIndex()
             QStringList parts;
             collectSearchText(pCard, parts);
             for (const auto* pChild : pCard->findChildren<QWidget*>()) {
-                collectSearchText(pChild, parts);
+                if (!searchPassesOver(pChild)) {
+                    collectSearchText(pChild, parts);
+                }
             }
 
             SearchCard entry;
@@ -3576,7 +3794,7 @@ void dlgProfilePreferences::queueSearch(const QString& query)
 
 void dlgProfilePreferences::runSearch(const QString& query)
 {
-    const QStringList needles = foldForSearch(query).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    const QStringList needles = searchNeedles(query);
     if (needles.isEmpty() || !wordEnoughToSearch(needles)) {
         exitSearchMode();
         return;
@@ -3620,7 +3838,7 @@ void dlgProfilePreferences::runSearch(const QString& query)
         }
         bool matched = true;
         for (const QString& needle : needles) {
-            if (!entry.text.contains(needle)) {
+            if (!searchTextMatches(entry.text, needle)) {
                 matched = false;
                 break;
             }
@@ -3767,13 +3985,13 @@ void dlgProfilePreferences::highlightMatches(QWidget* pCard, const QStringList& 
     candidates.prepend(pCard);
     for (auto* pWidget : candidates) {
         const QString text = highlightTextOf(pWidget);
-        if (text.isEmpty()) {
+        if (text.isEmpty() || searchPassesOver(pWidget)) {
             continue;
         }
         const QString folded = foldForSearch(text);
         bool matched = false;
         for (const QString& needle : needles) {
-            if (folded.contains(needle)) {
+            if (searchTextMatches(folded, needle)) {
                 matched = true;
                 break;
             }
@@ -3791,6 +4009,12 @@ void dlgProfilePreferences::highlightMatches(QWidget* pCard, const QStringList& 
         }
 #endif
     }
+}
+
+// The input line's font notice is about what a script did rather than a setting, and is there only while its sheet is
+bool dlgProfilePreferences::searchPassesOver(const QWidget* pWidget) const
+{
+    return mpFrame_inputLineFontNotice && (pWidget == mpFrame_inputLineFontNotice || mpFrame_inputLineFontNotice->isAncestorOf(pWidget));
 }
 
 QLabel* dlgProfilePreferences::searchCategoryHeader(const QString& key)
@@ -4032,6 +4256,8 @@ void dlgProfilePreferences::applyShellStyle()
     const QColor fieldColor = tokens.field;
     const QColor textColor = tokens.text;
     const QColor accentColor = tokens.accent;
+    const QColor focusColor = tokens.focus;
+    const int focusExtra = uiDesign::scmFocusBorderWidth - uiDesign::scmInputBorderWidth;
     const bool darkPage = tokens.darkPage;
     const QColor pageColor = tokens.page;
     const QColor borderColor = tokens.border;
@@ -4061,6 +4287,10 @@ void dlgProfilePreferences::applyShellStyle()
             uiDesign::setColourButtonGlyph(colour.pChoose, uiDesign::ColourButton::Choose, tokens);
         }
     }
+    uiDesign::applyNoticeGlyph(mpLabel_inputLineFontNoticeGlyph, uiDesign::NoticeKind::Information, tokens);
+    // On the label rather than left to the notice's rule: the hidden note is polished only as it shows, which writes
+    // the application's ink into the label's palette
+    mpLabel_inputLineFontNoticeText->setStyleSheet(qsl("color: %1;").arg(mutedText.name()));
     // Their frames are in the border token
     mpConsoleColourPreview->update();
     mpMapColourPreview->update();
@@ -4094,11 +4324,14 @@ void dlgProfilePreferences::applyShellStyle()
                   "#settingsPageTitle { font-weight: bold; font-size: %7pt; }"
                   // Taller than the controls on a page and the one thing the
                   // panel it heads is worked from, so it takes a panel's corner
-                  "#settingsSearchField { border: 1px solid %2; border-radius: %4px; padding-left: 6px; background-color: %3; }"
-                  "#settingsSearchField:focus { border: 1px solid %5; }")
+                  "#settingsSearchField { border: 1px solid %2; border-radius: %4px; padding-left: %8px; background-color: %3; }"
+                  // The frame's extra width comes out of the padding, so the words hold still
+                  "#settingsSearchField:focus { border: %10px solid %5; padding: -%11px -%11px -%11px %9px; }")
                       // %3 is the surface the search box is sunk into, as
                       // against the card the rest of the shell is laid out on
-                      .arg(pageColor.name(), borderColor.name(), fieldColor.name(), QString::number(scmRadiusProminentInput), accentColor.name(), titleSize, displaySize)
+                      .arg(pageColor.name(), borderColor.name(), fieldColor.name(), QString::number(scmRadiusProminentInput), focusColor.name(), titleSize, displaySize)
+                      .arg(QString::number(scmSearchFieldPaddingLeading), QString::number(scmSearchFieldPaddingLeading - focusExtra))
+                      .arg(QString::number(uiDesign::scmFocusBorderWidth), QString::number(focusExtra))
             // The cards the pages are laid out in, drawn the one way the
             // editor's options column draws its own
             + cardStyleSheet(cardMetrics(cardTitleHeight), tokens)
@@ -4115,9 +4348,9 @@ void dlgProfilePreferences::applyShellStyle()
                   " { background-color: %6; border-radius: 3px; }"
                   "#settingsStack QGroupBox[searchMatch=\"true\"]::title { background-color: %6; border-radius: 3px; }"
                   // Drawn as a piece of the heading it sits beside, not a button
-                  "#settingsSearchBack, #settingsSubpageBack { border: 1px solid transparent; border-radius: 6px; padding: 2px 6px; color: %4; background: transparent; }"
+                  "#settingsSearchBack, #settingsSubpageBack { border: 1px solid transparent; border-radius: 6px; padding: %12px %13px; color: %4; background: transparent; }"
                   "#settingsSearchBack:hover, #settingsSubpageBack:hover { background-color: %7; }"
-                  "#settingsSearchBack:focus, #settingsSubpageBack:focus { border: 1px solid %8; }"
+                  "#settingsSearchBack:focus, #settingsSubpageBack:focus { border: %14px solid %11; padding: %15px %16px; }"
                   // Quieter than what they describe, and indented under it
                   "#settingsCardDescription { color: %5; }"
                   // An unavailable word in the design's own quiet tone rather
@@ -4139,7 +4372,9 @@ void dlgProfilePreferences::applyShellStyle()
                   " background-color: transparent; background-image: url(:/icons/arrow-right_grey-16x.png); background-repeat: no-repeat;"
                   " background-position: right center; background-origin: padding; }"
                   "#settingsStack QAbstractButton[settingsChevronRow=\"true\"]:hover { background-color: %7; border: 1px solid %2; }"
-                  "#settingsStack QAbstractButton[settingsChevronRow=\"true\"]:focus { border: 1px solid %8; }"
+                  // A hairline: the arrow is placed off the padding rectangle, which a wider frame would take in. The
+                  // padding again, as the shared button focus rule's is as specific as the row's own and written later
+                  "#settingsStack QAbstractButton[settingsChevronRow=\"true\"]:focus { border: 1px solid %11; padding: 8px 30px 8px 10px; }"
                   // Carries no setting, so tinted rather than framed like a card
                   "QGroupBox[settingsHero=\"true\"] { background-color: %1; border: 1px solid %8; }"
                   "#settingsHeroHeadline { font-weight: bold; font-size: %10pt; }"
@@ -4147,17 +4382,22 @@ void dlgProfilePreferences::applyShellStyle()
                       .arg(bannerFill, borderColor.name(), QString::number(scmRadiusPanel), textColor.name(), mutedText.name(), markerSoft, hoverSoft, accentColor.name())
                       .arg(tokens.disabledText.name())
                       .arg(titleSize)
+                      .arg(focusColor.name())
+                      .arg(QString::number(scmBackButtonPaddingVertical), QString::number(scmBackButtonPaddingHorizontal), QString::number(uiDesign::scmFocusBorderWidth))
+                      .arg(QString::number(scmBackButtonPaddingVertical - focusExtra), QString::number(scmBackButtonPaddingHorizontal - focusExtra))
             // A Tab stop, and the notice's own hairline is already the accent,
-            // so having the focus thickens it rather than recolouring it
+            // so having the focus widens it and takes it to the focus colour
             + uiDesign::noticeStyleSheet(qsl("#settingsNoProfileNotice"), tokens)
             + qsl("#settingsNoProfileNotice { color: %1; padding: %2px %3px; }"
-                  "#settingsNoProfileNotice:focus { border: 2px solid %4; padding: %5px %6px; }")
+                  "#settingsNoProfileNotice:focus { border: %7px solid %4; padding: %5px %6px; }")
                       .arg(mutedText.name(),
                            QString::number(uiDesign::scmNoticePaddingVertical),
                            QString::number(uiDesign::scmNoticePaddingHorizontal),
-                           accentColor.name(),
-                           QString::number(uiDesign::scmNoticePaddingVertical - 1),
-                           QString::number(uiDesign::scmNoticePaddingHorizontal - 1))
+                           focusColor.name(),
+                           QString::number(uiDesign::scmNoticePaddingVertical - focusExtra),
+                           QString::number(uiDesign::scmNoticePaddingHorizontal - focusExtra),
+                           QString::number(uiDesign::scmFocusBorderWidth))
+            + uiDesign::noticeStyleSheet(qsl("#settingsInputLineFontNotice"), tokens)
             + cardIndicatorRules
             // A scroll area's bars answer only to a descendant selector
             + scrollBarStyleSheet(qsl("QScrollArea[settingsSurface=\"true\"]"), tokens) + scrollBarGapStyleSheet(qsl("QScrollArea[settingsSurface=\"true\"]"), layoutDirection())
@@ -4329,10 +4569,11 @@ void dlgProfilePreferences::refreshFromSettings()
     // With no query standing nothing is borrowed, so this only drops the index for the next query to rebuild
     invalidateSearch();
 
-    // initWithHost() hides both reconnect notices, right when a profile is read in, but here it writes the
+    // initWithHost() hides these notices, right when a profile is read in, but here it writes the
     // controls back after an instant apply - the very change the notice is about, so it must survive.
     const bool reconnectForDataProtocol = !need_reconnect_for_data_protocol->isHidden();
     const bool reconnectForSpecialOption = !need_reconnect_for_specialoption->isHidden();
+    const bool passwordMigration = !label_password_migration_notification->isHidden();
 
     // Unlike when the dialog is built, the write-through connections already exist. Written silently, or a
     // moved setting flows straight back out of its control, rounded where the control cannot hold it exactly
@@ -4354,6 +4595,7 @@ void dlgProfilePreferences::refreshFromSettings()
     mPopulating = false;
     need_reconnect_for_data_protocol->setVisible(reconnectForDataProtocol);
     need_reconnect_for_specialoption->setVisible(reconnectForSpecialOption);
+    label_password_migration_notification->setVisible(passwordMigration);
     // Released before the re-measuring below, which moves checkboxes between parents
     blockers.clear();
 
@@ -4388,8 +4630,8 @@ void dlgProfilePreferences::setupPasswordsMigration()
         comboBox_store_passwords_in->setEnabled(true);
         const QStringList notMigrated = mudlet::self()->passwordsNotMigratedToProfiles();
         if (!notMigrated.isEmpty()) {
-            //: Shown in the preferences when some passwords could not be saved into their profiles while switching to profile storage; %1 is a list of profile names
-            label_password_migration_notification->setText(tr("Could not save the passwords of these profiles into them, so they are still in secure storage: %1").arg(notMigrated.join(qsl(", "))));
+            //: Shown in the preferences when some passwords could not be moved out of secure storage - read there, saved into their profiles, or removed there - while switching to profile storage; %1 is a list of profile names
+            label_password_migration_notification->setText(tr("Could not move the passwords of these profiles out of secure storage: %1").arg(notMigrated.join(qsl(", "))));
             return;
         }
         label_password_migration_notification->setText(tr("Migrated all passwords to profile storage."));
@@ -4802,6 +5044,12 @@ void dlgProfilePreferences::initWithHost(Host* pHost)
     connect(checkBox_antiAlias, &QCheckBox::clicked, this, &dlgProfilePreferences::slot_displayFontAliasingChanged, Qt::UniqueConnection);
 
     connect(pHost, &Host::signal_consoleFontChanged, this, &dlgProfilePreferences::slot_hostDisplayFontChanged, Qt::UniqueConnection);
+    disconnect(mInputLineFontNoticeConnection);
+    mInputLineFontNoticeConnection = connect(pHost, &Host::signal_mainCommandLineStyleSheetChanged, this, &dlgProfilePreferences::updateInputLineFontNotice);
+    disconnect(mInputLineFontNoticeProfileSheetConnection);
+    // Queued: the main window takes the profile's new sheet in a handler of its own, which may run after this one
+    mInputLineFontNoticeProfileSheetConnection = connect(pHost, &Host::signal_profileStyleSheetChanged, this, &dlgProfilePreferences::updateInputLineFontNotice, Qt::QueuedConnection);
+    updateInputLineFontNotice();
 
     // Emptied first so a second run replaces the list
     {
@@ -5004,6 +5252,7 @@ void dlgProfilePreferences::initWithHost(Host* pHost)
     auto_clear_input_line_checkbox->setChecked(pHost->mAutoClearCommandLineAfterSend);
     disable_password_masking_checkbox->setChecked(pHost->disablePasswordMasking());
     checkBox_highlightHistory->setChecked(pHost->mHighlightHistory);
+    checkBox_highlightAliasesInInput->setChecked(pHost->mHighlightAliasesInInput);
     command_separator_lineedit->setText(pHost->mCommandSeparator);
     checkBox_USE_IRE_DRIVER_BUGFIX->setChecked(pHost->mUSE_IRE_DRIVER_BUGFIX);
     checkBox_enableTextAnalyzer->setChecked(pHost->mEnableTextAnalyzer);
@@ -5251,6 +5500,7 @@ void dlgProfilePreferences::initWithHost(Host* pHost)
         if (!mpDoubleSpinBox_mapSymbolFontFudge) {
             QLabel* pLabel_mapSymbolFontFudge = new QLabel(tr("2D Map Room Symbol scaling factor:"), groupBox_mapSymbols);
             mpDoubleSpinBox_mapSymbolFontFudge = new QDoubleSpinBox(groupBox_mapSymbols);
+            pLabel_mapSymbolFontFudge->setBuddy(mpDoubleSpinBox_mapSymbolFontFudge);
             mpDoubleSpinBox_mapSymbolFontFudge->setPrefix(qsl("×"));
             mpDoubleSpinBox_mapSymbolFontFudge->setRange(TMap::scmMinimumSymbolFontFudgeFactor, TMap::scmMaximumSymbolFontFudgeFactor);
             mpDoubleSpinBox_mapSymbolFontFudge->setSingleStep(0.01);
@@ -5930,6 +6180,9 @@ void dlgProfilePreferences::clearHostDetails()
     // updateShortcutConflictWarning() (e.g. from slot_setAppearance()) would
     // re-show the warning for the no longer active profile:
     currentShortcuts.clear();
+    // An editor still showing a sequence would differ from currentShortcuts, which pendingEdits() takes
+    // for an edit, and refreshFromSettings() would never re-read the application settings again
+    mSnapshot.clearEditors();
 
     checkBox_mVersionInTTYPE->setChecked(false);
     checkBox_mForceMXPProcessorOn->setChecked(false);
@@ -5976,6 +6229,9 @@ void dlgProfilePreferences::clearHostDetails()
     fontComboBox_displayFont->clear();
     spinBox_displayFontSize->setValue(14);
     checkBox_antiAlias->setChecked(false);
+    disconnect(mInputLineFontNoticeConnection);
+    disconnect(mInputLineFontNoticeProfileSheetConnection);
+    updateInputLineFontNotice();
     checkBox_editorFontFollowsDisplay->setChecked(true);
     fontComboBox_editorFont->clear();
     spinBox_editorFontSize->setValue(14);
@@ -6059,6 +6315,16 @@ void dlgProfilePreferences::clearHostDetails()
     setWindowTitle(tr("Profile preferences"));
 }
 
+static void selectStoredEditorTheme(const Host& host, QComboBox* pThemeBox)
+{
+    QString name;
+    QString file;
+    host.storedEditorTheme(name, file);
+    const int index = pThemeBox->findData(file);
+    const QSignalBlocker blocker(pThemeBox);
+    pThemeBox->setCurrentIndex(pThemeBox->itemText(index) == name ? index : -1);
+}
+
 void dlgProfilePreferences::loadEditorTab()
 {
     Host* pHost = mpHost;
@@ -6098,14 +6364,10 @@ void dlgProfilePreferences::loadEditorTab()
     // this machine, and the control is where the profile's own choice is shown
     // and written back from. Showing the fallback here would offer to save it
     // over the choice.
-    QString storedThemeName;
-    QString storedThemeFile;
-    pHost->storedEditorTheme(storedThemeName, storedThemeFile);
+    mEditorThemeForDarkMode = MudletApp::darkMode();
     //: Placeholder of the editor colour theme picker on the Editor page of the settings
     code_editor_theme_selection_combobox->lineEdit()->setPlaceholderText(tr("Select theme"));
-    auto themeIndex = code_editor_theme_selection_combobox->findText(storedThemeName);
-    code_editor_theme_selection_combobox->setCurrentIndex(themeIndex);
-    slot_themeSelected(themeIndex);
+    selectStoredEditorTheme(*pHost, code_editor_theme_selection_combobox);
 
     code_editor_theme_selection_combobox->setInsertPolicy(QComboBox::NoInsert);
     code_editor_theme_selection_combobox->setMaxVisibleItems(20);
@@ -7044,9 +7306,9 @@ void dlgProfilePreferences::loadMap(const QString& fileName)
     }
 
     if (success) {
-        label_mapFileActionResult->setText(tr("Loaded map from %1.").arg(fileName.toHtmlEscaped()));
+        label_mapFileActionResult->setText(tr("Loaded map from %1.").arg(fileName));
     } else {
-        label_mapFileActionResult->setText(tr("Could not load map from %1.").arg(fileName.toHtmlEscaped()));
+        label_mapFileActionResult->setText(tr("Could not load map from %1.").arg(fileName));
     }
 
     QTimer::singleShot(10s, this, &dlgProfilePreferences::slot_hideActionLabel);
@@ -7162,9 +7424,9 @@ void dlgProfilePreferences::slot_saveMap()
         }
 
         if (success) {
-            label_mapFileActionResult->setText(tr("Saved map to %1.").arg(fileName.toHtmlEscaped()));
+            label_mapFileActionResult->setText(tr("Saved map to %1.").arg(fileName));
         } else {
-            label_mapFileActionResult->setText(tr("Could not save map to %1.").arg(fileName.toHtmlEscaped()));
+            label_mapFileActionResult->setText(tr("Could not save map to %1.").arg(fileName));
         }
         mudlet::self()->setShowMapAuditErrors(showAuditErrors);
 
@@ -7606,6 +7868,10 @@ void dlgProfilePreferences::applyAll()
         if (mSnapshot.dirty(checkBox_highlightHistory)) {
             pHost->mHighlightHistory = checkBox_highlightHistory->isChecked();
         }
+        if (mSnapshot.dirty(checkBox_highlightAliasesInInput)) {
+            pHost->mHighlightAliasesInInput = checkBox_highlightAliasesInInput->isChecked();
+            TFeatureCallout::dismiss(qsl("aliasInputHighlight"));
+        }
         if (mSnapshot.dirty(command_separator_lineedit)) {
             pHost->mCommandSeparator = command_separator_lineedit->text();
         }
@@ -7832,13 +8098,7 @@ void dlgProfilePreferences::applyAll()
             pHost->setEnableBlinkText(checkBox_enableBlinkText->isChecked());
         }
         if (mSnapshot.dirty(code_editor_theme_selection_combobox)) {
-            if (MudletApp::darkMode()) {
-                pHost->mEditorThemeDark = code_editor_theme_selection_combobox->currentText();
-                pHost->mEditorThemeFileDark = code_editor_theme_selection_combobox->currentData().toString();
-            } else {
-                pHost->mEditorTheme = code_editor_theme_selection_combobox->currentText();
-                pHost->mEditorThemeFile = code_editor_theme_selection_combobox->currentData().toString();
-            }
+            saveEditorThemeSelection();
         }
         if (mSnapshot.dirty(checkBox_autocompleteLuaCode)) {
             pHost->mEditorAutoComplete = checkBox_autocompleteLuaCode->isChecked();
@@ -8631,41 +8891,70 @@ QString dlgProfilePreferences::findThemeCounterpart(const QString& themeName, co
     return {};
 }
 
-// Switches the editor theme combobox to the given theme name, triggering the
-// preview update. If themes haven't loaded yet, defers until they're available.
-void dlgProfilePreferences::switchEditorTheme(const QString& themeName)
+void dlgProfilePreferences::saveEditorThemeSelection()
 {
-    auto index = code_editor_theme_selection_combobox->findText(themeName);
-    if (index != -1) {
-        code_editor_theme_selection_combobox->setCurrentIndex(index);
+    auto* pThemeBox = code_editor_theme_selection_combobox;
+    const int index = pThemeBox->currentIndex();
+    if (index < 0) {
+        return;
+    }
+    auto& name = mEditorThemeForDarkMode ? mpHost->mEditorThemeDark : mpHost->mEditorTheme;
+    auto& file = mEditorThemeForDarkMode ? mpHost->mEditorThemeFileDark : mpHost->mEditorThemeFile;
+    name = pThemeBox->itemText(index);
+    file = pThemeBox->itemData(index).toString();
+}
+
+void dlgProfilePreferences::syncEditorTheme(bool dark)
+{
+    Host* pHost = mpHost;
+    if (!pHost || mEditorThemeForDarkMode == dark) {
         return;
     }
 
-    // theme may not be in the list yet (still downloading), so switch once the download completes
-    KDToolBox::connectSingleShot(this, &dlgProfilePreferences::signal_themeUpdateCompleted, this, [=, this]() {
-        auto deferredIndex = code_editor_theme_selection_combobox->findText(themeName);
-        if (deferredIndex != -1) {
-            code_editor_theme_selection_combobox->setCurrentIndex(deferredIndex);
-        } else {
-            qWarning() << "dlgProfilePreferences::switchEditorTheme() - theme" << themeName << "not found after theme update completed";
+    auto* pThemeBox = code_editor_theme_selection_combobox;
+    const bool pendingChoice = mSnapshot.dirty(pThemeBox);
+    if (pendingChoice) {
+        // The global mode has already changed, but a pending edit belongs to the picker's old mode.
+        saveEditorThemeSelection();
+    }
+    mEditorThemeForDarkMode = dark;
+
+    auto& targetName = dark ? pHost->mEditorThemeDark : pHost->mEditorTheme;
+    auto& targetFile = dark ? pHost->mEditorThemeFileDark : pHost->mEditorThemeFile;
+    // A recorded theme can be unavailable on this machine and resolve to a fallback.
+    if (targetName.isEmpty() && targetFile.isEmpty()) {
+        const auto counterpart = findThemeCounterpart(pThemeBox->itemText(pThemeBox->currentIndex()), pThemeBox, dark);
+        const int index = counterpart.isEmpty() ? -1 : pThemeBox->findText(counterpart);
+        if (index >= 0) {
+            targetName = counterpart;
+            targetFile = pThemeBox->itemData(index).toString();
         }
-    });
+    }
+
+    selectStoredEditorTheme(*pHost, pThemeBox);
+    mSnapshot.takeWithParts(pThemeBox);
+
+    const QString theme = pHost->getEditorTheme();
+    if (pendingChoice || theme != edbeePreviewWidget->config()->themeName()) {
+        previewEditorTheme(theme, pHost->getEditorThemeFile());
+    }
 }
 
-// user has picked a different theme to preview, so apply it
-void dlgProfilePreferences::slot_themeSelected(int index)
+void dlgProfilePreferences::previewEditorTheme(const QString& name, const QString& file)
 {
-    auto themeFileName = code_editor_theme_selection_combobox->itemData(index).toString();
-    auto themeName = code_editor_theme_selection_combobox->itemText(index);
-
-    if (!mudlet::loadEdbeeTheme(themeName, themeFileName)) {
+    if (!mudlet::loadEdbeeTheme(name, file)) {
         return;
     }
 
     auto config = edbeePreviewWidget->config();
     config->beginChanges();
-    config->setThemeName(themeName);
+    config->setThemeName(name);
     config->endChanges();
+}
+
+void dlgProfilePreferences::slot_themeSelected(int index)
+{
+    previewEditorTheme(code_editor_theme_selection_combobox->itemText(index), code_editor_theme_selection_combobox->itemData(index).toString());
 }
 
 // user has picked a different script to preview, so show it
@@ -9094,6 +9383,10 @@ void dlgProfilePreferences::slot_showMapGlyphUsage()
     mpDialogMapGlyphUsage->setWindowIcon(QIcon(qsl(":/icons/place_of_interest.png")));
     mpDialogMapGlyphUsage->setWindowTitle(tr("Map symbol usage - %1").arg(mpHost->getName()));
     mpDialogMapGlyphUsage->setAttribute(Qt::WA_DeleteOnClose);
+    if (auto* pTableWidget = mpDialogMapGlyphUsage->findChild<QTableWidget*>(qsl("tableWidget"))) {
+        //: Name a screen reader announces for the table of map symbols and the rooms that use them in the Map symbol usage dialog
+        pTableWidget->setAccessibleName(tr("Map symbols"));
+    }
     generateMapGlyphDisplay();
 }
 
@@ -9718,64 +10011,23 @@ void dlgProfilePreferences::restyleCertificateWarnings()
     }
 }
 
-// Reached both from this dialog's own combo box and from the application
-// telling everything that the appearance moved - which is what a second
-// profile's settings dialog hears, and the only thing any other caller of
-// mudlet::setAppearance() ever gets. That signal is emitted after the mode has
-// already turned over, so a before/after reading around the call below says
-// "nothing changed" on precisely the path that has everything to redraw. What
-// this dialog was last drawn for is the honest question, and applyShellStyle()
-// is where the answer is written down.
 void dlgProfilePreferences::slot_setAppearance(const enums::Appearance state)
 {
     if (comboBox_appearance->currentIndex() != state) {
         comboBox_appearance->setCurrentIndex(state);
     }
 
-    // A no-op when the change came in through the signal, since the application
-    // is already in this state. When it came from the combo box it emits that
-    // signal, which re-enters here and does the work below - so the outer call
-    // finds the shell already drawn for the new mode and stops at the line after.
+    // The setter may synchronously re-enter through signal_appearanceChanged.
     mudlet::self()->setAppearance(state);
-    const bool isDarkMode = MudletApp::darkMode();
+    const bool dark = MudletApp::darkMode();
 
-    if (isDarkMode == mShellStyledForDarkPage) {
-        return;
+    if (dark != mShellStyledForDarkPage) {
+        applyShellStyle();
+        updateShortcutConflictWarning();
     }
 
-    // The shell's colours come from the palette, which has just been swapped -
-    // and the certificate warnings, which are washed in a state colour, are
-    // restyled from in there
-    applyShellStyle();
-
-    // Restyle the shortcut clash warning (if it is showing) for the new
-    // palette:
-    updateShortcutConflictWarning();
-
-    Host* pHost = mpHost;
-    if (!pHost) {
-        return;
-    }
-
-    const auto currentTheme = code_editor_theme_selection_combobox->currentText();
-
-    if (isDarkMode) {
-        const auto counterpart = findThemeCounterpart(currentTheme, code_editor_theme_selection_combobox, true);
-        if (!counterpart.isEmpty()) {
-            // save current as the light theme before switching
-            pHost->mEditorTheme = currentTheme;
-            pHost->mEditorThemeFile = code_editor_theme_selection_combobox->currentData().toString();
-            switchEditorTheme(counterpart);
-        }
-    } else {
-        const auto counterpart = findThemeCounterpart(currentTheme, code_editor_theme_selection_combobox, false);
-        if (!counterpart.isEmpty()) {
-            // save current as the dark theme before switching
-            pHost->mEditorThemeDark = currentTheme;
-            pHost->mEditorThemeFileDark = code_editor_theme_selection_combobox->currentData().toString();
-            switchEditorTheme(counterpart);
-        }
-    }
+    // A native StyleChange can repaint the shell before the appearance signal.
+    syncEditorTheme(dark);
 }
 
 // This slot is called when the mudlet singleton tells everything that the
@@ -10314,6 +10566,8 @@ bool dlgProfilePreferences::updateDisplayFont(const Host::DisplayFontChange chan
     // update the display properly when font or size or antiAliasing selections
     // change.
     mpHost->setDisplayFont(displayFont, change);
+    // A sheet holding the size the font had starts to hold the input line apart only now
+    updateInputLineFontNotice();
 
     return true;
 }
@@ -10368,6 +10622,8 @@ void dlgProfilePreferences::showDisplayFont(const QFont& font)
     const bool monospacedOnly = checkBox_monospacedFontsOnly->isChecked() && QFontDatabase::isFixedPitch(font.family());
     const QSignalBlocker blocker(fontComboBox_displayFont);
     fontComboBox_displayFont->setFontFilters(monospacedOnly ? QFontComboBox::MonospacedFonts : QFontComboBox::AllFonts);
+    // QFontComboBox refills its model with the model's signals blocked, so its list keeps the old row layout
+    fontComboBox_displayFont->view()->doItemsLayout();
     fontComboBox_displayFont->setCurrentFont(font);
 }
 
@@ -10413,6 +10669,7 @@ void dlgProfilePreferences::slot_hostDisplayFontChanged(const QFont& font)
         checkBox_antiAlias->setChecked(!(font.styleStrategy() & QFont::NoAntialias));
     }
     rememberDisplayFontFamilyShown();
+    updateInputLineFontNotice();
     // Drawn in the display font, which it takes from the Host at every paint
     mpConsoleColourPreview->update();
     // Not the user's edits, so they must not keep refreshFromSettings() from re-reading the rest - nor

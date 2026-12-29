@@ -55,8 +55,6 @@
 
 #include "GroupedTest.h"
 
-using namespace std::chrono_literals;
-
 class MapCopyTest : public QObject
 {
     Q_OBJECT
@@ -153,8 +151,7 @@ private slots:
 
         mpDestination = TestProfile::create(mDestinationName, mLocalhost, port);
         QVERIFY2(mpDestination, "the destination profile could not be created");
-        QSignalSpy destinationConnected(&(mpDestination->mTelnet), &cTelnet::signal_connected);
-        QVERIFY2(destinationConnected.count() == 1 || destinationConnected.wait(5s), "the destination profile never connected to the stub game");
+        QVERIFY2(TestProfile::waitForConnection(mpDestination), "the destination profile never connected to the stub game");
         mpSource = TestProfile::create(mSourceName, mLocalhost, port);
         QVERIFY2(mpSource, "the source profile could not be created");
         QVERIFY(mpDestination->mainConsoleView());

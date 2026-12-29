@@ -22,7 +22,6 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QtTest/QtTest>
@@ -35,7 +34,6 @@
 #include "ProfileTestHelper.h"
 #include "TTabBar.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgProfilePreferences.h"
 #include "dlgTriggerEditor.h"
 #include "mudlet.h"
@@ -276,8 +274,7 @@ private:
         if (!pHost) {
             QFAIL("No active host available for the test.");
         }
-        QSignalSpy connectionSpy(&(pHost->mTelnet), &cTelnet::signal_connected);
-        if (!connectionSpy.wait(2s)) {
+        if (!TestProfile::waitForConnection(pHost)) {
             QFAIL("Could not connect with the host.");
         }
     }

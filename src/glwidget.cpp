@@ -2,7 +2,7 @@
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2014, 2016, 2019-2021, 2023 by Stephen Lyons            *
- *                                               - slysven@virginmedia.com *
+ *                                                        - slysven1@pm.me *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -56,6 +56,8 @@ GLWidget::GLWidget(TMap* pMap, Host* pHost, QWidget* parent)
 , mpMap(pMap)
 , mpHost(pHost)
 {
+    // In a map smaller than the view's minimum size the controls go over the view, not under it
+    lower();
     applyBackgroundTranslucency();
     if (mpMap) {
         connect(mpMap, &TMap::signal_mapperSettingChanged, this, [this](const TMap::MapperSetting setting) {
@@ -273,6 +275,11 @@ bool GLWidget::event(QEvent* event)
 
 void GLWidget::resizeEvent(QResizeEvent* event)
 {
+    // Qt drops the context of a view moved to another window and makes a new one only if the view has a size, then can
+    // crash drawing the window without it. So a view that has had a size keeps one when its map shrinks to nothing
+    if (!event->size().isEmpty()) {
+        setMinimumSize(minimumSizeHint());
+    }
     if (contextCreationFailed()) {
         QWidget::resizeEvent(event);
         return;

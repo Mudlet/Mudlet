@@ -60,6 +60,7 @@
 #include "PortableModeTestHelper.h"
 #include "ProfileTestHelper.h"
 #include "MudletInstanceCoordinator.h"
+#include "TConsoleModel.h"
 #include "TMainConsole.h"
 #include "TelnetServerStub.h"
 #include "ctelnet.h"
@@ -163,6 +164,29 @@ private:
             }
         }
         return lines;
+    }
+
+    // One read, handed over as the socket hands it over
+    void feedRead(QByteArray read) { mpHost->mTelnet.processSocketData(read.data(), static_cast<int>(read.size()), true); }
+
+    int lineIndexOf(const QString& text) const { return static_cast<int>(mpHost->mainConsoleView()->buffer.lineBuffer.indexOf(text)); }
+
+    int luaInteger(const char* name) const
+    {
+        lua_State* L = mpHost->getLuaInterpreter()->getLuaGlobalState();
+        lua_getglobal(L, name);
+        const int value = static_cast<int>(lua_tointeger(L, -1));
+        lua_pop(L, 1);
+        return value;
+    }
+
+    bool luaBoolean(const char* name) const
+    {
+        lua_State* L = mpHost->getLuaInterpreter()->getLuaGlobalState();
+        lua_getglobal(L, name);
+        const bool value = lua_toboolean(L, -1);
+        lua_pop(L, 1);
+        return value;
     }
 
     // Stages a chunk in loadBuffer the way loadReplayChunk() does and runs the
@@ -478,7 +502,7 @@ private slots:
         QCOMPARE(prompts.count(), 2);
     }
 
-    // A game sending only GA ends a prompt with each one, even an empty one
+    // A game sending only GA ends a prompt with each one, even an empty one, which adds no line
     void gaRepeatedEndsAPromptEachTime()
     {
         QSignalSpy prompts(&mpHost->mTelnet, &cTelnet::signal_promptReceived);
@@ -491,11 +515,11 @@ private slots:
 
         mpHost->mTelnet.processSocketData(data.data(), data.size(), true);
 
-        QCOMPARE(linesFrom(qsl("PROMPT_E")), (QStringList{qsl("PROMPT_E> "), QString(), qsl("AFTER_E"), QString()}));
+        QCOMPARE(linesFrom(qsl("PROMPT_E")), (QStringList{qsl("PROMPT_E> "), qsl("AFTER_E"), QString()}));
         QCOMPARE(prompts.count(), 2);
     }
 
-    // A pair with nothing before it is an empty prompt of its own
+    // A pair with nothing before it is an empty prompt of its own, which adds no line
     void eorThenGaAfterAPromptEndAnEmptyPrompt()
     {
         QSignalSpy prompts(&mpHost->mTelnet, &cTelnet::signal_promptReceived);
@@ -510,7 +534,7 @@ private slots:
 
         mpHost->mTelnet.processSocketData(data.data(), data.size(), true);
 
-        QCOMPARE(linesFrom(qsl("PROMPT_I")), (QStringList{qsl("PROMPT_I> "), QString(), qsl("AFTER_I"), QString()}));
+        QCOMPARE(linesFrom(qsl("PROMPT_I")), (QStringList{qsl("PROMPT_I> "), qsl("AFTER_I"), QString()}));
         QCOMPARE(prompts.count(), 2);
     }
 
@@ -641,6 +665,326 @@ private slots:
         QCOMPARE(prompts.count(), 2);
         QVERIFY2(textPostedFirst, "a forced-off replayed prompt counted before its text was posted");
         QVERIFY2(!mpHost->mTelnet.mGA_Driver, "a forced-off GA in a replay made the game a GA driver");
+    }
+
+    void markerRightAfterALineEndingAddsNoLine_data()
+    {
+        QTest::addColumn<char>("marker");
+        QTest::newRow("EOR") << TN_EOR;
+        QTest::newRow("GA") << TN_GA;
+    }
+
+    // A game whose prompt is turned off still ends its output with GA or EOR, which with no text
+    // since the line ending ends an empty prompt
+    void markerRightAfterALineEndingAddsNoLine()
+    {
+        QFETCH(char, marker);
+        feedRead("\r\n");
+        QSignalSpy prompts(&mpHost->mTelnet, &cTelnet::signal_promptReceived);
+        QByteArray data("TEXT_L\r\n");
+        data += TN_IAC;
+        data += marker;
+        data += "AFTER_L\r\n";
+
+        feedRead(data);
+
+        QCOMPARE(linesFrom(qsl("TEXT_L")), (QStringList{qsl("TEXT_L"), qsl("AFTER_L"), QString()}));
+        QCOMPARE(prompts.count(), 1);
+    }
+
+    void bareEorsInARowAddNoLines()
+    {
+        feedRead("\r\n");
+        QSignalSpy prompts(&mpHost->mTelnet, &cTelnet::signal_promptReceived);
+        QByteArray data("TEXT_M\r\n");
+        for (int i = 0; i < 3; ++i) {
+            data += TN_IAC;
+            data += TN_EOR;
+        }
+
+        feedRead(data);
+        QCOMPARE(linesFrom(qsl("TEXT_M")), (QStringList{qsl("TEXT_M"), QString()}));
+        feedRead("AFTER_M\r\n");
+
+        QCOMPARE(linesFrom(qsl("TEXT_M")), (QStringList{qsl("TEXT_M"), qsl("AFTER_M"), QString()}));
+        QCOMPARE(prompts.count(), 3);
+    }
+
+    void blankLineTheGameSentBeforeAnEmptyPromptStays()
+    {
+        feedRead("\r\n");
+        QByteArray data("TEXT_N\r\n\r\n");
+        data += TN_IAC;
+        data += TN_EOR;
+        data += "AFTER_N\r\n";
+
+        feedRead(data);
+
+        QCOMPARE(linesFrom(qsl("TEXT_N")), (QStringList{qsl("TEXT_N"), QString(), qsl("AFTER_N"), QString()}));
+    }
+
+    // An escape sequence is no text, so the prompt it comes in is still empty, and what it set holds after it
+    void colorResetBeforeAMarkerAddsNoLine()
+    {
+        feedRead("\r\n");
+        QByteArray data("\x1b[31mTEXT_C\r\n\x1b[0m");
+        data += TN_IAC;
+        data += TN_EOR;
+        data += "AFTER_C\r\n";
+
+        feedRead(data);
+
+        QCOMPARE(linesFrom(qsl("TEXT_C")), (QStringList{qsl("TEXT_C"), qsl("AFTER_C"), QString()}));
+        const TBuffer& buffer = mpHost->mainConsoleView()->buffer;
+        QVERIFY(buffer.buffer.at(lineIndexOf(qsl("TEXT_C"))).front().foreground() != mpHost->mFgColor);
+        QCOMPARE(buffer.buffer.at(lineIndexOf(qsl("AFTER_C"))).front().foreground(), mpHost->mFgColor);
+    }
+
+    void triggersStillRunOnAnEmptyPrompt()
+    {
+        TLuaInterpreter* lua = mpHost->getLuaInterpreter();
+        feedRead("\r\n");
+        QVERIFY(lua->compileAndExecuteScript(qsl("emptyPromptHits, emptyLineHits, emptyPromptWasPrompt, emptyLineWasPrompt = 0, 0, false, false\n"
+                                                 "emptyPromptTrigger = tempPromptTrigger(function() emptyPromptHits = emptyPromptHits + 1 emptyPromptWasPrompt = isPrompt() end)\n"
+                                                 "emptyLineTrigger = tempRegexTrigger([[^$]], function() emptyLineHits = emptyLineHits + 1 emptyLineWasPrompt = isPrompt() end)")));
+        auto killTriggers = qScopeGuard([lua]() {
+            lua->compileAndExecuteScript(qsl("killTrigger(emptyPromptTrigger) killTrigger(emptyLineTrigger)"));
+        });
+        QByteArray data("TEXT_P\r\n");
+        data += TN_IAC;
+        data += TN_EOR;
+        data += "AFTER_P\r\n";
+
+        feedRead(data);
+
+        QCOMPARE(luaInteger("emptyPromptHits"), 1);
+        QCOMPARE(luaInteger("emptyLineHits"), 1);
+        QVERIFY2(luaBoolean("emptyPromptWasPrompt"), "isPrompt() was false in a prompt trigger on an empty prompt");
+        QVERIFY2(luaBoolean("emptyLineWasPrompt"), "isPrompt() was false in a regex trigger on an empty prompt");
+        QCOMPARE(linesFrom(qsl("TEXT_P")), (QStringList{qsl("TEXT_P"), qsl("AFTER_P"), QString()}));
+    }
+
+    void emptyPromptATriggerEchoesIntoIsKeptAsAPrompt()
+    {
+        TLuaInterpreter* lua = mpHost->getLuaInterpreter();
+        feedRead("\r\n");
+        QVERIFY(lua->compileAndExecuteScript(qsl("echoingPromptTrigger = tempPromptTrigger(function() echo(\"ECHOED_Q\") end)")));
+        auto killTrigger = qScopeGuard([lua]() {
+            lua->compileAndExecuteScript(qsl("killTrigger(echoingPromptTrigger)"));
+        });
+        QByteArray data("TEXT_Q\r\n");
+        data += TN_IAC;
+        data += TN_EOR;
+        data += "AFTER_Q\r\n";
+
+        feedRead(data);
+
+        QCOMPARE(linesFrom(qsl("TEXT_Q")), (QStringList{qsl("TEXT_Q"), qsl("ECHOED_Q"), qsl("AFTER_Q"), QString()}));
+        QVERIFY2(mpHost->mainConsoleView()->buffer.promptBuffer.at(lineIndexOf(qsl("ECHOED_Q"))), "the empty prompt a trigger echoed into lost its prompt mark");
+    }
+
+    void emptyPromptBelowOpenScriptTextLeavesTheCursorsWhereTheyWere_data()
+    {
+        QTest::addColumn<char>("marker");
+        QTest::newRow("EOR") << TN_EOR;
+        QTest::newRow("GA") << TN_GA;
+    }
+
+    // The row an empty prompt adds below script text left open is removed again, so the trigger pass's
+    // cursors on it go back to where they were and a script can still write at them
+    void emptyPromptBelowOpenScriptTextLeavesTheCursorsWhereTheyWere()
+    {
+        QFETCH(char, marker);
+        TLuaInterpreter* lua = mpHost->getLuaInterpreter();
+        feedRead("\r\n");
+        feedRead("TEXT_O\r\n");
+        QVERIFY(lua->compileAndExecuteScript(qsl("echo(\"OPEN_O\") cursorBeforeMarker = getLineNumber()")));
+        QByteArray data;
+        data += TN_IAC;
+        data += marker;
+
+        feedRead(data);
+
+        QCOMPARE(linesFrom(qsl("TEXT_O")), (QStringList{qsl("TEXT_O"), qsl("OPEN_O")}));
+        QVERIFY(lua->compileAndExecuteScript(qsl("cursorAfterMarker, lastLineAfterMarker = getLineNumber(), getLastLineNumber()")));
+        QCOMPARE(luaInteger("cursorAfterMarker"), luaInteger("cursorBeforeMarker"));
+        QVERIFY(luaInteger("cursorAfterMarker") <= luaInteger("lastLineAfterMarker"));
+        QVERIFY(mpHost->mainConsoleModel().mEngineCursor <= luaInteger("lastLineAfterMarker"));
+        QVERIFY(lua->compileAndExecuteScript(qsl("insertLink(\"LINK_O\", \"\", \"\") echo(\"\\n\")")));
+        QCOMPARE(linesFrom(qsl("TEXT_O")), (QStringList{qsl("LINK_OTEXT_O"), qsl("OPEN_O"), QString()}));
+    }
+
+    // An empty prompt a trigger feeds goes again from below the trigger's line, and the cursors stay where the
+    // trigger had them: on its line, or past the end once it deleted that line, which isPrompt() goes by
+    void emptyPromptATriggerFeedsLeavesTheTriggersCursorsAsTheyWere()
+    {
+        TLuaInterpreter* lua = mpHost->getLuaInterpreter();
+        feedRead("\r\n");
+        QVERIFY(lua->compileAndExecuteScript(qsl("feedingLineTrigger = tempRegexTrigger([[^TEXT_K$]], function() feedTriggers('\\255') feedingLineCursor = getLineNumber() end)\n"
+                                                 "gaggingPromptTrigger = tempRegexTrigger([[^PROMPT_K> $]], function() deleteLine() feedTriggers('\\255') gaggedPromptWasPrompt = isPrompt() end)")));
+        auto killTriggers = qScopeGuard([lua]() {
+            lua->compileAndExecuteScript(qsl("killTrigger(feedingLineTrigger) killTrigger(gaggingPromptTrigger)"));
+        });
+        QSignalSpy committed(&mpHost->mainConsoleModel().mNotifier, &TConsoleModelNotifier::lineCommitted);
+        QByteArray data("TEXT_K\r\nPROMPT_K> ");
+        data += TN_IAC;
+        data += TN_GA;
+        data += "AFTER_K\r\n";
+
+        feedRead(data);
+
+        // The three lines sent and the two empty prompts fed
+        QCOMPARE(committed.count(), 5);
+        QCOMPARE(luaInteger("feedingLineCursor"), lineIndexOf(qsl("TEXT_K")));
+        QVERIFY2(luaBoolean("gaggedPromptWasPrompt"), "isPrompt() was false in a trigger that gagged its prompt and then fed an empty one");
+        QCOMPARE(linesFrom(qsl("TEXT_K")), (QStringList{qsl("TEXT_K"), qsl("AFTER_K"), QString()}));
+    }
+
+    void promptWithTextIsKept()
+    {
+        feedRead("\r\n");
+        QSignalSpy prompts(&mpHost->mTelnet, &cTelnet::signal_promptReceived);
+        QByteArray data("PROMPT_U> ");
+        data += TN_IAC;
+        data += TN_EOR;
+        data += "AFTER_U\r\n";
+
+        feedRead(data);
+
+        QCOMPARE(linesFrom(qsl("PROMPT_U")), (QStringList{qsl("PROMPT_U> "), qsl("AFTER_U"), QString()}));
+        QVERIFY(mpHost->mainConsoleView()->buffer.promptBuffer.at(lineIndexOf(qsl("PROMPT_U> "))));
+        QCOMPARE(prompts.count(), 1);
+    }
+
+    // The space stands in for a blank line the game sent, not for an empty prompt
+    void emptyPromptAddsNoLineWhenBlankLinesAreReplacedWithASpace()
+    {
+        const Host::BlankLineBehaviour savedBehaviour = mpHost->mBlankLineBehaviour;
+        auto restoreBehaviour = qScopeGuard([this, savedBehaviour]() {
+            mpHost->mBlankLineBehaviour = savedBehaviour;
+        });
+        mpHost->mBlankLineBehaviour = Host::BlankLineBehaviour::ReplaceWithSpace;
+        feedRead("\r\n");
+        QByteArray data("TEXT_V\r\n");
+        data += TN_IAC;
+        data += TN_EOR;
+        data += "\r\nAFTER_V\r\n";
+
+        feedRead(data);
+
+        QCOMPARE(linesFrom(qsl("TEXT_V")), (QStringList{qsl("TEXT_V"), qsl(" "), qsl("AFTER_V"), QString()}));
+    }
+
+    void emptyPromptAddsNoLineWhenBlankLinesAreHidden()
+    {
+        const Host::BlankLineBehaviour savedBehaviour = mpHost->mBlankLineBehaviour;
+        auto restoreBehaviour = qScopeGuard([this, savedBehaviour]() {
+            mpHost->mBlankLineBehaviour = savedBehaviour;
+        });
+        mpHost->mBlankLineBehaviour = Host::BlankLineBehaviour::Hide;
+        feedRead("\r\n");
+        QByteArray data("TEXT_W\r\n");
+        data += TN_IAC;
+        data += TN_EOR;
+        data += "\r\nAFTER_W\r\n";
+
+        feedRead(data);
+
+        QCOMPARE(linesFrom(qsl("TEXT_W")), (QStringList{qsl("TEXT_W"), qsl("AFTER_W"), QString()}));
+    }
+
+    void markerInAReadOfItsOwnAddsNoLine()
+    {
+        feedRead("\r\n");
+        QSignalSpy prompts(&mpHost->mTelnet, &cTelnet::signal_promptReceived);
+        QByteArray marker;
+        marker += TN_IAC;
+        marker += TN_EOR;
+
+        feedRead("TEXT_X\r\n");
+        feedRead(marker);
+        feedRead("AFTER_X\r\n");
+
+        QCOMPARE(linesFrom(qsl("TEXT_X")), (QStringList{qsl("TEXT_X"), qsl("AFTER_X"), QString()}));
+        QCOMPARE(prompts.count(), 1);
+    }
+
+    void replayedEmptyPromptAddsNoLine()
+    {
+        QSignalSpy prompts(&mpHost->mTelnet, &cTelnet::signal_promptReceived);
+        QByteArray chunk("\r\nTEXT_RR\r\n");
+        chunk += TN_IAC;
+        chunk += TN_GA;
+        chunk += "AFTER_RR\r\n";
+
+        feedReplayChunk(chunk);
+
+        QCOMPARE(linesFrom(qsl("TEXT_RR")), (QStringList{qsl("TEXT_RR"), qsl("AFTER_RR"), QString()}));
+        QCOMPARE(prompts.count(), 1);
+    }
+
+    // outputLine, which follows lineCommitted, has each prompt as the game sent it; lineShown, which follows
+    // the console, names no line for an empty one
+    void emptyPromptIsCommittedButShowsNoLine()
+    {
+        feedRead("\r\n");
+        TConsoleModelNotifier& notifier = mpHost->mainConsoleModel().mNotifier;
+        QSignalSpy committed(&notifier, &TConsoleModelNotifier::lineCommitted);
+        QSignalSpy shown(&notifier, &TConsoleModelNotifier::lineShown);
+        QByteArray data("TEXT_Y\r\n");
+        data += TN_IAC;
+        data += TN_EOR;
+        data += "AFTER_Y\r\n";
+
+        feedRead(data);
+
+        const int text = lineIndexOf(qsl("TEXT_Y"));
+        QCOMPARE(lineIndexOf(qsl("AFTER_Y")), text + 1);
+        QCOMPARE(committed.count(), 3);
+        QCOMPARE(committed.at(0).at(0).toInt(), text);
+        QCOMPARE(committed.at(1).at(0).toInt(), text + 1);
+        QCOMPARE(committed.at(2).at(0).toInt(), text + 1);
+        QCOMPARE(shown.count(), 3);
+        QCOMPARE(shown.at(0), (QVariantList{text, text}));
+        QCOMPARE(shown.at(1), (QVariantList{-1, -1}));
+        QCOMPARE(shown.at(2), (QVariantList{text + 1, text + 1}));
+    }
+
+    void emptyPromptAddsNoLineToTheLog()
+    {
+        TConsoleModel& model = mpHost->mainConsoleModel();
+        QVERIFY(!model.mLogToLogFile);
+        const bool savedHtml = mpHost->mIsNextLogFileInHtmlFormat;
+        const bool savedTimestamps = mpHost->mIsLoggingTimestamps;
+        QString logFileName;
+        auto stopLogging = qScopeGuard([this, &model, &logFileName, savedHtml, savedTimestamps]() {
+            if (model.mLogToLogFile) {
+                model.toggleLogging(false);
+            }
+            mpHost->mIsNextLogFileInHtmlFormat = savedHtml;
+            mpHost->mIsLoggingTimestamps = savedTimestamps;
+            if (!logFileName.isEmpty()) {
+                QFile::remove(logFileName);
+            }
+        });
+        mpHost->mIsNextLogFileInHtmlFormat = false;
+        mpHost->mIsLoggingTimestamps = false;
+        feedRead("\r\n");
+        model.toggleLogging(false);
+        QVERIFY(model.mLogToLogFile);
+        logFileName = model.mLogFileName;
+        QByteArray data("TEXT_Z\r\n");
+        data += TN_IAC;
+        data += TN_EOR;
+        data += "AFTER_Z\r\nLAST_Z\r\n";
+
+        feedRead(data);
+        model.toggleLogging(false);
+
+        QFile log(logFileName);
+        QVERIFY(log.open(QIODevice::ReadOnly | QIODevice::Text));
+        const QString contents = QString::fromUtf8(log.readAll());
+        QVERIFY2(contents.contains(qsl("TEXT_Z\nAFTER_Z\nLAST_Z\n")), qPrintable(contents));
     }
 
     // The production route from Lua: feedTelnet() -> loopbackTest() ->
@@ -844,6 +1188,230 @@ private slots:
 
         QCOMPARE(bells.count(), 2);
         QCOMPARE(linesContaining(qsl("RUN_")), QStringList{qsl("RUN_A\aRUN_B\aRUN_C")});
+    }
+
+    // A BEL also ends an ANSI string sequence (OSC, DCS, SOS, PM or APC), an
+    // OSC 8 link's above all, and then it is that sequence's terminator rather
+    // than a bell. The rows follow TBuffer's rules for where a sequence opens and
+    // ends, and the lines shown are how TBuffer took each row. Every row is a
+    // line of its own, and the newline ending it also ends a sequence it left
+    // open, so none carries over into the next row.
+    void bellsAroundStringSequences_data()
+    {
+        QTest::addColumn<QByteArray>("text");
+        QTest::addColumn<int>("bells");
+        QTest::addColumn<QStringList>("lines");
+
+        const QByteArray esc = QByteArrayLiteral("\x1b");
+        const QByteArray bel = QByteArrayLiteral("\a");
+        const QByteArray st = esc + '\\';
+        const QByteArray iacNop = QByteArray() + TN_IAC + TN_NOP;
+
+        QTest::newRow("OSC 8 link ended by BEL") << "SEQ_A " + esc + "]8;;http://example.com" + bel + "SEQ_LINK" + esc + "]8;;" + bel + " SEQ_B" << 0 << QStringList{qsl("SEQ_A SEQ_LINK SEQ_B")};
+        const QList<std::pair<const char*, char>> introducers{{"OSC", ']'}, {"DCS", 'P'}, {"SOS", 'X'}, {"PM", '^'}, {"APC", '_'}};
+        for (const auto& [name, introducer] : introducers) {
+            QTest::addRow("%s ended by BEL", name) << "SEQ_A" + esc + introducer + "0;payload" + bel + "SEQ_B" << 0 << QStringList{qsl("SEQ_ASEQ_B")};
+            QTest::addRow("%s ended by ST, then a bell", name) << "SEQ_A" + esc + introducer + "0;payload" + st + "SEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_ASEQ_B\aSEQ_C")};
+        }
+        QTest::newRow("OSC past the buffering cap ended by BEL") << "SEQ_A" + esc + "]0;" + QByteArray(5000, 'x') + bel + "SEQ_B" << 0 << QStringList{qsl("SEQ_ASEQ_B")};
+        QTest::newRow("OSC after a doubled ESC ended by BEL") << "SEQ_A" + esc + esc + "]0;payload" + bel + "SEQ_B" << 0 << QStringList{qsl("SEQ_ASEQ_B")};
+        QTest::newRow("bell right after a sequence ended by BEL") << "SEQ_A" + esc + "]0;payload" + bel + bel + "SEQ_B" << 1 << QStringList{qsl("SEQ_A\aSEQ_B")};
+        QTest::newRow("introducer inside a sequence, BEL, then a bell") << "SEQ_A" + esc + "]0;pay" + esc + "]load" + bel + "SEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_ASEQ_B\aSEQ_C")};
+        QTest::newRow("ESC and BEL inside a sequence, then a bell") << "SEQ_A" + esc + "]0;payload" + esc + bel + "SEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_ASEQ_B\aSEQ_C")};
+        QTest::newRow("ESC and BEL ending a sequence, then ] and a bell") << "SEQ_A" + esc + "]0;payload" + esc + bel + "]SEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_A]SEQ_B\aSEQ_C")};
+        QTest::newRow("backslash inside a sequence, BEL, then a bell") << "SEQ_A" + esc + "]0;pay\\load" + bel + "SEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_ASEQ_B\aSEQ_C")};
+        QTest::newRow("ESC, a byte and a backslash inside a sequence, BEL, then a bell")
+                << "SEQ_A" + esc + "]0;pay" + esc + "x\\load" + bel + "SEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_ASEQ_B\aSEQ_C")};
+        QTest::newRow("doubled ESC ahead of an ST, then a bell") << "SEQ_A" + esc + "]0;pay" + esc + esc + "\\SEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_ASEQ_B\aSEQ_C")};
+        QTest::newRow("CSI, then a bell") << "SEQ_A" + esc + "[1mSEQ_B" + bel + esc + "[0mSEQ_C" << 1 << QStringList{qsl("SEQ_ASEQ_B\aSEQ_C")};
+        QTest::newRow("character set designation, then a bell") << "SEQ_A" + esc + "(B" + bel + "SEQ_B" << 1 << QStringList{qsl("SEQ_A\aSEQ_B")};
+        QTest::newRow("character set designation naming ], then a bell") << "SEQ_A" + esc + "(]SEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_ASEQ_B\aSEQ_C")};
+        QTest::newRow("stray ESC, then a bell") << "SEQ_A" + esc + bel + "SEQ_B" << 1 << QStringList{qsl("SEQ_A\aSEQ_B")};
+        QTest::newRow("bell between ESC and ], then a bell") << "SEQ_A" + esc + bel + "]0;payload" + bel + "SEQ_B" << 2 << QStringList{qsl("SEQ_A\a]0;payload\aSEQ_B")};
+        QTest::newRow("carriage return between ESC and ]") << "SEQ_A" + esc + "\r]0;payload" + bel + "SEQ_B" << 0 << QStringList{qsl("SEQ_ASEQ_B")};
+        QTest::newRow("NUL between ESC and ]") << "SEQ_A" + esc + '\0' + "]0;payload" + bel + "SEQ_B" << 0 << QStringList{qsl("SEQ_ASEQ_B")};
+        QTest::newRow("telnet command between ESC and ]") << "SEQ_A" + esc + iacNop + "]0;payload" + bel + "SEQ_B" << 0 << QStringList{qsl("SEQ_ASEQ_B")};
+        QTest::newRow("carriage return between ESC and \\, then a bell") << "SEQ_A" + esc + "]0;payload" + esc + "\r\\SEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_ASEQ_B\aSEQ_C")};
+        QTest::newRow("NUL between ESC and \\, then a bell") << "SEQ_A" + esc + "]0;payload" + esc + '\0' + "\\SEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_ASEQ_B\aSEQ_C")};
+        QTest::newRow("unterminated sequence ended by its line, then a bell")
+                << "SEQ_A" + esc + "]8;;http://example.com\r\nSEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_A"), qsl("SEQ_B\aSEQ_C")};
+        QTest::newRow("unterminated sequence ended by EOT, then a bell") << "SEQ_A" + esc + "]0;payload\x04SEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_A"), qsl("SEQ_B\aSEQ_C")};
+    }
+
+    void bellsAroundStringSequences()
+    {
+        QFETCH(QByteArray, text);
+        QFETCH(int, bells);
+        QFETCH(QStringList, lines);
+        QSignalSpy bellSpy(&mpHost->mTelnet, &cTelnet::signal_bell);
+        QByteArray data = "\r\n" + text + "\r\n";
+
+        mpHost->mTelnet.processSocketData(data.data(), data.size(), true);
+
+        QCOMPARE(bellSpy.count(), bells);
+        QCOMPARE(linesFrom(qsl("SEQ_")), lines + QStringList{QString()});
+    }
+
+    // A prompt's GA or EOR ends its line, and with it a sequence left open in
+    // that line, whether it marks a prompt or, forced off, ends the line with a
+    // newline. So does the 0xff of an escaped IAC, which TBuffer takes for the
+    // end of a prompt as well.
+    void stringSequenceEndsWithItsPromptLine_data()
+    {
+        QTest::addColumn<QByteArray>("ending");
+        QTest::addColumn<bool>("gaForcedOff");
+
+        QTest::newRow("GA") << QByteArray() + TN_IAC + TN_GA << false;
+        QTest::newRow("EOR") << QByteArray() + TN_IAC + TN_EOR << false;
+        QTest::newRow("GA forced off") << QByteArray() + TN_IAC + TN_GA << true;
+        QTest::newRow("EOR forced off") << QByteArray() + TN_IAC + TN_EOR << true;
+        QTest::newRow("escaped IAC") << QByteArray() + TN_IAC + TN_IAC << false;
+    }
+
+    void stringSequenceEndsWithItsPromptLine()
+    {
+        QFETCH(QByteArray, ending);
+        QFETCH(bool, gaForcedOff);
+        const bool savedForceGaOff = mpHost->mTelnet.mFORCE_GA_OFF;
+        auto restoreFlag = qScopeGuard([this, savedForceGaOff]() {
+            mpHost->mTelnet.mFORCE_GA_OFF = savedForceGaOff;
+        });
+        mpHost->mTelnet.mFORCE_GA_OFF = gaForcedOff;
+        QSignalSpy bells(&mpHost->mTelnet, &cTelnet::signal_bell);
+        QByteArray data = QByteArrayLiteral("\r\nSEQ_P\x1b]8;;http://example.com") + ending + "SEQ_Q\aSEQ_R\r\n";
+
+        mpHost->mTelnet.processSocketData(data.data(), data.size(), true);
+
+        QCOMPARE(bells.count(), 1);
+        QCOMPARE(linesFrom(qsl("SEQ_")), (QStringList{qsl("SEQ_P"), qsl("SEQ_Q\aSEQ_R"), QString()}));
+    }
+
+    // The same endings in a replay chunk, with the BEL left for the game's next
+    // read, as a replay rings no bell of its own
+    void replayedStringSequenceEndsWithItsPromptLine_data() { stringSequenceEndsWithItsPromptLine_data(); }
+
+    void replayedStringSequenceEndsWithItsPromptLine()
+    {
+        QFETCH(QByteArray, ending);
+        QFETCH(bool, gaForcedOff);
+        cTelnet& telnet = mpHost->mTelnet;
+        const bool savedForceGaOff = telnet.mFORCE_GA_OFF;
+        auto restoreFlag = qScopeGuard([&telnet, savedForceGaOff]() {
+            telnet.mFORCE_GA_OFF = savedForceGaOff;
+        });
+        telnet.mFORCE_GA_OFF = gaForcedOff;
+        telnet.mGA_Driver = true;
+        QSignalSpy bells(&telnet, &cTelnet::signal_bell);
+        QByteArray bell = QByteArrayLiteral("\aSEQ_R\r\n");
+
+        feedReplayChunk(QByteArrayLiteral("\r\nSEQ_P\x1b]8;;http://example.com") + ending + "SEQ_Q");
+        telnet.processSocketData(bell.data(), bell.size(), true);
+
+        QCOMPARE(bells.count(), 1);
+        QCOMPARE(linesFrom(qsl("SEQ_")), (QStringList{qsl("SEQ_P"), qsl("SEQ_Q\aSEQ_R"), QString()}));
+    }
+
+    // A sequence split between reads at any byte, the one between the ESC and
+    // the byte after it included, ends where it would in one read. The line has
+    // a sequence ended by BEL, one ended by ST and a bell after them, which only
+    // rings if the ST, split or not, was taken for the end of its sequence.
+    void stringSequenceSplitBetweenReadsEndsAsInOneRead()
+    {
+        QSignalSpy bells(&mpHost->mTelnet, &cTelnet::signal_bell);
+        const QByteArray line = QByteArrayLiteral("\r\nSPLIT_A\x1b]8;;http://example.com\aSPLIT_LINK\x1b]8;;\x1b\\SPLIT_B\aSPLIT_C\r\n");
+        int lineCount = 0;
+
+        for (qsizetype at = 1; at < line.size(); ++at) {
+            QByteArray first = line.first(at);
+            QByteArray second = line.sliced(at);
+            mpHost->mTelnet.processSocketData(first.data(), first.size(), true);
+            mpHost->mTelnet.processSocketData(second.data(), second.size(), true);
+            ++lineCount;
+            QCOMPARE(bells.count(), lineCount);
+        }
+        // and every byte a read of its own
+        for (const char ch : line) {
+            QByteArray read(1, ch);
+            mpHost->mTelnet.processSocketData(read.data(), read.size(), true);
+        }
+        ++lineCount;
+
+        QCOMPARE(bells.count(), lineCount);
+        QCOMPARE(linesContaining(qsl("SPLIT_")), QStringList(lineCount, qsl("SPLIT_ASPLIT_LINKSPLIT_B\aSPLIT_C")));
+    }
+
+    // A connection boundary drops a sequence left open, in TBuffer and in
+    // cTelnet alike, so the next connection's first BEL rings even with no line
+    // end ahead of it. With mGA_Driver set the text is posted as it arrives, so
+    // TBuffer has the sequence open too.
+    void stringSequenceLeftOpenByTheLastConnectionDoesNotSwallowABell()
+    {
+        cTelnet& telnet = mpHost->mTelnet;
+        telnet.mGA_Driver = true;
+        QSignalSpy bells(&telnet, &cTelnet::signal_bell);
+        QByteArray before = QByteArrayLiteral("\r\nSEQ_OLD\x1b]8;;http://example.com");
+        QByteArray after = QByteArrayLiteral("SEQ_NEW\aSEQ_NEXT\r\n");
+
+        telnet.processSocketData(before.data(), before.size(), true);
+        telnet.reset();
+        telnet.processSocketData(after.data(), after.size(), true);
+
+        QCOMPARE(bells.count(), 1);
+        QCOMPARE(linesContaining(qsl("SEQ_NEW")), QStringList{qsl("SEQ_OLDSEQ_NEW\aSEQ_NEXT")});
+    }
+
+    // A replay's text goes through the same TBuffer state as the game's, so a
+    // replay chunk can end a sequence the game left open, and open one that the
+    // game's next BEL ends.
+    void stringSequenceIsTrackedThroughAReplayChunk()
+    {
+        cTelnet& telnet = mpHost->mTelnet;
+        telnet.mGA_Driver = true;
+        QSignalSpy bells(&telnet, &cTelnet::signal_bell);
+        QByteArray opened = QByteArrayLiteral("\r\nRPL_A\x1b]8;;http://example.com");
+        QByteArray bell = QByteArrayLiteral("RPL_C\aRPL_D\r\n");
+        QByteArray terminator = QByteArrayLiteral("\aRPL_F\r\n");
+
+        telnet.processSocketData(opened.data(), opened.size(), true);
+        feedReplayChunk(QByteArrayLiteral("\aRPL_B\r\n"));
+        telnet.processSocketData(bell.data(), bell.size(), true);
+        QCOMPARE(bells.count(), 1);
+
+        feedReplayChunk(QByteArrayLiteral("RPL_E\x1b]8;;http://example.com"));
+        telnet.processSocketData(terminator.data(), terminator.size(), true);
+
+        QCOMPARE(bells.count(), 1);
+        QCOMPARE(linesFrom(qsl("RPL_A")), (QStringList{qsl("RPL_ARPL_B"), qsl("RPL_C\aRPL_D"), qsl("RPL_ERPL_F"), QString()}));
+    }
+
+    // A replayed BEL ends a sequence the game left open on its own, with no
+    // line end after it in the chunk, so the game's next BEL rings.
+    void stringSequenceEndedByAReplayedBelDoesNotSwallowABell()
+    {
+        cTelnet& telnet = mpHost->mTelnet;
+        telnet.mGA_Driver = true;
+        QSignalSpy bells(&telnet, &cTelnet::signal_bell);
+        QByteArray opened = QByteArrayLiteral("\r\nRPL_G\x1b]8;;http://example.com");
+        QByteArray bell = QByteArrayLiteral("RPL_I\aRPL_J\r\n");
+
+        telnet.processSocketData(opened.data(), opened.size(), true);
+        feedReplayChunk(QByteArrayLiteral("\aRPL_H"));
+        telnet.processSocketData(bell.data(), bell.size(), true);
+
+        QCOMPARE(bells.count(), 1);
+        QCOMPARE(linesFrom(qsl("RPL_G")), (QStringList{qsl("RPL_GRPL_HRPL_I\aRPL_J"), QString()}));
+    }
+
+    // A replay shows what was received before, so a bell in it does not alert
+    // the player again
+    void replayedBellDoesNotRing()
+    {
+        QSignalSpy bells(&mpHost->mTelnet, &cTelnet::signal_bell);
+
+        feedReplayChunk(QByteArrayLiteral("\r\nRPL_X\aRPL_Y\r\n"));
+
+        QCOMPARE(bells.count(), 0);
+        QCOMPARE(linesContaining(qsl("RPL_X")), QStringList{qsl("RPL_X\aRPL_Y")});
     }
 
     void telnetCommandInsideTextIsTakenOutOfIt()

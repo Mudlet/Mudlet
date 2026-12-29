@@ -279,8 +279,7 @@ private slots:
     QVERIFY2(mpHost, "Could not create the test profile - see the warning above "
                      "for the step that timed out.");
 
-    QSignalSpy spy2(&(mpHost->mTelnet), &cTelnet::signal_connected);
-    if (!spy2.wait(5s)) {
+    if (!TestProfile::waitForConnection(mpHost)) {
       QFAIL("Could not connect with the host.");
     }
   }
@@ -3617,6 +3616,8 @@ private slots:
       }
     });
     QVERIFY2(mpHost->caretEnabled(), "opening the menu took the player out of caret mode");
+    // X11 names the main window as the focus window again once the menu is up
+    emit qApp->focusWindowChanged(pane->window()->windowHandle());
 
     // Through the window, as a real key arrives: caret mode's keyboard grab would otherwise beat the menu to it
     const int caretLine = pane->mCaretLine;

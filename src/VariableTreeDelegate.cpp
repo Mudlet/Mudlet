@@ -23,11 +23,13 @@
 #include "EditorTreeRowMetrics.h"
 #include "TTreeWidget.h"
 #include "TVar.h"
+#include "VarUnit.h"
 #include "uiDesign.h"
 #include "utils.h"
 
 #include <QApplication>
 #include <QHelpEvent>
+#include <QKeyEvent>
 #include <QPainter>
 #include <QStyle>
 #include <QStyleOptionViewItem>
@@ -107,6 +109,14 @@ QString VariableTreeDelegate::variablePreview(TVar* pVar)
         // Not translated: true and false are values, not descriptions of one
         return pVar->getValue();
     case LUA_TTABLE: {
+        if (pVar->sameTableAs) {
+            //: Shown at the trailing edge of a row in the editor's Variables view for a table member that holds the table it sits in or one enclosing that, such as t.self = t. %1 is that table's dotted path, such as t or t.inner.
+            return tr("same table as %1").arg(VarUnit::shortVarPath(pVar->sameTableAs));
+        }
+        if (pVar->contentsUnread) {
+            //: Shown at the trailing edge of a row in the editor's Variables view for a table nested so deep inside other tables that its contents were not read.
+            return tr("too deep to read");
+        }
         // A bare count, in no language: "keys" against "items" read as two kinds of table
         const qsizetype members = pVar->getChildren(false).size();
         return members ? qsl("(%1)").arg(members) : QString();
@@ -214,6 +224,22 @@ void VariableTreeDelegate::dotAboutToBePressed(const QModelIndex& index)
 void VariableTreeDelegate::dotPressed()
 {
     emit keptToggleRequested(mKeptWhenPressed);
+}
+
+// Handed on, Space would reach QStyledItemDelegate, which sets the box's state straight on the row without what the
+// editor does for a click on it
+bool VariableTreeDelegate::editorEvent(QEvent* pEvent, QAbstractItemModel* pModel, const QStyleOptionViewItem& option, const QModelIndex& index)
+{
+    if (pEvent->type() == QEvent::KeyPress) {
+        const int key = static_cast<QKeyEvent*>(pEvent)->key();
+        const Qt::ItemFlags flags = index.flags();
+        if ((key == Qt::Key_Space || key == Qt::Key_Select) && (flags & Qt::ItemIsUserCheckable) && (flags & Qt::ItemIsEnabled) && index.data(Qt::CheckStateRole).isValid()) {
+            dotAboutToBePressed(index);
+            dotPressed();
+            return true;
+        }
+    }
+    return EditorTreeRowDelegate::editorEvent(pEvent, pModel, option, index);
 }
 
 QString VariableTreeDelegate::displayNameFor(const QModelIndex& index) const

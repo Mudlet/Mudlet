@@ -13,6 +13,23 @@ describe("getMainWindowInfo", function()
     return ("%s/%s/%s"):format(info.widthClass, info.heightClass, info.orientation)
   end
 
+  -- A resize reaches the window when the window system gets round to it, which
+  -- on a busy macOS runner can be well after any fixed wait
+  local function waitFor(done)
+    local deadline = getEpoch() + 10
+    while not done() and getEpoch() < deadline do
+      pumpEvents(20)
+    end
+    return done()
+  end
+
+  local function classesAre(widthClass, heightClass)
+    return function()
+      local info = getMainWindowInfo()
+      return info.widthClass == widthClass and info.heightClass == heightClass
+    end
+  end
+
   it("describes the main window", function()
     local info = getMainWindowInfo()
     assert.is_table(info)
@@ -41,17 +58,20 @@ describe("getMainWindowInfo", function()
     assert.are.same({ width / info.pixelScale, height / info.pixelScale }, { info.width, info.height })
   end)
 
+  -- These change the width class, not the height class: a CI runner's screen is
+  -- too short for an expanded height, and the window manager clamps the window
+  -- back down a moment after Qt reports the size asked for
   describe("sysMainWindowClassChanged", function()
     local restoreWidth, restoreHeight
     local heard, handlers
 
     setup(function()
       local width, height = getMainWindowSize()
-      assert.is_true(setMainWindowSize(1000, 1400))
-      pumpEvents(100)
+      assert.is_true(setMainWindowSize(1000, 700))
+      waitFor(classesAre("expanded", "medium"))
       local innerWidth, innerHeight = getMainWindowSize()
       -- setMainWindowSize() sizes the whole window and getMainWindowSize() the console in it
-      restoreWidth, restoreHeight = width + 1000 - innerWidth, height + 1400 - innerHeight
+      restoreWidth, restoreHeight = width + 1000 - innerWidth, height + 700 - innerHeight
     end)
 
     teardown(function()
@@ -80,18 +100,32 @@ describe("getMainWindowInfo", function()
     end)
 
     it("is raised once, after the resize, when a class changes", function()
-      setMainWindowSize(1000, 1400)
+      setMainWindowSize(1000, 700)
+      assert.is_true(waitFor(classesAre("expanded", "medium")), "the main window never settled at 1000x700")
       pumpEvents(100)
       local before = kind(getMainWindowInfo())
       heard = {}
 
-      setMainWindowSize(1000, 700)
+      local function raisedAt()
+        for i, name in ipairs(heard) do
+          if name == "class(0)" then
+            return i
+          end
+        end
+      end
+
+      setMainWindowSize(700, 700)
+      waitFor(raisedAt)
+      -- Long enough for a second, wrong, raise to land
       pumpEvents(100)
 
       local after = kind(getMainWindowInfo())
       assert.is_not.equals(before, after, "the resize left the main window in the same classes")
-      assert.equals("class(0)", heard[#heard], table.concat(heard, " "))
-      assert.equals("resize", heard[#heard - 1], table.concat(heard, " "))
+      local at = raisedAt()
+      assert.is_not_nil(at, table.concat(heard, " "))
+      -- The layout can settle over more than one resize (on macOS the narrower
+      -- window takes a second), so further resizes may follow the raise
+      assert.equals("resize", heard[at - 1], table.concat(heard, " "))
       local raised = 0
       for _, name in ipairs(heard) do
         raised = raised + (name == "class(0)" and 1 or 0)
@@ -101,11 +135,13 @@ describe("getMainWindowInfo", function()
 
     it("is not raised for a resize within the same classes", function()
       setMainWindowSize(1000, 700)
+      assert.is_true(waitFor(classesAre("expanded", "medium")), "the main window never settled at 1000x700")
       pumpEvents(100)
       local before = kind(getMainWindowInfo())
       heard = {}
 
       setMainWindowSize(1040, 730)
+      waitFor(function() return #heard > 0 end)
       pumpEvents(100)
 
       assert.equals(before, kind(getMainWindowInfo()))

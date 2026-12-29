@@ -178,6 +178,9 @@ public:
     // profile opened or reset afterwards. Given again for a name, it replaces the earlier one; with no name or no
     // function it is refused. docs/headless.md lists the modules Mudlet itself requires.
     static void preloadLuaModule(const QByteArray& name, int (*open)(lua_State*));
+    // Whether the app draws a phone layout, leaving out the interface of each package whose config.lua does not
+    // declare mobile = [[yes]]. Every profile's scripts read it as getConfig("mobileLayout"); false unless set.
+    static void setMobileLayout(bool mobile);
     // Starts getting the built-in Lua files ready (docs/headless.md) on a thread of Qt's pool, the work the first
     // profile to load otherwise does: up to a few hundred milliseconds on a phone's first run after an install. For an
     // app with time to spare before a profile opens, once the application's name is set; a profile that loads
@@ -552,7 +555,8 @@ public:
     // A key pressed as on the GUI's input line, which offers it to the profile's key bindings where that line
     // would: the first that matches runs, or each one when the profile runs them all. The key and modifiers are
     // those of Qt's key event, which a binding must match exactly, so a key on the keypad carries
-    // Qt::KeypadModifier. The binding's script runs before this returns, as an alias does for submit(), and what
+    // Qt::KeypadModifier. Headless input has no native key code and does not apply the macOS GUI's arrow fallback.
+    // The binding's script runs before this returns, as an alias does for submit(), and what
     // it sends goes then. bindingRan: a binding took it. noBinding: none did, and the app does what the GUI's
     // line does then, as type it. keyKept: the GUI's line keeps the key for itself, as Return, Up or a keypad
     // Enter no binding took, or while hidden input is wanted its box does, typing a printable key into the
@@ -1628,9 +1632,10 @@ signals:
     // consoleWrapChanged, with both colours as they are then.
     void consoleColorsChanged(const QString& profile, const QColor& foreground, const QColor& background);
     // The lag the GUI's latency box shows, paced as it is to once every 16ms, and only when the box's text, to the
-    // millisecond, would change: the network's, from a command sent to the game's reply, while the game marks its
-    // prompts with GA or EOR, otherwise none, where the box shows "<no GA>"; and how long the game's last text took
-    // to process, its triggers included. From the event loop.
+    // millisecond, would change: the network's round trip, from the operating system's figure for the connection, or where
+    // there is none - through a proxy or an app's transport - from a command sent to the game's reply while the
+    // game's prompts end with GA or EOR, otherwise none, where the box shows "<no GA>"; and how long the game's last text
+    // took to process, its triggers included. From the event loop.
     void latencyChanged(const QString& profile, std::optional<double> networkSeconds, double processingSeconds);
     // The profile began connecting to the game, as it starts or reconnects, where the GUI marks its tab as
     // connecting; connected or disconnected follows, or the profile closes. From the event loop

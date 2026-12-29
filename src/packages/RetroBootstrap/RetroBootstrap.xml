@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE MudletPackage>
+<MudletPackage version="1.001">
+<ScriptPackage>
+<Script isActive="yes" isFolder="no">
+<name>RetroBootstrap</name>
+<packageName></packageName>
+<script>-- RetroBootstrap: installs the RetroMUD mapper and GUI if they are missing.
+-- Runs each time the profile opens, so a failed download is tried again.
+-- Updates are the mapper's job. Uninstall RetroBootstrap to stop reinstalls.
+local BASE = "https://github.com/Mudlet/mudlet-package-repository/raw/refs/heads/main/packages/"
+
+local function missing(name)
+  return (getPackageInfo(name, "version") or "") == ""
+end
+
+-- after the preinstall list is done, not in the middle of it
+tempTimer(0, function()
+  for _, name in ipairs({ "retromud-mapper", "retromud-gui" }) do
+    if missing(name) then
+      installPackage(BASE .. name .. ".mpackage")
+    end
+  end
+end)
+</script>
+<eventHandlerList />
+</Script>
+</ScriptPackage>
+</MudletPackage>

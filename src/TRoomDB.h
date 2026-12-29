@@ -4,8 +4,7 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
- *   Copyright (C) 2015-2016, 2022 by Stephen Lyons                        *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2015-2016, 2022 by Stephen Lyons - slysven1@pm.me       *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -25,8 +24,11 @@
 
 
 #include <QHash>
+#include <QList>
 #include <QMap>
 #include <QString>
+
+#include <optional>
 
 #include "utils.h"
 
@@ -66,6 +68,26 @@ public:
     bool addArea(int id, QString name);
     bool addArea(TArea*, const int, const QString&);
     bool setAreaName(int areaID, QString name);
+
+    enum class AreaParentResult { Changed, Unchanged, NoSuchArea, NoSuchParent, OwnParent, ParentInside, DefaultAreaAsParent, DefaultAreaNested };
+    // Nests an area in another, or puts it back at the top level for std::nullopt; raises sysAreaParentChanged
+    // on a change. Either area may so far have only a name
+    AreaParentResult setAreaParent(int areaId, std::optional<int> parentId);
+    // std::nullopt at the top level, and for a parent that no longer exists
+    std::optional<int> getAreaParent(int areaId) const;
+    // Sorted by ID; with recursive, each child is followed by its own subtree. std::nullopt lists the top level
+    QList<int> getAreaChildren(std::optional<int> areaId, bool recursive) const;
+    struct AreaListEntry
+    {
+        int areaId = 0;
+        // 0 at the top level
+        int depth = 0;
+        int parentId = 0;
+        bool hasChildren = false;
+    };
+    // The order the area selectors list areas in: each parent before its children, every level sorted by name
+    // ignoring case, then by ID
+    QList<AreaListEntry> areasInListOrder(bool showDefaultArea) const;
     const QList<TRoom*> getRoomPtrList() const;
     const QList<TArea*> getAreaPtrList() const;
     const QHash<int, TRoom*>& getRoomMap() const { return rooms; }
@@ -80,6 +102,18 @@ public:
     // full copy of every area name just to scan it once.
     bool hasAreaName(const QString& name) const;
     QString unusedUnnamedAreaName() const;
+    // Gives the children of an area about to go to that area's own parent; returns them, sorted by ID
+    QList<int> reparentChildrenOf(int areaId);
+    // Sets isZone from whether any area is nested in this one; nothing for an area that so far only has a name
+    void updateIsZone(int areaId);
+    // After a whole map is read in: isZone follows from the zoneAreaRefs, so it is worked out rather than trusted
+    void updateAllIsZone();
+    // After a whole map is read in, before updateAllIsZone(): clears a parent that is not in the map or is the area
+    // itself, and cuts a loop of parents
+    void repairAreaParents();
+    // For a binary map: an older Mudlet deletes a parent without clearing its children's zoneAreaRef, and an area
+    // made later can take the parent's ID; that one was never marked as a zone, so the children are not nested in it
+    void dropParentsThatAreNoZone();
     void updateEntranceMap(TRoom*, bool isMapLoading = false);
     void updateEntranceMap(int);
     const QMultiHash<int, int>& getEntranceHash() const { return entranceMap; }
@@ -100,6 +134,8 @@ public:
     bool addRoom(int id, TRoom* pR, bool isMapLoading = false);
     int getAreaID(TArea* pA);
     void restoreAreaMap(QDataStream&);
+    // Taken by value as it replaces areaNamesMap, which a caller may pass
+    void restoreAreaNames(QMap<int, QString>);
     void restoreSingleArea(int, TArea*);
     bool restoreSingleRoom(int, TRoom*);
     qreal get2DMapZoom(const int areaId) const;
@@ -127,6 +163,12 @@ private:
     void deleteDisplacedArea(int, TArea*);
     bool __removeRoom(int id);
     void setAreaRooms(int, const QSet<int>&); // Used by XMLImport to fix rooms data after import
+    // Appends areaId and everything nested in it to subtree, skipping areas already in listed
+    static void appendAreaSubtree(int areaId, const QHash<int, QList<int>>& childrenOf, QList<int>& subtree, QSet<int>& listed);
+    // After an area is gone: its parent may have lost its last child, and each of its children moved up a level
+    void afterAreaRemoved(int areaId, std::optional<int> parentId, const QList<int>& movedChildren);
+    // Static, as a handler may delete the database that raised it
+    static void raiseAreaParentChanged(TMap*, int areaId, std::optional<int> oldParentId, std::optional<int> newParentId);
 
     QHash<int, TRoom*> rooms;
     QMultiHash<int, int> entranceMap; // key is exit target, value is exit source

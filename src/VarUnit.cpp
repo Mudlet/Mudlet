@@ -232,10 +232,6 @@ void VarUnit::releaseAnchorSlot(int slot)
 }
 
 
-// A name on its own cannot say whether it is a dotted root's or a member path's,
-// so this overload cannot make the distinction the TVar one does. It is only
-// asked about the names in savedVars (Host::hideMudletsVariables()), which a
-// dotted root can no longer get into - see addSavedVar().
 bool VarUnit::hiddenOnlyByUser(TVar* var)
 {
     if (var->pValue && hiddenTables.contains(var->pValue) && hiddenTableStillAlive(var->pValue)) {
@@ -245,6 +241,8 @@ bool VarUnit::hiddenOnlyByUser(TVar* var)
     return hiddenByUser.contains(fullName) && !hidden.contains(fullName);
 }
 
+// A name on its own cannot say whether it is a dotted root's or a member path's,
+// so this overload cannot make the distinction the TVar one does
 bool VarUnit::isHidden(const QString& fullname)
 {
     if (fullname == QLatin1String("_G")) { // we never hide global
@@ -276,7 +274,7 @@ bool VarUnit::pointerSeen(const void* pointer) const
 
 bool VarUnit::shouldSave(TVar* var)
 {
-    if (var->getValueType() == 6 || var->isReference()) {
+    if (var->getValueType() == 6 || var->isReference() || var->sameTableAs) {
         return false;
     }
 
@@ -307,6 +305,10 @@ int VarUnit::countTableItems(TVar* var, const int limit)
         if (child->aliasCopy) {
             continue;
         }
+        // shown only, never saved
+        if (child->sameTableAs) {
+            continue;
+        }
         count++;
         if (child->getValueType() == LUA_TTABLE) {
             count += countTableItems(child, limit - count);
@@ -321,6 +323,13 @@ int VarUnit::countTableItems(TVar* var, const int limit)
 
 QString VarUnit::getUnsaveableReason(TVar* var)
 {
+    if (var->sameTableAs) {
+        //: Tooltip on a row in the editor's Variables view for a table member that holds the table it sits in or one enclosing that, such as t.self = t. %1 is that table's dotted path, such as t or t.inner.
+        return tr("This is the table %1 again, which holds this member, so its contents are listed there and not repeated here. "
+                  "A profile save leaves this member out.")
+                .arg(shortVarPath(var->sameTableAs).toHtmlEscaped());
+    }
+
     if (var->getValueType() == LUA_TFUNCTION) {
         //: Tooltip explaining why a Lua function cannot be saved
         return tr("Lua functions cannot be saved.");
@@ -387,6 +396,53 @@ QString VarUnit::shortVarPath(TVar* var)
     return path;
 }
 
+// A member's key, escaped so that its text cannot read as another member's: a dot in the key itself becomes "\.",
+// and a string that reads as a number or a boolean gets a "\" in front
+QString VarUnit::savedPathPart(const QString& name, const int keyType)
+{
+    QString part = name;
+    part.replace(QLatin1Char('\\'), qsl("\\\\")).replace(QLatin1Char('.'), qsl("\\."));
+    if (keyType == LUA_TSTRING) {
+        bool readsAsNumber = false;
+        name.toDouble(&readsAsNumber);
+        if (readsAsNumber || name == qsl("true") || name == qsl("false")) {
+            part.prepend(QLatin1Char('\\'));
+        }
+    }
+    return part;
+}
+
+static bool isTableMember(TVar* var)
+{
+    TVar* pParent = var ? var->getParent() : nullptr;
+    return pParent && pParent->getName() != qsl("_G");
+}
+
+QString VarUnit::savedPath(TVar* var)
+{
+    if (!isTableMember(var)) {
+        return shortVarPath(var);
+    }
+    return savedPath(var->getParent()) + QLatin1Char('.') + savedPathPart(var->getName(), var->getKeyType());
+}
+
+QString VarUnit::shortPathOfSavedPath(const QString& path)
+{
+    // The first part is a global's name, which is never escaped
+    const qsizetype dot = path.indexOf(QLatin1Char('.'));
+    if (dot == -1 || path.indexOf(QLatin1Char('\\'), dot) == -1) {
+        return path;
+    }
+    QString shortPath = path.left(dot);
+    for (qsizetype i = dot; i < path.size(); ++i) {
+        if (path.at(i) == QLatin1Char('\\') && i + 1 < path.size()) {
+            ++i;
+        }
+        shortPath.append(path.at(i));
+    }
+    return shortPath;
+}
+
 void VarUnit::addVariable(TVar* var)
 {
     if (var->hidden) {
@@ -431,15 +487,15 @@ void VarUnit::removeHidden(const QString& name)
 }
 
 // The exact names the rename moves: the variable's own and its real
-// descendants', read off the tree rather than matched as string prefixes. A
-// sibling whose own key holds a dot ("a.b" beside member "a") joins to the very
-// path a descendant of "a" would have, and a prefix rule would drag that
-// sibling's marks onto a name nothing has.
-static void collectRenamedPaths(TVar* var, const QString& oldPath, const QString& newPath, QHash<QString, QString>& renames)
+// descendants', read off the tree rather than matched as string prefixes. Hidden
+// names are not escaped, so a sibling keyed "a.b" reads like a member of "a",
+// and a prefix rule would move its marks too.
+static void collectRenamedPaths(TVar* var, const QString& oldPath, const QString& newPath, const bool savedPaths, QHash<QString, QString>& renames)
 {
     renames.insert(oldPath, newPath);
     for (TVar* child : var->getChildren(false)) {
-        collectRenamedPaths(child, oldPath + QLatin1Char('.') + child->getName(), newPath + QLatin1Char('.') + child->getName(), renames);
+        const QString part = QLatin1Char('.') + (savedPaths ? VarUnit::savedPathPart(child->getName(), child->getKeyType()) : child->getName());
+        collectRenamedPaths(child, oldPath + part, newPath + part, savedPaths, renames);
     }
 }
 
@@ -452,21 +508,49 @@ static void renameNameKeyedEntries(QSet<QString>& names, const QHash<QString, QS
     }
 }
 
+// Inserted only once every name is read, so a new name that starts with the old
+// path is not renamed a second time
+static void renameByPrefix(QSet<QString>& names, const QString& oldPath, const QString& newPath)
+{
+    const QString oldPrefix = oldPath + QLatin1Char('.');
+    QStringList renamed;
+    names.removeIf([&oldPath, &oldPrefix, &newPath, &renamed](const QString& name) {
+        if (name != oldPath && !name.startsWith(oldPrefix)) {
+            return false;
+        }
+        renamed.append(newPath + name.mid(oldPath.size()));
+        return true;
+    });
+    for (const QString& name : std::as_const(renamed)) {
+        names.insert(name);
+    }
+}
+
 // Everything name-keyed this unit remembers about a variable it remembers by the
 // dotted name the tree gave it, so a rename has to take those memberships with
-// it. Left behind, a saved or hidden mark keeps answering for the old name, and
-// catches whichever unrelated variable is born under it next; the renamed
-// variable meanwhile loses the mark the user put on it. Renaming a table moves
-// what is remembered about its members as well - exactly its members, walked
-// from the tree, so an entry that merely reads like a member's path stays put.
+// it. Left behind, a saved, left-out or hidden mark keeps answering for the old
+// name, and catches whichever unrelated variable is born under it next; the
+// renamed variable meanwhile loses the mark the user put on it. Renaming a table
+// moves what is remembered about its members as well - exactly its members,
+// walked from the tree, so an entry that merely reads like a member's path stays
+// put. The left-out list goes by prefix instead: a left-out member is not saved,
+// so after a reload it has no TVar to walk until a script makes it again.
 void VarUnit::renameVariableBookkeeping(TVar* var, const QString& oldFullName, const QString& newFullName)
 {
-    if (!var || oldFullName == newFullName || oldFullName.isEmpty() || newFullName.isEmpty()) {
+    if (!var || oldFullName.isEmpty() || newFullName.isEmpty()) {
+        return;
+    }
+    const QString oldSavedPath = savedPath(var);
+    const QString newSavedPath = isTableMember(var) ? savedPath(var->getParent()) + QLatin1Char('.') + savedPathPart(var->getNewName(), var->getNewKeyType()) : newFullName;
+    QHash<QString, QString> savedRenames;
+    collectRenamedPaths(var, oldSavedPath, newSavedPath, true, savedRenames);
+    renameNameKeyedEntries(savedVars, savedRenames);
+    renameByPrefix(leftOutVars, oldSavedPath, newSavedPath);
+    if (oldFullName == newFullName) {
         return;
     }
     QHash<QString, QString> renames;
-    collectRenamedPaths(var, oldFullName, newFullName, renames);
-    renameNameKeyedEntries(savedVars, renames);
+    collectRenamedPaths(var, oldFullName, newFullName, false, renames);
     renameNameKeyedEntries(hidden, renames);
     renameNameKeyedEntries(hiddenByUser, renames);
     // Only the name has changed: the tables are the same tables, so their
@@ -491,7 +575,7 @@ void VarUnit::addSavedVar(TVar* var)
         // the Variables view never offers this in the first place.
         return;
     }
-    const QString fullName = shortVarPath(var);
+    const QString fullName = savedPath(var);
     var->saved = true;
     savedVars.insert(fullName);
 }
@@ -504,7 +588,7 @@ void VarUnit::removeSavedVar(TVar* var)
         // clicking such a root's row in the Variables view used to do
         return;
     }
-    savedVars.remove(shortVarPath(var));
+    savedVars.remove(savedPath(var));
 }
 
 bool VarUnit::isSaved(TVar* var)
@@ -514,8 +598,61 @@ bool VarUnit::isSaved(TVar* var)
         // the member path, and addSavedVar() will not put such a root there
         return false;
     }
-    const QString fullName = shortVarPath(var);
+    const QString fullName = savedPath(var);
     return (savedVars.contains(fullName) || var->saved);
+}
+
+// Only a member has a table to be left out of; a global is written by its own entry or not at all, and one whose
+// name reads like a member's path must not mark that member
+void VarUnit::addLeftOut(TVar* var)
+{
+    if (isTableMember(var)) {
+        leftOutVars.insert(savedPath(var));
+    }
+}
+
+void VarUnit::removeLeftOut(TVar* var)
+{
+    if (isTableMember(var)) {
+        leftOutVars.remove(savedPath(var));
+    }
+}
+
+void VarUnit::removeLeftOutUnder(TVar* var)
+{
+    if (!var) {
+        return;
+    }
+    const QString prefix = savedPath(var) + QLatin1Char('.');
+    leftOutVars.removeIf([&prefix](const QString& name) {
+        return name.startsWith(prefix);
+    });
+}
+
+bool VarUnit::isLeftOut(TVar* var)
+{
+    return isTableMember(var) && leftOutVars.contains(savedPath(var));
+}
+
+// A member of a saved table is saved with it even without its own savedVars
+// entry: a missing entry cannot be told apart from a member a script added
+// after the table was marked saved, and those must not be silently dropped
+// (#9517). A member the user unticked is kept out by its name in leftOutVars
+// instead. The ride-along also skips Mudlet's own hidden internals and
+// unsaveable variables (functions, references, oversized tables), though not a
+// variable only the user hid, and it is off altogether for a variable the save
+// cannot carry whole, see XMLexport::writeVariablePackage(). A variable with its
+// own savedVars entry is written either way. The Variables view's boxes come
+// from this same test, so a box and the save cannot differ over what the
+// profile keeps.
+bool VarUnit::saveWrites(TVar* var, const bool insideSavedTable, const bool rideAlongAllowed)
+{
+    return isSaved(var) || (insideSavedTable && rideAlongAllowed && ridesAlong(var));
+}
+
+bool VarUnit::ridesAlong(TVar* var)
+{
+    return shouldSave(var) && !isLeftOut(var) && (!isHidden(var) || hiddenOnlyByUser(var));
 }
 
 bool VarUnit::varExists(TVar* var)

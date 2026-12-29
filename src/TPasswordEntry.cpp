@@ -28,12 +28,14 @@
 #include "TTabBar.h"
 #include "TTextEdit.h"
 #include "mudlet.h"
+#include "uiDesign.h"
 
 #include <QAction>
 #include <QClipboard>
 #include <QContextMenuEvent>
 #include <QKeyEvent>
 #include <QMenu>
+#include <QSplitter>
 #include <QStyleOptionFrame>
 #include <QTextCursor>
 #include <QTimer>
@@ -47,14 +49,7 @@ TPasswordEntry::TPasswordEntry(Host* pHost, TCommandLine* pCommandLine, QWidget*
 {
     setObjectName(qsl("passwordEntry_%1").arg(pHost->getName()));
     setFont(pCommandLine->font());
-    // The command line's palette sets its text colour after construction, so
-    // its placeholder colour is still derived from the default - black on a
-    // black command line
-    QPalette palette = pCommandLine->mRegularPalette;
-    QColor placeholderColor = palette.color(QPalette::Text);
-    placeholderColor.setAlpha(128);
-    palette.setColor(QPalette::PlaceholderText, placeholderColor);
-    setPalette(palette);
+    followCommandLineColours();
     // It lies over the command line, which has no frame either
     setFrame(false);
     // Top-aligned, so followRow() places the text rather than QLineEdit centring it a pixel off the row
@@ -181,10 +176,41 @@ void TPasswordEntry::submit()
     emit submitted();
 }
 
+void TPasswordEntry::followCommandLineColours()
+{
+    if (!mpCommandLine) {
+        return;
+    }
+    const QPalette& palette = mpCommandLine->mRegularPalette;
+    setPalette(palette);
+    // Under the console foot's sheet Qt paints a line edit's panel in the application's Base whatever its palette says.
+    // A sheet here would outrank a script's, so one naming QLineEdit above the box keeps it, as it keeps the foot's other
+    // fields; under the foot the walk starts above the splitter, whose sheet is Mudlet's and names QLineEdit too
+    TMainConsole* pConsole = mpHost ? mpHost->mainConsoleView() : nullptr;
+    QWidget* pSheetTarget = this;
+    if (pConsole && pConsole->commandSplitter && pConsole->commandSplitter->isAncestorOf(this)) {
+        pSheetTarget = pConsole->commandSplitter;
+    }
+    const QString sheet =
+            uiDesign::scriptSheetTakes(qsl("QLineEdit"), pSheetTarget)
+                    ? QString()
+                    : qsl("QLineEdit { background-color: %1; color: %2; placeholder-text-color: %3; }")
+                              .arg(uiDesign::rgba(palette.color(QPalette::Base)), uiDesign::rgba(palette.color(QPalette::Text)), uiDesign::rgba(palette.color(QPalette::PlaceholderText)));
+    // Setting it sends this box a StyleChange, which calls this again
+    if (sheet != styleSheet()) {
+        setStyleSheet(sheet);
+    }
+}
+
 bool TPasswordEntry::event(QEvent* event)
 {
     if (!mpHost || mpHost->isClosingDown() || !mpCommandLine) {
         return QLineEdit::event(event);
+    }
+
+    // StyleChange: Qt sends it when a sheet on the application or on any widget above the box changes
+    if (event->type() == QEvent::ParentChange || event->type() == QEvent::StyleChange) {
+        followCommandLineColours();
     }
 
     if (event->type() == QEvent::ShortcutOverride) {

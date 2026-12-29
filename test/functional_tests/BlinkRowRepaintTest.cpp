@@ -278,8 +278,7 @@ private:
         mpServer->setWelcomeMessage(fillerLines(80, QLatin1Char('X')));
         auto host = TestProfile::create(mpHostname, mpLocalhost, mpPort);
         QVERIFY2(host, "No active host available for the test.");
-        QSignalSpy connected(&(host->mTelnet), &cTelnet::signal_connected);
-        QVERIFY2(connected.wait(2s), "Could not connect with the host.");
+        QVERIFY2(TestProfile::waitForConnection(host), "Could not connect with the host.");
 
         QPointer<TMainConsole> console = host->mainConsoleView();
         QVERIFY(console);

@@ -1215,14 +1215,11 @@ end)
 describe("Tests the Client.GUI package offer", function()
 
   -- A game may send Client.GUI as JSON, or as the raw telnet form of a version
-  -- and a URL on two lines. Most offers here only have to reach the
-  -- downloader, so offerUrl() is one nothing answers: the harness's fixture
-  -- server 404s it when it started one, a closed port refuses it when it did not.
-  local httpPort = os.getenv("MUDLET_TEST_HTTP_PORT")
-
+  -- and a URL on two lines. Most offers here only have to reach the downloader,
+  -- so offerUrl() is a file that is not there. It is not an http: URL because a
+  -- WebAssembly build settles those only once the whole run is over.
   local function offerUrl(packageName)
-    local port = (httpPort and httpPort ~= "" and httpPort) or "1"
-    return "http://127.0.0.1:" .. port .. "/not-served/" .. packageName .. ".mpackage"
+    return "file:///mudlet-spec-not-served/" .. packageName .. ".mpackage"
   end
 
   local function displayedSince(mark)
@@ -1247,7 +1244,7 @@ describe("Tests the Client.GUI package offer", function()
     assert.is_true(ok, "start the suite with --offline, see the tests README - feedTelnet said: " .. tostring(msg))
     if downloadStarted(mark, packageName) then
       -- the download the offer started is this test's to finish: the next offer
-      -- aborts a reply still in flight, and the failure message would otherwise
+      -- waits for a reply still in flight, and the failure message would otherwise
       -- land in a later test's window
       local drained = false
       for _ = 1, 150 do
@@ -1268,23 +1265,29 @@ describe("Tests the Client.GUI package offer", function()
   end
 
   it("acts on a Client.GUI offer sent as raw telnet rather than JSON (#7704)", function()
+    local previousClient = gmcp.Client
+    finally(function() gmcp.Client = previousClient end)
     local mark = offerRawTelnetGui("RegressRawGui", "7704")
     assert.is_truthy(downloadStarted(mark, "RegressRawGui"), "the raw telnet offer never reached the downloader: " .. displayedSince(mark))
   end)
 
-  it("keeps a raw telnet Client.GUI out of the gmcp table (#7034)", function()
+  -- the raw form is not JSON, so handed to the decoder as it came it would log an error (#7034)
+  it("gives a raw telnet Client.GUI offer to gmcp.Client.GUI as JSON would", function()
     -- an earlier spec may have left a gmcp.Client of its own behind, which would
     -- answer for this one
     local previousClient = gmcp.Client
-    finally(function() gmcp.Client = previousClient end)
+    local seen
+    local handler = registerAnonymousEventHandler("gmcp.Client.GUI", function()
+      seen = { version = gmcp.Client.GUI.version, url = gmcp.Client.GUI.url }
+    end)
+    finally(function()
+      killAnonymousEventHandler(handler)
+      gmcp.Client = previousClient
+    end)
     gmcp.Client = nil
     local mark = offerRawTelnetGui("RegressRawGuiTable", "7034")
-    -- the gmcp.Client check below would be just as happy with an offer that was
-    -- ignored outright, so prove first that this one was acted on
     assert.is_truthy(downloadStarted(mark, "RegressRawGuiTable"), "the offer never reached the downloader")
-    -- gmcp.Client.GUI stays nil either way, because parseJSON creates the parent
-    -- table before it fails on the payload - only the parent tells the two apart
-    assert.is_nil(gmcp.Client, "the raw telnet offer was pushed into the gmcp table")
+    assert.are.same({ version = "7034", url = offerUrl("RegressRawGuiTable") }, seen, "a gmcp.Client.GUI handler could not read the raw telnet offer")
   end)
 
   it("acts on a JSON Client.GUI offer whose version is a number", function()
@@ -1319,6 +1322,20 @@ describe("Tests the Client.GUI package offer", function()
       servedGuiCleanups[index]()
       servedGuiCleanups[index] = nil
     end
+  end
+
+  -- writes content into the file and answers the file: URL a game would offer it at
+  local function writeServedGui(served, content)
+    local file = io.open(served, "wb")
+    assert.is_not_nil(file, "could not write " .. served)
+    file:write(content)
+    file:close()
+    local path = served:gsub("\\", "/"):gsub("[%%#%?%s]", function(character) return string.format("%%%02X", character:byte()) end)
+    -- A Windows path starts with its drive letter, which Qt would read as the URL's host
+    if path:sub(1, 1) ~= "/" then
+      path = "/" .. path
+    end
+    return "file://" .. path
   end
 
   -- serves content as name.xml from a file: URL, offers it as the game's
@@ -1367,16 +1384,7 @@ describe("Tests the Client.GUI package offer", function()
     if lfs.attributes(source, "mode") ~= "directory" then
       assert(lfs.mkdir(source))
     end
-    local file = io.open(served, "wb")
-    assert.is_not_nil(file, "could not write " .. served)
-    file:write(content)
-    file:close()
-    local path = served:gsub("\\", "/"):gsub("[%%#%?%s]", function(character) return string.format("%%%02X", character:byte()) end)
-    -- A Windows path starts with its drive letter, which Qt would read as the URL's host
-    if path:sub(1, 1) ~= "/" then
-      path = "/" .. path
-    end
-    local url = "file://" .. path
+    local url = writeServedGui(served, content)
 
     -- while a profile save runs, installPackage() postpones the install and
     -- answers true, and an upgrade cannot uninstall the old interface; it gives
@@ -1448,20 +1456,21 @@ describe("Tests the Client.GUI package offer", function()
     assert.is_falsy(downloadStarted(mark, name), displayedSince(mark))
   end)
 
+  -- a save postpones an install and refuses an uninstall, so each step waits one out first
+  local function waitForSaveToPass()
+    for _ = 1, 100 do
+      if installPackage("") == nil then
+        return
+      end
+      pumpEvents(50)
+    end
+  end
+
   -- the version recorded for an interface that has since been uninstalled
   -- belongs to no installed copy, so it must not stand for one installed later
   it("forgets the recorded Client.GUI version once that package is uninstalled", function()
     local name = "mudlet-spec-forgottengui"
     finally(cleanUpServedGuis)
-    -- a save postpones an install and refuses an uninstall, so each step waits one out first
-    local function waitForSaveToPass()
-      for _ = 1, 100 do
-        if installPackage("") == nil then
-          return
-        end
-        pumpEvents(50)
-      end
-    end
     local result = offerServedGui(name, minimalGuiPackage, "10662")
     assert.same({name}, result.guis)
     waitForSaveToPass()
@@ -1473,6 +1482,70 @@ describe("Tests the Client.GUI package offer", function()
 
     local mark = offerGui('{"version": "10662", "url": "' .. offerUrl(name) .. '"}', name)
     assert.is_truthy(shownSince(mark, "Upgrading the GUI to new version '10662'"), displayedSince(mark))
+  end)
+
+  -- a game whose interface keeps itself up to date from Lua offers it with
+  -- upgrade set to false, so an installed copy stays whatever version is offered
+  it("leaves an installed Client.GUI package alone when it is offered at another version with upgrade set to false", function()
+    local name = "mudlet-spec-noupgradegui"
+    finally(cleanUpServedGuis)
+    assert.same({name}, offerServedGui(name, minimalGuiPackage, "10664").guis)
+
+    local mark = offerGui('{"version": "10665", "url": "' .. offerUrl(name) .. '", "upgrade": false}', name)
+    assert.is_falsy(shownSince(mark, "Upgrading the GUI"), displayedSince(mark))
+    assert.is_falsy(downloadStarted(mark, name), displayedSince(mark))
+    assert.is_true(table.contains(getPackages(), name), "the installed interface was removed")
+    assert.is_false(gmcp.Client.GUI.upgrade, "the upgrade key did not reach the gmcp table")
+  end)
+
+  -- an interface that updates itself uninstalls and reinstalls itself, which
+  -- resets the recorded version, so only the upgrade key keeps the next offer
+  -- from replacing the updated copy
+  it("leaves a Client.GUI package that reinstalled itself alone when it is offered with upgrade set to false", function()
+    local name = "mudlet-spec-selfupdatedgui"
+    finally(cleanUpServedGuis)
+    local result = offerServedGui(name, minimalGuiPackage, "10666")
+    assert.same({name}, result.guis)
+    waitForSaveToPass()
+    assert.is_true(uninstallPackage(name), "the served interface could not be uninstalled")
+    waitForSaveToPass()
+    assert.is_true(installPackage(result.downloaded), "the interface could not be put back by hand")
+    waitForSaveToPass()
+    assert.is_true(table.contains(getPackages(), name), "the interface put back by hand was not registered")
+
+    local mark = offerGui('{"version": "10666", "url": "' .. offerUrl(name) .. '", "upgrade": false}', name)
+    assert.is_falsy(shownSince(mark, "Upgrading the GUI"), displayedSince(mark))
+    assert.is_falsy(downloadStarted(mark, name), displayedSince(mark))
+    assert.is_true(table.contains(getPackages(), name), "the interface put back by hand was removed")
+  end)
+
+  it("downloads a Client.GUI package that is not installed when it is offered with upgrade set to false", function()
+    local previousClient = gmcp.Client
+    finally(function() gmcp.Client = previousClient end)
+    local mark = offerGui('{"version": "5", "url": "' .. offerUrl("RegressNoUpgradeGui") .. '", "upgrade": false}', "RegressNoUpgradeGui")
+    assert.is_truthy(downloadStarted(mark, "RegressNoUpgradeGui"), "an interface that is not installed was not downloaded: " .. displayedSince(mark))
+  end)
+
+  -- some games' GMCP serializers can only write strings, as for baseui
+  it("leaves an installed Client.GUI package alone when it is offered with upgrade set to the string false", function()
+    local name = "mudlet-spec-noupgradestringgui"
+    finally(cleanUpServedGuis)
+    assert.same({name}, offerServedGui(name, minimalGuiPackage, "10667").guis)
+
+    local mark = offerGui('{"version": "10668", "url": "' .. offerUrl(name) .. '", "upgrade": " False "}', name)
+    assert.is_falsy(shownSince(mark, "Upgrading the GUI"), displayedSince(mark))
+    assert.is_falsy(downloadStarted(mark, name), displayedSince(mark))
+  end)
+
+  it("upgrades an installed Client.GUI package when it is offered at another version with upgrade set to true", function()
+    local name = "mudlet-spec-upgradegui"
+    finally(cleanUpServedGuis)
+    assert.same({name}, offerServedGui(name, minimalGuiPackage, "10669").guis)
+    waitForSaveToPass()
+
+    local mark = offerGui('{"version": "10670", "url": "' .. offerUrl(name) .. '", "upgrade": true}', name)
+    assert.is_truthy(shownSince(mark, "Upgrading the GUI to new version '10670'"), displayedSince(mark))
+    assert.is_truthy(downloadStarted(mark, name), displayedSince(mark))
   end)
 
   -- an upgrade has to replace the installed copy of the package offered, even
@@ -1499,6 +1572,107 @@ describe("Tests the Client.GUI package offer", function()
     end)
     assert.same({name}, result.guis, displayedSince(result.mark))
     assert.same({true}, result.listed, "the interface was announced before it was installed")
+  end)
+
+  it("installs every Client.GUI package a game offers at once, past one that fails", function()
+    local first, second, third = "mudlet-spec-firstgui", "mudlet-spec-secondgui", "mudlet-spec-thirdgui"
+    local source = getMudletHomeDir() .. "/mudlet-spec-servedgui-source/"
+    finally(cleanUpServedGuis)
+    local result = offerServedGui(first, minimalGuiPackage, "1", function()
+      feedTelnet('<T_IAC><T_SB><O_GMCP>Client.GUI {"version": "1", "url": "' .. offerUrl("mudlet-spec-missinggui") .. '"}<T_IAC><T_SE>')
+      for _, name in ipairs({second, third}) do
+        servedGuiCleanups[#servedGuiCleanups + 1] = function()
+          if table.contains(getPackages(), name) then
+            uninstallPackage(name)
+          end
+          os.remove(getMudletHomeDir() .. "/" .. name .. ".xml")
+          os.remove(source .. name .. ".xml")
+        end
+        feedTelnet('<T_IAC><T_SB><O_GMCP>Client.GUI {"version": "2", "url": "' .. writeServedGui(source .. name .. ".xml", minimalGuiPackage) .. '"}<T_IAC><T_SE>')
+      end
+    end)
+    for _ = 1, 300 do
+      if #result.installs == 3 then
+        break
+      end
+      pumpEvents(50)
+    end
+    assert.same({first, second, third}, result.guis, displayedSince(result.mark))
+    assert.is_truthy(shownSince(result.mark, "Package download failed from '" .. offerUrl("mudlet-spec-missinggui") .. "'"), displayedSince(result.mark))
+    assert.is_falsy(shownSince(result.mark, "Package download cancelled"), displayedSince(result.mark))
+  end)
+
+  it("keeps an installed Client.GUI package until its upgrade's turn to download comes", function()
+    local upgraded, other = "mudlet-spec-waitinggui", "mudlet-spec-busygui"
+    local source = getMudletHomeDir() .. "/mudlet-spec-servedgui-source/"
+    finally(cleanUpServedGuis)
+    assert.same({upgraded}, offerServedGui(upgraded, minimalGuiPackage, "1").guis)
+
+    local keptWhileWaiting
+    local result = offerServedGui(other, minimalGuiPackage, "2", function()
+      feedTelnet('<T_IAC><T_SB><O_GMCP>Client.GUI {"version": "3", "url": "' .. writeServedGui(source .. upgraded .. ".xml", minimalGuiPackage) .. '"}<T_IAC><T_SE>')
+      keptWhileWaiting = table.contains(getPackages(), upgraded)
+    end)
+    assert.is_true(keptWhileWaiting, "the working interface was removed before its upgrade could download")
+    for _ = 1, 300 do
+      if #result.installs == 2 then
+        break
+      end
+      pumpEvents(50)
+    end
+    assert.same({other, upgraded}, result.guis, displayedSince(result.mark))
+    assert.is_truthy(shownSince(result.mark, "Upgrading the GUI to new version '3'"), displayedSince(result.mark))
+  end)
+
+  it("starts no other Client.GUI download while a save holds back an install", function()
+    local first, second = "mudlet-spec-heldgui", "mudlet-spec-aftergui"
+    local mark = getLastLineNumber("main")
+    local startedEarly
+    local handler = registerAnonymousEventHandler("sysServerGuiInstalled", function(_, packageName)
+      if packageName == first then
+        startedEarly = downloadStarted(mark, second)
+      end
+    end)
+    finally(function()
+      killAnonymousEventHandler(handler)
+      cleanUpServedGuis()
+    end)
+    local result = offerServedGui(first, minimalGuiPackage, "1", function()
+      assert.is_true(saveProfile())
+      feedTelnet('<T_IAC><T_SB><O_GMCP>Client.GUI {"version": "1", "url": "' .. offerUrl(second) .. '"}<T_IAC><T_SE>')
+    end)
+    for _ = 1, 150 do
+      if shownSince(mark, "Package download failed from '" .. offerUrl(second) .. "'") then
+        break
+      end
+      pumpEvents(20)
+    end
+    assert.same({first}, result.guis, displayedSince(mark))
+    assert.is_falsy(startedEarly, "the second package was downloaded before the first one was installed")
+    assert.is_truthy(shownSince(mark, "Package download failed from '" .. offerUrl(second) .. "'"), displayedSince(mark))
+  end)
+
+  it("upgrades a Client.GUI package once the save running when it was offered ends", function()
+    local name = "mudlet-spec-upgradedoversavegui"
+    finally(cleanUpServedGuis)
+    assert.same({name}, offerServedGui(name, minimalGuiPackage, "1").guis)
+    waitForSaveToPass()
+
+    assert.is_true(saveProfile())
+    local mark = getLastLineNumber("main")
+    for _ = 1, 2 do
+      feedTelnet('<T_IAC><T_SB><O_GMCP>Client.GUI {"version": "2", "url": "' .. offerUrl(name) .. '"}<T_IAC><T_SE>')
+    end
+    assert.is_true(table.contains(getPackages(), name))
+    for _ = 1, 150 do
+      if shownSince(mark, "Package download failed from '" .. offerUrl(name) .. "'") then
+        break
+      end
+      pumpEvents(20)
+    end
+    assert.is_truthy(shownSince(mark, "Upgrading the GUI to new version '2'"), displayedSince(mark))
+    assert.is_truthy(shownSince(mark, "Package download failed from '" .. offerUrl(name) .. "'"), displayedSince(mark))
+    assert.is_falsy(shownSince(mark, "Could not remove"), displayedSince(mark))
   end)
 
   -- installing runs the package's scripts, and an offer handled meanwhile must
@@ -2270,6 +2444,44 @@ describe("Tests MCCP compressed streams", function()
     local shown = linesSince(mark)
     assert.is_truthy(shown:find("MCCPVERSIONONEOK MCCPVERSIONONEOK", 1, true), shown)
     assert.is_truthy(shown:find("MCCPV1PLAINAFTER", 1, true), shown)
+  end)
+
+  -- the refusal goes out on the wire, which a spec cannot see, but a refused
+  -- version also never starts decompressing, which it can
+  it("does not decompress a stream the game offers while compression is forced off", function()
+    local original = getConfig("specialForceCompressionOff")
+    finally(function() setConfig("specialForceCompressionOff", original) end)
+    assert.is_false(original)
+    setConfig("specialForceCompressionOff", true)
+
+    local mark = getLastLineNumber("main")
+    feed("<T_IAC><T_WILL><O_MCCP2>")
+    feed("<T_IAC><T_SB><O_MCCP2><T_IAC><T_SE>" .. escaped(COMPRESSED) .. "\r\n")
+    local shown = linesSince(mark)
+    assert.is_falsy(shown:find("MCCPDECOMPRESSEDOK", 1, true), "a stream was decompressed with compression forced off: " .. shown)
+
+    mark = getLastLineNumber("main")
+    feed("<T_IAC><T_WILL><O_MCCP>")
+    feed("<T_IAC><T_SB><O_MCCP><T_WILL><T_SE>" .. escaped(COMPRESSED_V1) .. "\r\n")
+    shown = linesSince(mark)
+    assert.is_falsy(shown:find("MCCPVERSIONONEOK", 1, true), "a v1 stream was decompressed with compression forced off: " .. shown)
+  end)
+
+  -- MCCP v1 must be refused once v2 is up (the MCCP spec), so its start
+  -- sequence is not the start of a stream
+  it("refuses MCCP v1 offered after MCCP v2 was accepted", function()
+    local mark = getLastLineNumber("main")
+    feed("<T_IAC><T_WILL><O_MCCP2>")
+    feed("<T_IAC><T_WILL><O_MCCP>")
+    feed("<T_IAC><T_SB><O_MCCP><T_WILL><T_SE>" .. escaped(COMPRESSED_V1) .. "\r\n")
+    local shown = linesSince(mark)
+    assert.is_falsy(shown:find("MCCPVERSIONONEOK", 1, true), "MCCP v1 was taken up alongside v2: " .. shown)
+
+    -- v2 itself is still up
+    mark = getLastLineNumber("main")
+    feed("<T_IAC><T_SB><O_MCCP2><T_IAC><T_SE>" .. escaped(COMPRESSED))
+    shown = linesSince(mark)
+    assert.is_truthy(shown:find("MCCPDECOMPRESSEDOK MCCPDECOMPRESSEDOK MCCPDECOMPRESSEDOK", 1, true), shown)
   end)
 
   -- One read can inflate to more than the drain works through in one go: the
@@ -3209,6 +3421,25 @@ describe("Tests game text the ingest worker parses ahead", function()
     end
     local before = parsedAhead()
     sameEitherWay(lines, true)
+    requireWorker(before)
+  end)
+
+  it("keeps the ANSI colour the worker left open across a palette redefinition", function()
+    local permission = getConfig("serverMayRedefineColors")
+    finally(function()
+      setConfig("serverMayRedefineColors", permission)
+    end)
+    setConfig("serverMayRedefineColors", true)
+    local green = color_table.ansi_002
+    -- redefined to the colour it already has, so the palette stays the same for both passes
+    local redefine = string.format("\27]P2%02x%02x%02x\27\\", green[1], green[2], green[3])
+    local lines = {}
+    for i = 1, 30 do
+      lines[#lines + 1] = "\27[32mIngestOscPalOpen " .. i
+      lines[#lines + 1] = "IngestOscPal " .. i .. " " .. redefine .. "after"
+    end
+    local before = parsedAhead()
+    sameEitherWay(lines, false)
     requireWorker(before)
   end)
 

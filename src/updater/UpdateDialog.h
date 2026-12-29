@@ -92,6 +92,7 @@ private:
     void replaceAppVars(QString& string);
     void applyAppVars(QLabel* label);
     QString generateChangelogDocument();
+    void showChangelog();
     QString generateCompareLink() const;
 
     void disableButtons(bool disable = true);

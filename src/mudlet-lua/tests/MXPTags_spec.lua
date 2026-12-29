@@ -184,6 +184,30 @@ describe("Tests the tags MXP handles", function()
         table.concat(lines, "\n"))
     end)
 
+    it("takes a P tag pair out of the line", function()
+      local joined = table.concat(linesFor("<P>mxpParagraphText</P> mxpParagraphAfter"), "\n")
+      assert.is_true(joined:find("mxpParagraphText mxpParagraphAfter", 1, true) ~= nil, joined)
+      assert.is_nil(joined:find("<P>", 1, true), joined)
+    end)
+
+    it("answers with a minus for P, as it does not join a paragraph's lines", function()
+      local sent = replyTo("<SUPPORT p>")
+      assert.are.equal(1, #sent)
+      assert.are.equal("\27[1z<SUPPORTS -p>", sent[1])
+    end)
+
+    -- a < in game text is far more often text than a tag, so only an element
+    -- MXP defines is taken out of the line
+    it("shows a tag MXP does not define as text", function()
+      local joined = table.concat(linesFor("mxpUnknownTag <FOO>held</FOO>"), "\n")
+      assert.is_true(joined:find("mxpUnknownTag <FOO>held</FOO>", 1, true) ~= nil, joined)
+    end)
+
+    it("shows a < that starts no tag as text", function()
+      local joined = table.concat(linesFor("mxpStrayLess <3 and a < b <- west"), "\n")
+      assert.is_true(joined:find("mxpStrayLess <3 and a < b <- west", 1, true) ~= nil, joined)
+    end)
+
     it("breaks the line where a BR tag is", function()
       local lines = linesFor("mxpBreakFirst<BR>mxpBreakSecond")
       local joined = table.concat(lines, "\n")

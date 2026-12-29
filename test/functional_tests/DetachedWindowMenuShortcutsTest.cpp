@@ -36,7 +36,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QPointer>
-#include <QSignalSpy>
+#include <QSettings>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QtTest/QtTest>
@@ -53,7 +53,6 @@
 #include "TDetachedWindow.h"
 #include "TTabBar.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
@@ -116,6 +115,10 @@ private slots:
         QVERIFY(QDir().mkpath(qsl("%1/mudlet/profiles").arg(mConfigDir.path())));
         mSavedXdg = qgetenv("XDG_CONFIG_HOME");
         qputenv("XDG_CONFIG_HOME", mConfigDir.path().toUtf8());
+        // Menu labels are read back, and a desktop locale would translate them
+        QSettings language(qsl("%1/mudlet/Mudlet.ini").arg(mConfigDir.path()), QSettings::IniFormat);
+        language.setValue(qsl("interfaceLanguage"), qsl("en_US"));
+        language.sync();
 
         mpServer = new TelnetServerStub(qApp);
         mpServer->start(mLocalhost, 0); // ephemeral OS-assigned port avoids collisions across concurrent test runs
@@ -306,6 +309,38 @@ private slots:
         }
     }
 
+    // As when a script closes the profile or Mudlet while the menu is open
+    void test_theWindowCanGoWhileOneOfItsMenusIsOpen_data()
+    {
+        QTest::addColumn<bool>("fromToolBar");
+        QTest::newRow("a tab's menu") << false;
+        QTest::newRow("the toolbar's menu") << true;
+    }
+
+    void test_theWindowCanGoWhileOneOfItsMenusIsOpen()
+    {
+        QFETCH(bool, fromToolBar);
+        QVERIFY(mpDetachedWindow);
+        auto* pTabBar = mpDetachedWindow->findChild<TTabBar*>();
+        QVERIFY(pTabBar);
+
+        bool menuWasOpen = false;
+        // On a timer, so that it would also run inside a menu's exec()
+        QTimer::singleShot(0ms, this, [this, &menuWasOpen]() {
+            menuWasOpen = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            mudlet::self()->slot_tabReattachRequested(mSecondHostname);
+        });
+        if (fromToolBar) {
+            emit mpDetachedWindow->toolBar()->customContextMenuRequested(QPoint(1, 1));
+        } else {
+            emit pTabBar->customContextMenuRequested(pTabBar->tabRect(0).center());
+        }
+
+        QTRY_VERIFY(!mpDetachedWindow);
+        QVERIFY2(menuWasOpen, "no menu was open as the window went");
+        QVERIFY(!QApplication::activePopupWidget());
+    }
+
     void test_theMainWindowTabMenuNamesAProfileWithItsAmpersand()
     {
         // Detaching is only offered while the main window holds more than one tab
@@ -318,6 +353,31 @@ private slots:
             emit pTabBar->customContextMenuRequested(pTabBar->tabRect(tabIndex).center());
         });
         verifyMenuNamesProfile(items, mSecondHostname, 1, qsl("a main window tab's menu"));
+    }
+
+    // A new player looking for the manual should find one name for it whichever
+    // window they are in, and the toolbar button's name is the one they see first
+    void test_theHelpMenuNamesTheManualAsTheToolbarDoes()
+    {
+        QVERIFY(mpDetachedWindow);
+        const mudlet* pMudlet = mudlet::self();
+        const auto* pToolbarAction = pMudlet->findChild<QAction*>(qsl("manual_action"));
+        QVERIFY2(pToolbarAction, "the main toolbar has no manual button");
+        const QString toolbarName = pToolbarAction->text();
+
+        QCOMPARE(shownText(pMudlet->dactionHelp->text()), toolbarName);
+
+        const QString helpMenuTitle = pMudlet->menuHelp->title();
+        const QMenu* pHelpMenu = nullptr;
+        const auto menuBarActions = mpDetachedWindow->menuBar()->actions();
+        for (const QAction* pMenuAction : menuBarActions) {
+            if (pMenuAction->menu() && shownText(pMenuAction->text()) == helpMenuTitle) {
+                pHelpMenu = pMenuAction->menu();
+            }
+        }
+        QVERIFY2(pHelpMenu, "the detached window has no Help menu");
+        QVERIFY(!pHelpMenu->actions().isEmpty());
+        QCOMPARE(shownText(pHelpMenu->actions().constFirst()->text()), toolbarName);
     }
 
     // The reported symptom, driven the way the user hit it. Last, since it leaves
@@ -434,31 +494,20 @@ private:
         return shown;
     }
 
-    // exec() does not return until the menu closes, so it is read and closed from inside its event loop
     QStringList popupItemTexts(const std::function<void()>& openMenu)
     {
-        bool seen = false;
-        QStringList texts;
-        QTimer popupReader;
-        popupReader.setInterval(0);
-        connect(&popupReader, &QTimer::timeout, this, [&]() {
-            auto* pMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
-            if (!pMenu) {
-                return;
-            }
-            seen = true;
-            const auto actions = pMenu->actions();
-            for (const QAction* pAction : actions) {
-                texts << pAction->text();
-            }
-            pMenu->close();
-        });
-        popupReader.start();
         openMenu();
-        popupReader.stop();
-        if (!seen) {
+        auto* pMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        if (!pMenu) {
             QTest::qFail("no menu opened", __FILE__, __LINE__);
+            return {};
         }
+        QStringList texts;
+        const auto actions = pMenu->actions();
+        for (const QAction* pAction : actions) {
+            texts << pAction->text();
+        }
+        pMenu->close();
         return texts;
     }
 
@@ -550,8 +599,7 @@ private:
             QFAIL("No active host available for the test.");
         }
 
-        QSignalSpy connectionSpy(&(host->mTelnet), &cTelnet::signal_connected);
-        if (!connectionSpy.wait(2s)) {
+        if (!TestProfile::waitForConnection(host)) {
             QFAIL("Could not connect with the host.");
         }
     }

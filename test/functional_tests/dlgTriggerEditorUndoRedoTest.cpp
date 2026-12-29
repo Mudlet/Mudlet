@@ -39,7 +39,6 @@
 #include "TTreeWidget.h"
 #include "TTrigger.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgActionMainArea.h"
 #include "dlgAliasMainArea.h"
 #include "dlgConnectionProfiles.h"
@@ -52,6 +51,8 @@
 
 #include <QAccessible>
 #include <QTextDocument>
+
+#include "edbee/models/textdocument.h"
 
 #include "GroupedTest.h"
 
@@ -120,14 +121,37 @@ private:
 
   std::vector<ItemTypeInfo> mItemTypes;
 
+  // A button needs a toolbar to show on, so the buttons these cases add go
+  // into one toolbar standing in for the root the other kinds of item use
+  QTreeWidgetItem *buttonHolder() const {
+    return mpEditor->mpActionBaseItem->child(0);
+  }
+
+  void addButton(const bool isFolder) {
+    QTreeWidgetItem *pCurrent = mpEditor->treeWidget_actions->currentItem();
+    if (!pCurrent || pCurrent == mpEditor->mpActionBaseItem) {
+      mpEditor->treeWidget_actions->setCurrentItem(buttonHolder());
+    }
+    mpEditor->addAction(isFolder);
+  }
+
   void cleanupAll(const ItemTypeInfo &itemType) {
+    const bool buttons = itemType.viewType == EditorViewType::cmActionView;
+    QTreeWidgetItem *pRoot =
+        buttons ? mpEditor->mpActionBaseItem : itemType.baseItem();
     itemType.treeWidget()->clearSelection();
     itemType.treeWidget()->setCurrentItem(nullptr);
     QCoreApplication::processEvents();
 
-    while (itemType.baseItem()->childCount() > 0) {
-      itemType.treeWidget()->setCurrentItem(itemType.baseItem()->child(0));
+    while (pRoot->childCount() > 0) {
+      itemType.treeWidget()->setCurrentItem(pRoot->child(0));
       mpEditor->slot_deleteItemOrGroup();
+    }
+    if (buttons) {
+      itemType.treeWidget()->setCurrentItem(nullptr);
+      mpEditor->addAction(true);
+      QCoreApplication::processEvents();
+      itemType.treeWidget()->setCurrentItem(nullptr);
     }
     mpEditor->mpUndoStack->clear();
   }
@@ -148,8 +172,7 @@ private:
       QFAIL("No active host available for the test.");
     }
 
-    QSignalSpy spy2(&(mpHost->mTelnet), &cTelnet::signal_connected);
-    if (!spy2.wait(1s)) {
+    if (!TestProfile::waitForConnection(mpHost)) {
       QFAIL("Could not connect with the host.");
     }
   }
@@ -235,9 +258,9 @@ private slots:
                    qsl("New key"), qsl("New key group")},
                   {qsl("Action"), EditorViewType::cmActionView,
                    [this]() { mpEditor->slot_showActions(); },
-                   [this]() { mpEditor->addAction(false); },
-                   [this]() { mpEditor->addAction(true); },
-                   [this]() { return mpEditor->mpActionBaseItem; },
+                   [this]() { addButton(false); },
+                   [this]() { addButton(true); },
+                   [this]() { return buttonHolder(); },
                    [this]() { return mpEditor->treeWidget_actions; },
                    qsl("New button"), qsl("New button group")}};
   }
@@ -813,16 +836,22 @@ private slots:
     itemType.treeWidget()->clearSelection();
     itemType.treeWidget()->setCurrentItem(folder, 0,
                                           QItemSelectionModel::NoUpdate);
-    itemType.baseItem()->setSelected(true);
+    // The base item, not the toolbar standing in for it, so that for buttons
+    // the toolbar goes as well
+    const bool buttons = itemType.viewType == EditorViewType::cmActionView;
+    QTreeWidgetItem *pRoot =
+        buttons ? mpEditor->mpActionBaseItem : itemType.baseItem();
+    pRoot->setSelected(true);
     folder->setSelected(true);
     folder->child(0)->setSelected(true);
 
     mpEditor->slot_deleteItemOrGroup();
-    QVERIFY2(itemType.baseItem()->childCount() == 0,
+    QVERIFY2(pRoot->childCount() == 0,
              qPrintable(itemTypeName + ": the folder should be deleted"));
 
     mpEditor->mpUndoStack->undo();
-    QTreeWidgetItem *restored = itemType.baseItem()->child(0);
+    QTreeWidgetItem *restored =
+        buttons && buttonHolder() ? buttonHolder()->child(0) : pRoot->child(0);
     QVERIFY2(restored != nullptr && restored->childCount() == 1,
              qPrintable(itemTypeName +
                         ": undo should bring back the folder and its child"));
@@ -2143,10 +2172,10 @@ private slots:
     mpEditor->slot_showActions();
     cleanupAll(mItemTypes[5]);
 
-    mpEditor->addAction(false);
-    QVERIFY(mpEditor->mpActionBaseItem->childCount() > 0);
+    addButton(false);
+    QVERIFY(buttonHolder()->childCount() > 0);
 
-    QTreeWidgetItem *action = mpEditor->mpActionBaseItem->child(0);
+    QTreeWidgetItem *action = buttonHolder()->child(0);
     mpEditor->treeWidget_actions->setCurrentItem(action);
     mpEditor->slot_actionSelected(action);
     mpEditor->mpUndoStack->clear();
@@ -2169,8 +2198,8 @@ private slots:
     mpEditor->mpUndoStack->undo();
 
     // Re-fetch tree widget item after undo (item may have been rebuilt)
-    QVERIFY(mpEditor->mpActionBaseItem->childCount() > 0);
-    action = mpEditor->mpActionBaseItem->child(0);
+    QVERIFY(buttonHolder()->childCount() > 0);
+    action = buttonHolder()->child(0);
     mpEditor->slot_actionSelected(action);
 
     QCOMPARE(mpEditor->mpActionsMainArea->comboBox_action_button_rotation
@@ -2181,8 +2210,8 @@ private slots:
     mpEditor->mpUndoStack->redo();
 
     // Re-fetch tree widget item after redo
-    QVERIFY(mpEditor->mpActionBaseItem->childCount() > 0);
-    action = mpEditor->mpActionBaseItem->child(0);
+    QVERIFY(buttonHolder()->childCount() > 0);
+    action = buttonHolder()->child(0);
     mpEditor->slot_actionSelected(action);
 
     QCOMPARE(mpEditor->mpActionsMainArea->comboBox_action_button_rotation
@@ -2196,10 +2225,10 @@ private slots:
     mpEditor->slot_showActions();
     cleanupAll(mItemTypes[5]);
 
-    mpEditor->addAction(false);
-    QVERIFY(mpEditor->mpActionBaseItem->childCount() > 0);
+    addButton(false);
+    QVERIFY(buttonHolder()->childCount() > 0);
 
-    QTreeWidgetItem *firstActionItem = mpEditor->mpActionBaseItem->child(0);
+    QTreeWidgetItem *firstActionItem = buttonHolder()->child(0);
     QVERIFY(firstActionItem != nullptr);
 
     const int firstActionID = firstActionItem->data(0, Qt::UserRole).toInt();
@@ -2219,10 +2248,10 @@ private slots:
         mpEditor->mpActionsMainArea->checkBox_action_button_isPushDown
             ->isChecked());
 
-    mpEditor->addAction(false);
+    addButton(false);
     QCoreApplication::processEvents();
 
-    QCOMPARE(mpEditor->mpActionBaseItem->childCount(), 2);
+    QCOMPARE(buttonHolder()->childCount(), 2);
     QVERIFY2(firstAction->isPushDownButton(),
              "Adding a sibling action should not clear the previously "
              "selected action's push-down state");
@@ -2426,6 +2455,77 @@ private slots:
     cleanupAll(mItemTypes[3]);
     mpEditor->slot_showAliases();
     cleanupAll(mItemTypes[2]);
+  }
+
+  void testUndoDeleteKeepsUnsavedChangesInTheSameView_data() {
+    QTest::addColumn<int>("itemTypeIndex");
+
+    for (int i = 0; i < mItemTypes.size(); ++i) {
+      QTest::newRow(qPrintable(mItemTypes.at(i).name)) << i;
+    }
+  }
+
+  void testUndoDeleteKeepsUnsavedChangesInTheSameView() {
+    QFETCH(int, itemTypeIndex);
+    const ItemTypeInfo &itemType = mItemTypes.at(itemTypeIndex);
+    itemType.showView();
+    cleanupAll(itemType);
+    const int before = itemType.baseItem()->childCount();
+    itemType.addItem();
+    itemType.addItem();
+    QCOMPARE(itemType.baseItem()->childCount(), before + 2);
+
+    itemType.treeWidget()->setCurrentItem(itemType.baseItem()->child(before));
+    mpEditor->slot_deleteItemOrGroup();
+    QTreeWidgetItem *open = itemType.baseItem()->child(before);
+    itemType.treeWidget()->setCurrentItem(open);
+    const int openID = open->data(0, Qt::UserRole).toInt();
+    const QString typed = qsl("-- typed before the undo");
+    mpEditor->mpSourceEditorEdbeeDocument->setText(typed);
+
+    mpEditor->mpUndoStack->undo();
+    QCOMPARE(itemType.baseItem()->childCount(), before + 2);
+    open = dlgTriggerEditor::findItemById(itemType.treeWidget(), openID);
+    QVERIFY(open);
+    itemType.treeWidget()->setCurrentItem(open);
+    QCOMPARE(mpEditor->mpSourceEditorEdbeeDocument->text(), typed);
+
+    cleanupAll(itemType);
+  }
+
+  // An undo saves the open form before reloading it, which would drop the redo steps if the save changed anything
+  void testUndoAndRedoGoThroughWhenNothingWasTyped_data() {
+    testUndoDeleteKeepsUnsavedChangesInTheSameView_data();
+  }
+
+  void testUndoAndRedoGoThroughWhenNothingWasTyped() {
+    QFETCH(int, itemTypeIndex);
+    const ItemTypeInfo &itemType = mItemTypes.at(itemTypeIndex);
+    itemType.showView();
+    cleanupAll(itemType);
+    const int before = itemType.baseItem()->childCount();
+    itemType.addItem();
+    itemType.addItem();
+    itemType.addItem();
+    for (int i = 0; i < 2; ++i) {
+      itemType.treeWidget()->setCurrentItem(itemType.baseItem()->child(before));
+      mpEditor->slot_deleteItemOrGroup();
+      itemType.treeWidget()->setCurrentItem(itemType.baseItem()->child(before));
+    }
+
+    for (int round = 0; round < 2; ++round) {
+      mpEditor->mpUndoStack->undo();
+      QCOMPARE(itemType.baseItem()->childCount(), before + 2);
+      mpEditor->mpUndoStack->undo();
+      QCOMPARE(itemType.baseItem()->childCount(), before + 3);
+      QVERIFY(mpEditor->mpUndoStack->canRedo());
+      mpEditor->mpUndoStack->redo();
+      QCOMPARE(itemType.baseItem()->childCount(), before + 2);
+      mpEditor->mpUndoStack->redo();
+      QCOMPARE(itemType.baseItem()->childCount(), before + 1);
+    }
+
+    cleanupAll(itemType);
   }
 
   void testPasteOntoGroupLandsBeneathIt_data() {

@@ -4,8 +4,7 @@
 /***************************************************************************
  *   Copyright (C) 2008-2011 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
- *   Copyright (C) 2016, 2020-2022 by Stephen Lyons                        *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2016, 2020-2022 by Stephen Lyons - slysven1@pm.me       *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -23,6 +22,7 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 
+#include "MudletWebImport.h"
 #include "ui_connection_profiles.h"
 #include <functional>
 #include <optional>
@@ -83,6 +83,7 @@ class dlgConnectionProfiles : public QDialog, public Ui::connection_profiles
 
     friend class ConnectionDialogEscapeTest;
     friend class ConnectionDialogKeychainWaitTest;
+    friend class ConnectionDialogNewProfileTest;
     friend class ConnectionDialogOfflineProfileTest;
     friend class SelfTestProfileIconTest;
     friend class ProfileDeletionSafetyTest;
@@ -142,6 +143,10 @@ public slots:
     void slot_cancel();
     void slot_copyProfile();
     void slot_copyOnlySettingsOfProfile();
+    void slot_importProfiles();
+    // Adds the profiles in a .zip from Mudlet Web or another computer's Mudlet
+    void importProfilesFrom(const QString& archivePathFileName);
+    bool importingProfiles() const { return mImportingProfiles; }
     void indicatePackagesInstallOnConnect(QStringList packages);
 
 
@@ -149,6 +154,8 @@ protected:
     bool eventFilter(QObject*, QEvent*) override;
     bool event(QEvent*) override;
     void showEvent(QShowEvent*) override;
+    void dragEnterEvent(QDragEnterEvent*) override;
+    void dropEvent(QDropEvent*) override;
     void loadPasswordFromSettings(const QString& profile_name);
     void ensurePasswordLoadedThenConnect(bool alsoConnect);
     bool hasPendingKeychainOperation(const QString& profile_name) const;
@@ -161,6 +168,7 @@ private:
     QString getDescription(const QString& profile_name) const;
     bool validateConnect();
     bool validateProfile();
+    void finishImport(const MudletWebImport::Result&);
     void loadProfile(bool alsoConnect);
     void copyProfileSettingsOnly(const QString& oldname, const QString& newname);
     bool extractSettingsFromProfile(pugi::xml_document& newProfile, const QString& copySettingsFrom);
@@ -228,6 +236,7 @@ private:
     // Runs the load that Connect or Offline queued while the keychain was busy, and reports
     // whether there was one - the dialog is on its way out when there was
     bool completePendingProfileLoad(const QString& profileName);
+    void hideAndLoadProfile(bool alsoConnect);
     // Drops a queued load that nothing is going to complete, and gives the dialog its buttons back
     // unless a copy is still waiting on a read
     void abandonPendingProfileLoad();
@@ -243,6 +252,7 @@ private:
     // load that ran closed it - so all it may do is fill a password field the user has not typed in.
     void passwordArrivedLate(const QString& profileName, bool success, const QString& password, const QString& errorMessage);
     void revealConnectionDetails();
+    void presentTutorialAsBuiltIn();
     bool showingOnlyMyProfiles() const;
 
     static constexpr int scmMyGamesTab = 0;
@@ -257,8 +267,10 @@ private:
 
     QStringList mProfileList;
     QAction* mpCopyProfile = nullptr;
+    QAction* mpImportProfiles = nullptr;
     // switches the profiles list between the user's own games and the full catalog
     QTabBar* mpTabBar = nullptr;
+    QLabel* mpTutorialBuiltInLabel = nullptr;
     ProfileChipDelegate* mpProfileChipDelegate = nullptr;
     QPushButton* offline_button = nullptr;
     QPushButton* connect_button = nullptr;
@@ -268,6 +280,7 @@ private:
     // Up while a copy fills in the new profile: stops selecting it from blanking and re-reading the
     // password, and stops validateProfile() flagging the half-filled form
     bool mCopyingProfile = false;
+    bool mImportingProfiles = false;
     // true while a profile is selected or refreshed programmatically, so that
     // it is not mistaken for the user picking a game from the list
     bool mProgrammaticProfileSelection = false;
@@ -297,6 +310,9 @@ private:
     bool mPendingConnect = false;      // Whether to connect (true) or just load (false)
     QString mKeychainOperationProfile; // Whose password a keychain read is fetching, if any
     bool mKeychainWaitShown = false;   // Whether the dialog is showing the keychain wait
+    // Hiding the dialog does not stop a click still queued for its window reaching Connect or Offline:
+    // a second load run from it would close the dialog, deleting it under the first
+    bool mProfileLoadStarted = false;
     // Whose password load arrived while that read was in flight, to run once it answers
     QString mDeferredPasswordLoadProfile;
     // The copy action waiting for the read of mPendingCopyProfile's password, if any

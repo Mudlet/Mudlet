@@ -108,6 +108,19 @@ private:
         QCoreApplication::processEvents();
     }
 
+    // A button added at the top level lands in a toolbar made for it, and the toolbar's form has no button rows
+    void chooseTheFirstButton()
+    {
+        QTreeWidgetItem* pToolbar = mpEditor->mpActionBaseItem->child(0);
+        QTreeWidgetItem* pRow = pToolbar && pToolbar->childCount() ? pToolbar->child(0) : pToolbar;
+        if (!pRow) {
+            return;
+        }
+        mpEditor->treeWidget_actions->setCurrentItem(pRow);
+        emit mpEditor->treeWidget_actions->itemClicked(pRow, 0);
+        QCoreApplication::processEvents();
+    }
+
     QLineEdit* nameFieldOf(const EditorViewType view) const
     {
         switch (view) {
@@ -233,7 +246,7 @@ private:
             chooseTheFirstItem(mpEditor->treeWidget_variables);
             break;
         case EditorViewType::cmActionView:
-            chooseTheFirstItem(mpEditor->treeWidget_actions);
+            chooseTheFirstButton();
             break;
         default:
             break;

@@ -1,7 +1,6 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
- *   Copyright (C) 2013-2022, 2025 by Stephen Lyons                        *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2013-2022, 2025 by Stephen Lyons - slysven1@pm.me       *
  *   Copyright (C) 2014-2017 by Ahmed Charles - acharles@outlook.com       *
  *   Copyright (C) 2016 by Eric Wallace - eewallace@gmail.com              *
  *   Copyright (C) 2016 by Chris Leacy - cleacy1972@gmail.com              *
@@ -40,6 +39,7 @@
 #include "TConsoleFrontend.h"
 #include "TDebug.h"
 #include "TEvent.h"
+#include "TLabelModel.h"
 #include "TMap.h"
 #include "TMapLabel.h"
 #include "TMedia.h"
@@ -61,6 +61,7 @@
 
 #include <QCollator>
 #include <QCoreApplication>
+#include <QFile>
 #include <QFileInfo>
 #include <QMovie>
 #include <QSet>
@@ -109,6 +110,20 @@ static void mapUserDataChanged(TMap& map, const bool drawn, const char* fromWher
     if (drawn) {
         map.updateArea(-1);
     }
+}
+
+// User data keys and values may hold a NUL, which a bare char* or lua_pushstring() would cut off
+static QString userDataString(lua_State* L, const int pos)
+{
+    size_t length = 0;
+    const char* text = lua_tolstring(L, pos, &length);
+    return QString::fromUtf8(text, static_cast<qsizetype>(length));
+}
+
+static void pushUserDataString(lua_State* L, const QString& text)
+{
+    const QByteArray utf8 = text.toUtf8();
+    lua_pushlstring(L, utf8.constData(), utf8.size());
 }
 
 static const char* const csmMapInUseByCallback = "rooms and areas cannot be deleted, nor the map replaced, from inside an exit weight filter or map info callback";
@@ -334,7 +349,6 @@ int TLuaInterpreter::addAreaName(lua_State* L)
     lua_pushnumber(L, areaId);
 
     host.mpMap->announceAreaListChanged();
-    host.mpMap->mapViewsFrontend()->updateAllViews();
 
     host.mpMap->setUnsaved(__func__);
     host.mpMap->updateArea(areaId);
@@ -869,7 +883,10 @@ int TLuaInterpreter::clearAreaUserDataItem(lua_State* L)
     }
 
     const int areaId = getVerifiedInt(L, __func__, 1, "areaID");
-    const QString key = getVerifiedString(L, __func__, 2, "key");
+    if (!checkStringArg(L, __func__, 2, "key")) {
+        return lua_error(L);
+    }
+    const QString key = userDataString(L, 2);
     TArea* pA = host.mpMap->mpRoomDB->getArea(areaId);
     if (!pA) {
         return warnArgumentValue(L, __func__, csmInvalidAreaID.arg(areaId));
@@ -930,7 +947,10 @@ int TLuaInterpreter::clearMapUserDataItem(lua_State* L)
         return warnArgumentValue(L, __func__, "no map present or loaded");
     }
 
-    const QString key = getVerifiedString(L, __func__, 1, "key");
+    if (!checkStringArg(L, __func__, 1, "key")) {
+        return lua_error(L);
+    }
+    const QString key = userDataString(L, 1);
     if (key.isEmpty()) {
         return warnArgumentValue(L, __func__, "key can not be an empty string");
     }
@@ -976,7 +996,10 @@ int TLuaInterpreter::clearRoomUserDataItem(lua_State* L)
     }
 
     const int roomId = getVerifiedInt(L, __func__, 1, "roomID");
-    const QString key = getVerifiedString(L, __func__, 2, "key");
+    if (!checkStringArg(L, __func__, 2, "key")) {
+        return lua_error(L);
+    }
+    const QString key = userDataString(L, 2);
     TRoom* pR = host.mpMap->mpRoomDB->getRoom(roomId);
     if (!pR) {
         return warnArgumentValue(L, __func__, csmInvalidRoomID.arg(roomId));
@@ -1263,6 +1286,212 @@ int TLuaInterpreter::createMapImageLabel(lua_State* L)
     return 1;
 }
 
+// The label named by arguments 1 and 2, given a script if it has none, or nullptr and why not
+std::pair<TMapLabel*, QString> TLuaInterpreter::scriptedMapLabel(lua_State* L, const char* funcName)
+{
+    const int area = getVerifiedInt(L, funcName, 1, "areaID");
+    const int labelID = getVerifiedInt(L, funcName, 2, "labelID");
+    Host& host = getHostFromLua(L);
+    TArea* pA = host.mpMap && host.mpMap->mpRoomDB ? host.mpMap->mpRoomDB->getArea(area) : nullptr;
+    if (!pA) {
+        return {nullptr, qsl("areaID %1 does not exist").arg(area)};
+    }
+    auto it = pA->mMapLabels.find(labelID);
+    if (it == pA->mMapLabels.end()) {
+        return {nullptr, qsl("labelID %1 does not exist in area with areaID %2").arg(QString::number(labelID), QString::number(area))};
+    }
+    if (!it->script) {
+        it->script = std::make_shared<TMapLabelScript>(host.getLuaInterpreter());
+    }
+    // A label under a pointer that has not moved takes what it was given at the next paint
+    host.mpMap->updateArea(area);
+    return {&it.value(), QString()};
+}
+
+int TLuaInterpreter::setMapLabelCallback(lua_State* L, const char* funcName, int TMapLabelScript::* slot)
+{
+    if (!lua_isnil(L, 3) && !lua_isfunction(L, 3)) {
+        lua_pushfstring(L, "%s: bad argument #3 type (function or nil expected, got %s!)", funcName, luaL_typename(L, 3));
+        return lua_error(L);
+    }
+    auto [label, error] = scriptedMapLabel(L, funcName);
+    if (!label) {
+        return warnArgumentValue(L, funcName, error);
+    }
+    int func = 0;
+    if (lua_isfunction(L, 3)) {
+        lua_pushvalue(L, 3);
+        func = luaL_ref(L, LUA_REGISTRYINDEX);
+    }
+    label->script->setFunction(label->script.get()->*slot, func);
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setMapLabelClickCallback
+int TLuaInterpreter::setMapLabelClickCallback(lua_State* L)
+{
+    return setMapLabelCallback(L, __func__, &TMapLabelScript::click);
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setMapLabelDoubleClickCallback
+int TLuaInterpreter::setMapLabelDoubleClickCallback(lua_State* L)
+{
+    return setMapLabelCallback(L, __func__, &TMapLabelScript::doubleClick);
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setMapLabelOnEnter
+int TLuaInterpreter::setMapLabelOnEnter(lua_State* L)
+{
+    return setMapLabelCallback(L, __func__, &TMapLabelScript::onEnter);
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setMapLabelOnLeave
+int TLuaInterpreter::setMapLabelOnLeave(lua_State* L)
+{
+    return setMapLabelCallback(L, __func__, &TMapLabelScript::onLeave);
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setMapLabelToolTip
+int TLuaInterpreter::setMapLabelToolTip(lua_State* L)
+{
+    if (!checkStringArg(L, __func__, 3, "text")) {
+        return lua_error(L);
+    }
+    auto [label, error] = scriptedMapLabel(L, __func__);
+    if (!label) {
+        return warnArgumentValue(L, __func__, error);
+    }
+    label->script->toolTip = lua_tostring(L, 3);
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setMapLabelHoverImage
+int TLuaInterpreter::setMapLabelHoverImage(lua_State* L)
+{
+    const QString imagePath = lua_isnoneornil(L, 3) ? QString() : getVerifiedString(L, __func__, 3, "imagePath");
+    QByteArray svg;
+    QPixmap pix;
+    if (!imagePath.isEmpty()) {
+        if (TLabelModel::svgCandidate(imagePath)) {
+            if (QFile file(imagePath); file.open(QIODevice::ReadOnly)) {
+                svg = file.readAll();
+            }
+            if (!TMapLabel::usableSvg(svg)) {
+                svg.clear();
+            }
+        }
+        if (svg.isEmpty()) {
+            pix = QPixmap(imagePath);
+        }
+        if (svg.isEmpty() && pix.isNull()) {
+            return warnArgumentValue(L, __func__, qsl("could not read an image from '%1'").arg(imagePath));
+        }
+    }
+    auto [label, error] = scriptedMapLabel(L, __func__);
+    if (!label) {
+        return warnArgumentValue(L, __func__, error);
+    }
+    label->script->hoverSvg = svg;
+    label->script->hoverPix = pix;
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setMapLabelName
+int TLuaInterpreter::setMapLabelName(lua_State* L)
+{
+    const int area = getVerifiedInt(L, __func__, 1, "areaID");
+    const int labelID = getVerifiedInt(L, __func__, 2, "labelID");
+    const QString name = getVerifiedString(L, __func__, 3, "name");
+    const Host& host = getHostFromLua(L);
+    TArea* pA = host.mpMap->mpRoomDB->getArea(area);
+    if (!pA) {
+        return warnArgumentValue(L, __func__, qsl("areaID %1 does not exist").arg(area));
+    }
+    auto it = pA->mMapLabels.find(labelID);
+    if (it == pA->mMapLabels.end()) {
+        return warnArgumentValue(L, __func__, qsl("labelID %1 does not exist in area with areaID %2").arg(QString::number(labelID), QString::number(area)));
+    }
+    // An empty name takes the label's away
+    if (!name.isEmpty()) {
+        for (auto other = pA->mMapLabels.cbegin(); other != pA->mMapLabels.cend(); ++other) {
+            if (other.key() != labelID && other->name == name) {
+                return warnArgumentValue(L, __func__, qsl("name '%1' is already label %2's in area with areaID %3").arg(name, QString::number(other.key()), QString::number(area)));
+            }
+        }
+    }
+    if (it->name != name) {
+        it->name = name;
+        if (!it->temporary) {
+            host.mpMap->setUnsaved(__func__);
+        }
+    }
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getMapLabelId
+int TLuaInterpreter::getMapLabelId(lua_State* L)
+{
+    const int area = getVerifiedInt(L, __func__, 1, "areaID");
+    const QString name = getVerifiedString(L, __func__, 2, "name");
+    const Host& host = getHostFromLua(L);
+    const TArea* pA = host.mpMap->mpRoomDB->getArea(area);
+    if (!pA) {
+        return warnArgumentValue(L, __func__, qsl("areaID %1 does not exist").arg(area));
+    }
+    for (auto it = pA->mMapLabels.cbegin(); it != pA->mMapLabels.cend(); ++it) {
+        if (!name.isEmpty() && it->name == name) {
+            lua_pushnumber(L, it.key());
+            return 1;
+        }
+    }
+    lua_pushnil(L);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setMapLabelMenu
+int TLuaInterpreter::setMapLabelMenu(lua_State* L)
+{
+    if (!checkStringArg(L, __func__, 3, "menu name")) {
+        return lua_error(L);
+    }
+    auto [label, error] = scriptedMapLabel(L, __func__);
+    if (!label) {
+        return warnArgumentValue(L, __func__, error);
+    }
+    label->script->menu = lua_tostring(L, 3);
+    if (!label->script->menu.isEmpty()) {
+        getHostFromLua(L).mpMap->mLabelMenus.insert(label->script->menu);
+    }
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setMapLabelCursor
+int TLuaInterpreter::setMapLabelCursor(lua_State* L)
+{
+    // The Lua wrapper turns every name in mudlet.cursor into its number, so a name still here is one it does not know
+    const bool cursorIsName = lua_type(L, 3) == LUA_TSTRING && !lua_isnumber(L, 3);
+    if (!cursorIsName && !checkIntArg(L, __func__, 3, "cursortype")) {
+        return lua_error(L);
+    }
+    auto [label, error] = scriptedMapLabel(L, __func__);
+    if (!label) {
+        return warnArgumentValue(L, __func__, error);
+    }
+    const int shape = cursorIsName ? -2 : static_cast<int>(lua_tointeger(L, 3));
+    // The shapes Qt::CursorShape has, bar the bitmap ones, and -1 to unset it
+    if (shape < -1 || shape > 21) {
+        return warnArgumentValue(L, __func__, qsl("cursor shape '%1' not found. see https://wiki.mudlet.org/w/CursorShapes").arg(lua_tostring(L, 3)));
+    }
+    label->script->cursor = shape == -1 ? std::nullopt : std::optional(static_cast<Qt::CursorShape>(shape));
+    lua_pushboolean(L, true);
+    return 1;
+}
+
 // Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#createMapper
 int TLuaInterpreter::createMapper(lua_State* L)
 {
@@ -1367,6 +1596,9 @@ int TLuaInterpreter::deleteArea(lua_State* L)
     }
 
     const int deletedAreaId = id ? id : host.mpMap->mpRoomDB->getAreaNamesMap().key(name);
+    // A sysAreaParentChanged handler for a child moved up may load another map or delete this one, and what follows
+    // would then mark that map unsaved, or move the views off an area of the same ID in it
+    const unsigned int generation = host.mpMap->mpRoomDB->mapGeneration();
     bool result = false;
     if (!id) {
         result = host.mpMap->mpRoomDB->removeArea(name);
@@ -1374,13 +1606,12 @@ int TLuaInterpreter::deleteArea(lua_State* L)
         result = host.mpMap->mpRoomDB->removeArea(id);
     }
 
-    if (result) {
+    if (result && host.mpMap->mpRoomDB && host.mpMap->mpRoomDB->mapGeneration() == generation) {
         host.mpMap->announceAreaListChanged();
-        auto* viewManager = host.mpMap->mapViewsFrontend();
-        viewManager->updateAllViews();
-        viewManager->switchViewsShowingArea(deletedAreaId);
+        host.mpMap->mapViewsFrontend()->switchViewsShowingArea(deletedAreaId);
         host.mpMap->setUnsaved(__func__);
-        host.mpMap->updateArea(id);
+        // Every view, as one showing another area can lose exits into the rooms deleted
+        host.mpMap->updateArea(-1);
         host.mpMap->mMapGraphNeedsUpdate = true;
     }
     lua_pushboolean(L, result);
@@ -1496,8 +1727,8 @@ int TLuaInterpreter::getAllAreaUserData(lua_State* L)
     values = pA->mUserData.values();
     lua_newtable(L);
     for (int i = 0; i < keys.size(); i++) {
-        lua_pushstring(L, keys.at(i).toUtf8().constData());
-        lua_pushstring(L, values.at(i).toUtf8().constData());
+        pushUserDataString(L, keys.at(i));
+        pushUserDataString(L, values.at(i));
         lua_settable(L, -3);
     }
     return 1;
@@ -1517,8 +1748,8 @@ int TLuaInterpreter::getAllMapUserData(lua_State* L)
     values = host.mpMap->mUserData.values();
     lua_newtable(L);
     for (int i = 0; i < keys.size(); i++) {
-        lua_pushstring(L, keys.at(i).toUtf8().constData());
-        lua_pushstring(L, values.at(i).toUtf8().constData());
+        pushUserDataString(L, keys.at(i));
+        pushUserDataString(L, values.at(i));
         lua_settable(L, -3);
     }
     return 1;
@@ -1570,8 +1801,8 @@ int TLuaInterpreter::getAllRoomUserData(lua_State* L)
     values = pR->userData.values();
     lua_newtable(L);
     for (int i = 0; i < keys.size(); i++) {
-        lua_pushstring(L, keys.at(i).toUtf8().constData());
-        lua_pushstring(L, values.at(i).toUtf8().constData());
+        pushUserDataString(L, keys.at(i));
+        pushUserDataString(L, values.at(i));
         lua_settable(L, -3);
     }
     return 1;
@@ -1672,6 +1903,82 @@ int TLuaInterpreter::getAreaGraph(lua_State* L)
         lua_settable(L, -3);
     }
     lua_setfield(L, -2, "links");
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setAreaParent
+int TLuaInterpreter::setAreaParent(lua_State* L)
+{
+    const int areaId = getVerifiedInt(L, __func__, 1, "areaID");
+    std::optional<int> parentId;
+    if (!lua_isnoneornil(L, 2)) {
+        parentId = getVerifiedInt(L, __func__, 2, "parent areaID {nil for the top level}");
+    }
+    const Host& host = getHostFromLua(L);
+    // A JSON export runs timers between writing areas: a change then could save parents that contradict each other,
+    // such as a cycle that never existed in the map
+    if (host.mpMap->mapOperationInProgress()) {
+        return warnArgumentValue(L, __func__, "a map is being loaded or saved");
+    }
+    switch (host.mpMap->mpRoomDB->setAreaParent(areaId, parentId)) {
+    case TRoomDB::AreaParentResult::Changed:
+        // The area selectors list nested areas under their parent
+        host.mpMap->announceAreaListChanged();
+        [[fallthrough]];
+    case TRoomDB::AreaParentResult::Unchanged:
+        lua_pushboolean(L, true);
+        return 1;
+    case TRoomDB::AreaParentResult::NoSuchArea:
+        return warnArgumentValue(L, __func__, csmInvalidAreaID.arg(areaId));
+    case TRoomDB::AreaParentResult::NoSuchParent:
+        return warnArgumentValue(L, __func__, qsl("parent %1").arg(csmInvalidAreaID.arg(parentId.value_or(0))));
+    case TRoomDB::AreaParentResult::OwnParent:
+        return warnArgumentValue(L, __func__, "an area cannot be its own parent");
+    case TRoomDB::AreaParentResult::DefaultAreaAsParent:
+        return warnArgumentValue(L, __func__, "the default area cannot have other areas nested in it");
+    case TRoomDB::AreaParentResult::DefaultAreaNested:
+        return warnArgumentValue(L, __func__, "the default area cannot be nested in another area");
+    case TRoomDB::AreaParentResult::ParentInside:
+        return warnArgumentValue(L, __func__, qsl("area %1 is inside area %2, so it cannot be its parent").arg(QString::number(parentId.value_or(0)), QString::number(areaId)));
+    }
+    Q_UNREACHABLE();
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getAreaParent
+int TLuaInterpreter::getAreaParent(lua_State* L)
+{
+    const int areaId = getVerifiedInt(L, __func__, 1, "areaID");
+    const Host& host = getHostFromLua(L);
+    if (!host.mpMap->mpRoomDB->getAreaNamesMap().contains(areaId)) {
+        return warnArgumentValue(L, __func__, csmInvalidAreaID.arg(areaId));
+    }
+    const std::optional<int> parentId = host.mpMap->mpRoomDB->getAreaParent(areaId);
+    if (!parentId.has_value()) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_pushnumber(L, *parentId);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getAreaChildren
+int TLuaInterpreter::getAreaChildren(lua_State* L)
+{
+    std::optional<int> areaId;
+    if (!lua_isnoneornil(L, 1)) {
+        areaId = getVerifiedInt(L, __func__, 1, "areaID {nil for the top level}");
+    }
+    const bool recursive = !lua_isnoneornil(L, 2) && getVerifiedBool(L, __func__, 2, "recursive", true);
+    const Host& host = getHostFromLua(L);
+    if (areaId.has_value() && !host.mpMap->mpRoomDB->getAreaNamesMap().contains(*areaId)) {
+        return warnArgumentValue(L, __func__, csmInvalidAreaID.arg(*areaId));
+    }
+    const QList<int> children = host.mpMap->mpRoomDB->getAreaChildren(areaId, recursive);
+    lua_createtable(L, children.size(), 0);
+    for (int i = 0; i < children.size(); ++i) {
+        lua_pushnumber(L, children.at(i));
+        lua_rawseti(L, -2, i + 1);
+    }
     return 1;
 }
 
@@ -1910,7 +2217,10 @@ int TLuaInterpreter::getAreaTableSwap(lua_State* L)
 int TLuaInterpreter::getAreaUserData(lua_State* L)
 {
     const int areaId = getVerifiedInt(L, __func__, 1, "areaID");
-    const QString key = getVerifiedString(L, __func__, 2, "key");
+    if (!checkStringArg(L, __func__, 2, "key")) {
+        return lua_error(L);
+    }
+    const QString key = userDataString(L, 2);
     if (key.isEmpty()) {
         return warnArgumentValue(L, __func__, "key is not allowed to be an empty string");
     }
@@ -1926,7 +2236,7 @@ int TLuaInterpreter::getAreaUserData(lua_State* L)
     if (!pA->mUserData.contains(key)) {
         return warnArgumentValue(L, __func__, qsl("no user data with key '%1' in areaID %2").arg(key, QString::number(areaId)));
     }
-    lua_pushstring(L, pA->mUserData.value(key).toUtf8().constData());
+    pushUserDataString(L, pA->mUserData.value(key));
     return 1;
 }
 
@@ -2408,11 +2718,14 @@ int TLuaInterpreter::getMapUserData(lua_State* L)
         return warnArgumentValue(L, __func__, "no map present or loaded");
     }
 
-    const QString key = getVerifiedString(L, __func__, 1, "key");
+    if (!checkStringArg(L, __func__, 1, "key")) {
+        return lua_error(L);
+    }
+    const QString key = userDataString(L, 1);
     if (!host.mpMap->mUserData.contains(key)) {
         return warnArgumentValue(L, __func__, qsl("no user data with key '%1' in map").arg(key));
     }
-    lua_pushstring(L, host.mpMap->mUserData.value(key).toUtf8().constData());
+    pushUserDataString(L, host.mpMap->mUserData.value(key));
     return 1;
 }
 
@@ -2837,7 +3150,7 @@ int TLuaInterpreter::getRoomUserData(lua_State* L)
     if (lua_gettop(L) > 2) {
         isBackwardCompatibilityRequired = !getVerifiedBool(L, __func__, 3, "enableFullErrorReporting {default = false}", true);
     }
-    const QString key{lua_tostring(L, 2)};
+    const QString key = userDataString(L, 2);
 
     TRoom* pR = host.mpMap->mpRoomDB->getRoom(roomId);
     if (!pR) {
@@ -2854,7 +3167,7 @@ int TLuaInterpreter::getRoomUserData(lua_State* L)
         lua_pushstring(L, "");
         return 1;
     }
-    lua_pushstring(L, pR->userData.value(key).toUtf8().constData());
+    pushUserDataString(L, pR->userData.value(key));
     return 1;
 }
 
@@ -2877,7 +3190,7 @@ int TLuaInterpreter::getRoomUserDataKeys(lua_State* L)
     lua_newtable(L);
     for (int i = 0; i < keys.size(); i++) {
         lua_pushnumber(L, i + 1);
-        lua_pushstring(L, keys.at(i).toUtf8().constData());
+        pushUserDataString(L, keys.at(i));
         lua_settable(L, -3);
     }
     return 1;
@@ -3461,6 +3774,10 @@ int TLuaInterpreter::removeMapMenu(lua_State* L)
     }
     // addMapMenu() and addMapEvent() take a parent that was never added, so sweep its children regardless
     bool removed = host.mpMap->mUserMenus.remove(uniqueName);
+    // Labels that keep it want it off the map's own menu when it is added again
+    if (!host.mpMap->hasLabelWithMenu(uniqueName)) {
+        host.mpMap->mLabelMenus.remove(uniqueName);
+    }
     //remove all entries with this as parent
     QStringList removeList;
     removeList.append(uniqueName);
@@ -3659,9 +3976,9 @@ int TLuaInterpreter::searchAreaUserData(lua_State* L)
     QString value = QString(); //both of these assigns a null value which is detectably different from the empty value
 
     if (args) {
-        key = lua_tostring(L, 1);
+        key = userDataString(L, 1);
         if (args > 1) {
-            value = lua_tostring(L, 2);
+            value = userDataString(L, 2);
         }
     }
 
@@ -3688,7 +4005,7 @@ int TLuaInterpreter::searchAreaUserData(lua_State* L)
 
         for (unsigned int i = 0, total = keys.size(); i < total; ++i) {
             lua_pushnumber(L, i + 1);
-            lua_pushstring(L, keys.at(i).toUtf8().constData());
+            pushUserDataString(L, keys.at(i));
             lua_settable(L, -3);
         }
     } else if (value.isNull()) { // Find all values for a particular key in every room
@@ -3710,7 +4027,7 @@ int TLuaInterpreter::searchAreaUserData(lua_State* L)
 
         for (unsigned int i = 0, total = values.size(); i < total; ++i) {
             lua_pushnumber(L, i + 1);
-            lua_pushstring(L, values.at(i).toUtf8().constData());
+            pushUserDataString(L, values.at(i));
             lua_settable(L, -3);
         }
     } else {
@@ -3852,9 +4169,9 @@ int TLuaInterpreter::searchRoomUserData(lua_State* L)
     QString value = QString(); //both of these assigns a null value which is detectably different from the empty value
 
     if (args) {
-        key = lua_tostring(L, 1);
+        key = userDataString(L, 1);
         if (args > 1) {
-            value = lua_tostring(L, 2);
+            value = userDataString(L, 2);
         }
     }
 
@@ -3885,7 +4202,7 @@ int TLuaInterpreter::searchRoomUserData(lua_State* L)
 
         for (unsigned int i = 0, total = keys.size(); i < total; ++i) {
             lua_pushnumber(L, i + 1);
-            lua_pushstring(L, keys.at(i).toUtf8().constData());
+            pushUserDataString(L, keys.at(i));
             lua_settable(L, -3);
         }
     } else if (value.isNull()) { // Find all values for a particular key in every room
@@ -3907,7 +4224,7 @@ int TLuaInterpreter::searchRoomUserData(lua_State* L)
 
         for (unsigned int i = 0, total = values.size(); i < total; ++i) {
             lua_pushnumber(L, i + 1);
-            lua_pushstring(L, values.at(i).toUtf8().constData());
+            pushUserDataString(L, values.at(i));
             lua_settable(L, -3);
         }
     } else { // Find all rooms where key and value match
@@ -4037,12 +4354,14 @@ int TLuaInterpreter::setAreaUserData(lua_State* L)
     if (!checkStringArg(L, __func__, 2, "key")) {
         return lua_error(L);
     }
-    const char* const keyName = lua_tostring(L, 2);
-    if (!keyName[0]) {
+    if (!lua_objlen(L, 2)) {
         return warnArgumentValue(L, __func__, "key is not allowed to be an empty string");
     }
-    const QString value = getVerifiedString(L, __func__, 3, "value");
-    const QString key{keyName};
+    if (!checkStringArg(L, __func__, 3, "value")) {
+        return lua_error(L);
+    }
+    const QString key = userDataString(L, 2);
+    const QString value = userDataString(L, 3);
 
     const Host& host = getHostFromLua(L);
     if (!host.mpMap || !host.mpMap->mpRoomDB) {
@@ -4539,12 +4858,14 @@ int TLuaInterpreter::setMapUserData(lua_State* L)
     if (!checkStringArg(L, __func__, 1, "key")) {
         return lua_error(L);
     }
-    const char* const keyName = lua_tostring(L, 1);
-    if (!keyName[0]) {
+    if (!lua_objlen(L, 1)) {
         return warnArgumentValue(L, __func__, "key is not allowed to be an empty string");
     }
-    const QString value = getVerifiedString(L, __func__, 2, "value");
-    const QString key{keyName};
+    if (!checkStringArg(L, __func__, 2, "value")) {
+        return lua_error(L);
+    }
+    const QString key = userDataString(L, 1);
+    const QString value = userDataString(L, 2);
 
     host.mpMap->mUserData[key] = value;
     mapUserDataChanged(*host.mpMap, roomUserDataKeyDrawn(key), __func__);
@@ -4826,9 +5147,12 @@ int TLuaInterpreter::setRoomUserData(lua_State* L)
     if (!checkStringArg(L, __func__, 2, "key")) {
         return lua_error(L);
     }
-    const QString value = getVerifiedString(L, __func__, 3, "value");
+    if (!checkStringArg(L, __func__, 3, "value")) {
+        return lua_error(L);
+    }
+    const QString value = userDataString(L, 3);
     // Ideally should reject empty keys but this could break existing scripts so we can't
-    const QString key{lua_tostring(L, 2)};
+    const QString key = userDataString(L, 2);
 
     TRoom* pR = host.mpMap->mpRoomDB->getRoom(roomId);
     if (!pR) {

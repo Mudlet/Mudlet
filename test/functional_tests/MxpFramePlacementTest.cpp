@@ -19,7 +19,6 @@
 
 #include <QFileInfo>
 #include <QScopeGuard>
-#include <QSignalSpy>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
@@ -40,7 +39,6 @@
 #include "TTabBar.h"
 #include "TTextEdit.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgConnectionProfiles.h"
 #include "mudlet.h"
 
@@ -182,8 +180,7 @@ private slots:
             QFAIL("No active host available for the test.");
         }
 
-        QSignalSpy spy2(&(mpHost->mTelnet), &cTelnet::signal_connected);
-        if (!spy2.wait(2s)) {
+        if (!TestProfile::waitForConnection(mpHost)) {
             QFAIL("Could not connect with the host.");
         }
 
@@ -1045,9 +1042,10 @@ private slots:
         showTab(mHostname);
         QWidget* page = frameWidget(qsl("tab"));
         QVERIFY(page);
-        QVERIFY2(page->height() > 100, "the tab's page was never laid out");
-        QCOMPARE(frameGeometry(qsl("intab")), QRect(0, 0, page->width(), 40));
-        QCOMPARE(frameGeometry(qsl("footer")), QRect(0, page->height() - 30, page->width(), 30));
+        // The page's last resize and the relayout it queues can land after showTab()'s fixed wait on a loaded machine
+        QTRY_VERIFY2(page->height() > 100, "the tab's page was never laid out");
+        QTRY_COMPARE(frameGeometry(qsl("intab")), QRect(0, 0, page->width(), 40));
+        QTRY_COMPARE(frameGeometry(qsl("footer")), QRect(0, page->height() - 30, page->width(), 30));
     }
 
     // The console reports its new size a turn after the resize, so a frame

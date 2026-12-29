@@ -1401,6 +1401,9 @@ private slots:
 
     void test_theSaveProfileMenuIsOpenAtTheCorner()
     {
+        if (!uiDesign::seeThroughWindowsShow()) {
+            QSKIP("no compositing manager is running, so the menu is left opaque with square corners");
+        }
         QToolButton* pButton = saveProfileButton();
         QVERIFY2(pButton, "the Save Profile action has no button on the bar to hang a menu from");
         QMenu* pMenu = pButton->menu();
@@ -1519,6 +1522,9 @@ private slots:
 
     void test_theSearchOptionsMenuIsDrawnFromTheDesign()
     {
+        if (!uiDesign::seeThroughWindowsShow()) {
+            QSKIP("no compositing manager is running, so the menu is left opaque with square corners");
+        }
         QMenu* pMenu = searchOptionsMenu();
         QVERIFY2(pMenu, "the search options menu is not there to be read");
         const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();

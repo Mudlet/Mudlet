@@ -1832,6 +1832,16 @@ describe("Tests Other.lua functions", function()
       assert.is_truthy(tostring(err):find("'logDirectory'", 1, true), tostring(err))
     end)
 
+    -- only an app that embeds Mudlet and draws a phone layout sets it, from C++
+    it("reads mobileLayout as false, refuses to set it and leaves it out of the table", function()
+      assert.is_false(getConfig("mobileLayout"))
+      local ok, err = setConfig("mobileLayout", true)
+      assert.is_nil(ok)
+      assert.equals("'mobileLayout' isn't a valid configuration option", err)
+      assert.is_false(getConfig("mobileLayout"))
+      assert.is_nil(getConfig().mobileLayout)
+    end)
+
     it("names the key from the table form when only the value asked for contains it", function()
       local ok, err = setConfig({mapSymbolFont = "mapSymbolFont Mudletspec Sans"})
       assert.is_nil(ok)
@@ -2496,6 +2506,39 @@ describe("Tests Other.lua functions", function()
       end
       for _, key in ipairs(keys) do
         restore(key)
+      end
+    end)
+
+    it("reads and changes the alpha of the map's see-through colours, leaving the colours alone", function()
+      local names = { "mapBackground", "mapGrid", "mapLowerLevel", "mapUpperLevel", "mapPlayerRoomOuter", "mapPlayerRoomInner" }
+      for index, name in ipairs(names) do
+        local alphaKey, colorKey = name .. "Alpha", name .. "Color"
+        snapshot(alphaKey)
+        snapshot(colorKey)
+        assert.is_true(setConfig(colorKey, "#12ab34"))
+        for _, alpha in ipairs({ 0, 255, 50 + index }) do
+          assert.is_true(setConfig(alphaKey, alpha))
+          assert.equals(alpha, getConfig(alphaKey))
+        end
+        assert.equals("#12ab34", getConfig(colorKey))
+        assert.is_true(setConfig(colorKey, "#56cd78"))
+        assert.equals(50 + index, getConfig(alphaKey))
+        for _, bad in ipairs({ -1, 256 }) do
+          local ok, message = setConfig(alphaKey, bad)
+          assert.is_nil(ok)
+          assert.truthy(message:find("0-255", 1, true))
+        end
+        assert.equals(50 + index, getConfig(alphaKey))
+      end
+      -- each key reached its own colour, and the older function reads the same alpha
+      for index, name in ipairs(names) do
+        assert.equals(50 + index, getConfig(name .. "Alpha"))
+      end
+      assert.equals(51, select(4, getMapBackgroundColor()))
+      assert.is_number(getConfig().mapUpperLevelAlpha)
+      for _, name in ipairs(names) do
+        restore(name .. "Alpha")
+        restore(name .. "Color")
       end
     end)
 

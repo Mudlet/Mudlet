@@ -39,7 +39,6 @@
 #include "TMainConsole.h"
 #include "TTextEdit.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgConnectionProfiles.h"
 #include "mudlet.h"
 
@@ -1185,6 +1184,150 @@ private slots:
         QCOMPARE(copiedText(pane), mNothingCopied);
     }
 
+    // #13093: with timestamps on, the press is in their column. Without a
+    // closing newline the last line holds text, as it does under a prompt,
+    // and the press is left of that text's end.
+    void test_dragUpFromBelowTheTextStartsAtTheText_data()
+    {
+        QTest::addColumn<bool>("timestamps");
+        QTest::addColumn<bool>("lastLineEnded");
+        QTest::newRow("plain") << false << true;
+        QTest::newRow("timestamps") << true << true;
+        QTest::newRow("text on the last line") << false << false;
+        QTest::newRow("text on the last line, timestamps") << true << false;
+    }
+
+    void test_dragUpFromBelowTheTextStartsAtTheText()
+    {
+        QFETCH(bool, timestamps);
+        QFETCH(bool, lastLineEnded);
+
+        TTextEdit* pane = paneShowingProse();
+        QVERIFY2(pane, "the prose never reached the upper pane");
+        TMainConsole* console = mudlet::self()->getActiveHost()->mainConsoleView();
+        runLua(qsl("clearWindow()\necho('one two\\nthree four\\nfive six%1')\n").arg(lastLineEnded ? qsl("\\n") : QString()));
+        console->slot_toggleTimeStamps(timestamps);
+        QCOMPARE(console->showTimeStamps(), timestamps);
+        QTest::qWait(100ms);
+        const int gutter = timestamps ? static_cast<int>(TBuffer::smTimeStampFormat.size()) : 0;
+
+        const QPointF startOfFour((gutter + 6.5) * pane->mFontWidth, pane->mFontHeight * 1.5);
+        const QPointF endOfFour((gutter + 9.5) * pane->mFontWidth, pane->mFontHeight * 1.5);
+        QCOMPARE(lineUnder(pane, startOfFour), qsl("three four"));
+        pressLeftButton(pane, startOfFour, 1);
+        moveAndReleaseLeftButton(pane, endOfFour);
+        QCOMPARE(highlightedText(), qsl("four"));
+
+        // long enough after the last click not to make the next press a double-click
+        QTest::qWait(350ms);
+        const QPointF belowTheText = cellInMiddleRow(pane, 2);
+        const int lineBelowTheText = static_cast<int>(belowTheText.y()) / pane->mFontHeight + pane->imageTopLine();
+        QVERIFY2(lineBelowTheText >= static_cast<int>(console->buffer.lineBuffer.size()), "the middle of the pane is not below the text");
+        const QPointF eOfOne((gutter + 2.5) * pane->mFontWidth, pane->mFontHeight * 0.5);
+        QCOMPARE(lineUnder(pane, eOfOne), qsl("one two"));
+        pressLeftButton(pane, belowTheText, 1);
+        moveAndReleaseLeftButton(pane, eOfOne);
+
+        QCOMPARE(highlightedText(), qsl("e two\nthree four\nfive six"));
+        QCOMPARE(copiedText(pane), lastLineEnded ? qsl("e two\nthree four\nfive six\n") : qsl("e two\nthree four\nfive six"));
+    }
+
+    // Straight after a click the press counts as a double-click's second half,
+    // which drags word by word from the empty last line
+    void test_dragUpFromBelowTheTextSoonAfterAClickStartsAtTheText()
+    {
+        TTextEdit* pane = paneShowingProse();
+        QVERIFY2(pane, "the prose never reached the upper pane");
+        TMainConsole* console = mudlet::self()->getActiveHost()->mainConsoleView();
+        runLua(qsl("clearWindow()\necho('one two\\nthree four\\nfive six\\n')\n"));
+        QTest::qWait(100ms);
+
+        const QPointF startOfFour(6.5 * pane->mFontWidth, pane->mFontHeight * 1.5);
+        const QPointF endOfFour(9.5 * pane->mFontWidth, pane->mFontHeight * 1.5);
+        QCOMPARE(lineUnder(pane, startOfFour), qsl("three four"));
+        pressLeftButton(pane, startOfFour, 1);
+        moveAndReleaseLeftButton(pane, endOfFour);
+        QCOMPARE(highlightedText(), qsl("four"));
+
+        const QPointF belowTheText = cellInMiddleRow(pane, 2);
+        const int lineBelowTheText = static_cast<int>(belowTheText.y()) / pane->mFontHeight + pane->imageTopLine();
+        QVERIFY2(lineBelowTheText >= static_cast<int>(console->buffer.lineBuffer.size()), "the middle of the pane is not below the text");
+        QVERIFY2(console->buffer.lineBuffer.last().isEmpty(), "the last line holds text, so the press is not on an empty line");
+        const QPointF eOfOne(2.5 * pane->mFontWidth, pane->mFontHeight * 0.5);
+        pressLeftButton(pane, belowTheText, 1);
+        QVERIFY2(pane->mMouseTrackLevel == 2, "the press came too long after the drag to count as a double-click");
+        moveAndReleaseLeftButton(pane, eOfOne);
+
+        QCOMPARE(highlightedText(), qsl("one two\nthree four\nfive six"));
+    }
+
+    // The emoji is a surrogate pair and the accented letter is three code units, so
+    // whichever end of the drag is later in the line has to take the whole character
+    void test_aDragEndingOnACharacterOfSeveralCodeUnitsCopiesAllOfIt_data()
+    {
+        QTest::addColumn<QString>("line");
+        QTest::addColumn<int>("pressColumn");
+        QTest::addColumn<int>("releaseColumn");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("released on an emoji") << qsl("ab\U0001F642cd") << 0 << 2 << qsl("ab\U0001F642");
+        QTest::newRow("pressed on an emoji") << qsl("ab\U0001F642cd") << 2 << 0 << qsl("ab\U0001F642");
+        QTest::newRow("released on a letter with two combining accents") << qsl("xe\u0323\u0302yz") << 0 << 1 << qsl("xe\u0323\u0302");
+    }
+
+    void test_aDragEndingOnACharacterOfSeveralCodeUnitsCopiesAllOfIt()
+    {
+        QFETCH(QString, line);
+        QFETCH(int, pressColumn);
+        QFETCH(int, releaseColumn);
+        QFETCH(QString, expected);
+
+        TTextEdit* pane = paneShowingProse();
+        QVERIFY2(pane, "the prose never reached the upper pane");
+        QVERIFY2(mudlet::self()->getActiveHost()->getLuaInterpreter()->compileAndExecuteScript(qsl("clearWindow()\necho('%1\\n')\n").arg(line)), "the echo() call failed");
+        QTest::qWait(100ms);
+        const QPointF pressPos(pane->mFontWidth * (pressColumn + 0.5), pane->mFontHeight * 0.5);
+        const QPointF releasePos(pane->mFontWidth * (releaseColumn + 0.5), pane->mFontHeight * 0.5);
+        QCOMPARE(lineUnder(pane, pressPos), line);
+
+        pressLeftButton(pane, pressPos, 1);
+        moveAndReleaseLeftButton(pane, releasePos);
+
+        QCOMPARE(highlightedText(), expected);
+        QCOMPARE(copiedText(pane), expected);
+    }
+
+    // A combining accent does not join a separator to the word after it, so a
+    // word drag onto the separator still stops at the double-clicked word
+    void test_aWordDragOntoASeparatorCarryingAnAccentStopsAtTheClickedWord_data()
+    {
+        QTest::addColumn<QString>("line");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("a space") << qsl("ab ́cd ef") << qsl("ab");
+        QTest::newRow("a quote") << qsl("ab\"́cd ef") << qsl("ab");
+        QTest::newRow("a word ending on an emoji") << qsl("ab\U0001F642 cd") << qsl("ab\U0001F642");
+    }
+
+    void test_aWordDragOntoASeparatorCarryingAnAccentStopsAtTheClickedWord()
+    {
+        QFETCH(QString, line);
+        QFETCH(QString, expected);
+
+        TTextEdit* pane = paneShowingProse();
+        QVERIFY2(pane, "the prose never reached the upper pane");
+        QVERIFY2(mudlet::self()->getActiveHost()->getLuaInterpreter()->compileAndExecuteScript(qsl("clearWindow()\necho('%1\\n')\n").arg(line)), "the echo() call failed");
+        QTest::qWait(100ms);
+        const QPointF pressPos(pane->mFontWidth * 0.5, pane->mFontHeight * 0.5);
+        const QPointF releasePos(pane->mFontWidth * 2.5, pane->mFontHeight * 0.5);
+        QCOMPARE(lineUnder(pane, pressPos), line);
+
+        pressLeftButton(pane, pressPos, 2);
+        QVERIFY2(pane->mMouseTrackLevel == 2, "the two presses were too far apart to count as a double-click");
+        moveAndReleaseLeftButton(pane, releasePos);
+
+        QCOMPARE(highlightedText(), expected);
+        QCOMPARE(copiedText(pane), expected);
+    }
+
     // A plain drag has to order its two ends itself whichever way it runs, as
     // the copy does not reorder them.
     void test_plainDragCopiesWhatIsHighlighted_data()
@@ -2162,8 +2305,7 @@ private:
             QFAIL("No active host available for the test.");
         }
 
-        QSignalSpy spy2(&(host->mTelnet), &cTelnet::signal_connected);
-        if (!spy2.wait(2s)) {
+        if (!TestProfile::waitForConnection(host)) {
             QFAIL("Could not connect with the host.");
         }
     }

@@ -162,14 +162,22 @@ private slots:
         QVERIFY(areaListOf(alphaView).contains(qsl("Doomed")));
 
         QVERIFY(runLua(qsl("assert(addAreaName('NewArea'))")));
+        // Relisted once the script has run
+        QCoreApplication::processEvents();
         QVERIFY2(areaListOf(alphaView).contains(qsl("NewArea")) && areaListOf(doomedView).contains(qsl("NewArea")), "a view's area list is missing an area added from Lua");
         QVERIFY(runLua(qsl("assert(setAreaName(%1, 'NewName'))").arg(old)));
         for (const auto& view : {alphaView, doomedView}) {
             const QStringList names = areaListOf(view);
             QVERIFY2(names.contains(qsl("NewName")) && !names.contains(qsl("OldName")), qPrintable(qsl("a view's area list missed a rename from Lua: %1").arg(names.join(qsl(", ")))));
         }
+        // The rename's redraw goes out first, so as not to be taken for the delete's
+        QCoreApplication::processEvents();
+        const QSignalSpy repaints(map(), &TMap::signal_areaChanged);
         // By name, as the id it switches views off has to be looked up first
         QVERIFY(runLua(qsl("assert(deleteArea('Doomed'))")));
+        QCoreApplication::processEvents();
+        // Every view redraws, as one on another area may have had exits into the rooms deleted
+        QVERIFY(repaints.contains(QVariantList{-1}));
 
         QStringList expected{qsl("Alpha"), qsl("NewArea"), qsl("NewName")};
         if (map()->getDefaultAreaShown()) {
@@ -181,6 +189,28 @@ private slots:
         QCOMPARE(alphaView->getCurrentAreaId(), alpha);
         QVERIFY2(doomedView->getCurrentAreaId() != doomed, "the view is still on the deleted area");
         QVERIFY(roomDB()->getAreaNamesMap().contains(doomedView->getCurrentAreaId()));
+    }
+
+    // Relisting a view on every call froze the client for seconds on a large map
+    void test_aScriptsAreaChangesRelistEveryMapViewOnce()
+    {
+        map()->mapClear();
+        const int alpha = addAreaWithRoom(qsl("Alpha"), 1);
+        QVERIFY(alpha > 0);
+        QPointer<TMapView> view = openView(alpha);
+        QVERIFY(view);
+        auto* comboBox = view->findChild<QComboBox*>();
+        QVERIFY(comboBox);
+        // Each relisting empties the list first
+        const QSignalSpy relistings(comboBox->model(), &QAbstractItemModel::rowsRemoved);
+
+        QVERIFY(runLua(qsl("for i = 1, 20 do addAreaName('Batch ' .. i) end for i = 1, 10 do deleteArea('Batch ' .. i) end")));
+        QCoreApplication::processEvents();
+
+        QCOMPARE(relistings.count(), 1);
+        const QStringList names = areaListOf(view);
+        QVERIFY2(names.contains(qsl("Batch 20")) && !names.contains(qsl("Batch 10")), qPrintable(names.join(qsl(", "))));
+        QCOMPARE(view->getCurrentAreaId(), alpha);
     }
 
     // Area names are unique only as written, so two can differ in case alone

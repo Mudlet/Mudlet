@@ -31,7 +31,6 @@
 #include <QFileInfo>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
-#include <chrono>
 
 #include <QLineEdit>
 #include <QScopeGuard>
@@ -49,8 +48,6 @@
 #include "mudlet.h"
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 class TriggerEditorDisclosureTest : public QObject {
   Q_OBJECT
@@ -125,8 +122,7 @@ private slots:
 
     mpHost = TestProfile::create(mHostname, mLocalhost, mPort);
     QVERIFY2(mpHost, "No active host after profile creation");
-    QSignalSpy connected(&(mpHost->mTelnet), &cTelnet::signal_connected);
-    QVERIFY2(connected.wait(1s), "Could not connect with the host.");
+    QVERIFY2(TestProfile::waitForConnection(mpHost), "Could not connect with the host.");
 
     mudlet::self()->slot_showScriptDialog();
     mpEditor = HostDialogs::of(mpHost).mpEditorDialog;

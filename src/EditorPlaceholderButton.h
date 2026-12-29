@@ -35,7 +35,7 @@ public:
     Q_DISABLE_COPY(PlaceholderButton)
     explicit PlaceholderButton(QWidget* pParent);
 
-    void setFrameColors(const QColor& resting, const QColor& active, const QColor& disabled);
+    void setFrameColors(const QColor& resting, const QColor& hovered, const QColor& disabled, const QColor& focused);
     void setFrameMargins(const QMargins& margins);
     void setFrameRadius(const qreal radius);
 
@@ -44,8 +44,9 @@ protected:
 
 private:
     QColor mRestingColor;
-    QColor mActiveColor;
+    QColor mHoveredColor;
     QColor mDisabledColor;
+    QColor mFocusedColor;
     QMargins mFrameMargins;
     qreal mFrameRadius;
 };

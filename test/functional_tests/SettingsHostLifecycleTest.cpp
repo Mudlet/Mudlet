@@ -443,6 +443,32 @@ private slots:
         QVERIFY2(!applySpy.wait(TestSettings::scmQuietWindow), "clearing the dialog for a profile that had gone away applied the settings");
     }
 
+    // Coming back to the dialog re-reads the settings unless it holds unsaved edits, and the profile's shortcuts
+    // leaving with it are not one - or an application setting changed in another window never shows here again
+    void test_aDialogWhoseProfileWentAwayStillRereadsTheApplicationSettings()
+    {
+        openPreferences(mpPreferences, mpHost);
+        const auto editors = mpPreferences->groupBox_main_window_shortcuts->findChildren<QKeySequenceEdit*>();
+        QVERIFY2(std::any_of(editors.cbegin(),
+                             editors.cend(),
+                             [](const QKeySequenceEdit* pEditor) {
+                                 return !pEditor->keySequence().isEmpty();
+                             }),
+                 "no shortcut editor holds a sequence, so the profile going away leaves nothing behind in them");
+        mpPreferences->slot_handleHostDeletion(mpHost);
+
+        const bool handlerWas = mpPreferences->telnetHandlerEnabled->isChecked();
+        MudletApp::getQSettings()->setValue(qsl("telnetHandlerEnabled"), !handlerWas);
+        auto restore = qScopeGuard([]() {
+            MudletApp::getQSettings()->remove(qsl("telnetHandlerEnabled"));
+        });
+        QEvent activation(QEvent::WindowActivate);
+        QCoreApplication::sendEvent(mpPreferences, &activation);
+        QCoreApplication::processEvents();
+
+        QCOMPARE(mpPreferences->telnetHandlerEnabled->isChecked(), !handlerWas);
+    }
+
     // One dialog per profile plus the profile chooser's own means two can be up
     // at once, and an application-wide setting changed in either has to reach
     // the other - which is what mudlet's settings signals are for

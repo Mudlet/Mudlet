@@ -22,6 +22,7 @@
 #include <QColor>
 #include <QKeyEvent>
 #include <QPalette>
+#include <QScrollBar>
 
 namespace {
 constexpr qreal scmPlaceholderStrength = 0.6;
@@ -37,6 +38,13 @@ SingleLineTextEdit::SingleLineTextEdit(QWidget* parent)
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setTabChangesFocus(true);
     document()->setDocumentMargin(scmDocumentMargin);
+
+    // A field shorter than its line can otherwise be scrolled past the last one, which leaves it looking empty
+    connect(verticalScrollBar(), &QAbstractSlider::rangeChanged, this, [this](const int, const int maximum) {
+        if (const int lastLine = document()->lineCount() - 1; maximum > lastLine) {
+            verticalScrollBar()->setMaximum(lastLine);
+        }
+    });
 }
 
 // strip whitespace formatting marks (middle dots) when copying,

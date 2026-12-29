@@ -1,8 +1,7 @@
 /***************************************************************************
  *   Copyright (C) 2008-2009 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
- *   Copyright (C) 2017-2018, 2025 by Stephen Lyons                        *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2017-2018, 2025 by Stephen Lyons - slysven1@pm.me       *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -428,9 +427,14 @@ void dlgNotepad::applyNotepadShellStyle()
                                  + qsl("QToolBar#toolBar QLabel { color: %1; }").arg(tokens.mutedText.name())
                                  + qsl("QToolBar#toolBar QLabel, QToolBar#toolBar QLineEdit { font-size: %1pt; }").arg(QString::number(stripWordPointSize()))
                                  // After the shared rules, in the border shorthand they write, so it wins the
-                                 // specificity tie against QLineEdit:focus
-                                 + qsl("QToolBar#toolBar QLineEdit[%1=\"warning\"] { border: %2px solid %3; }")
-                                           .arg(QString::fromLatin1(scmProp_notepadFieldState), QString::number(uiDesign::scmInputBorderWidth), warningColour.name())
+                                 // specificity tie against QLineEdit:focus; with the field's own padding, or the
+                                 // focus frame's narrower padding would move the words
+                                 + qsl("QToolBar#toolBar QLineEdit[%1=\"warning\"] { border: %2px solid %3; padding: %4px %5px; }")
+                                           .arg(QString::fromLatin1(scmProp_notepadFieldState),
+                                                QString::number(uiDesign::scmInputBorderWidth),
+                                                warningColour.name(),
+                                                QString::number(uiDesign::scmInputPaddingVertical),
+                                                QString::number(uiDesign::scmInputPaddingHorizontal))
                                  // Named down to the label, or the QLabel rule above wins on specificity
                                  + qsl("QToolBar#toolBar QLabel#notepadSendingText { color: %1; padding: 0px %2px; }").arg(tokens.accentText.name(), QString::number(scmNotepadReadingGap))
                                  + qsl("QToolBar#toolBar QLabel#notepadNoPrefixText { color: %1; }").arg(warningInk.name())
@@ -654,44 +658,46 @@ void dlgNotepad::slot_tabContextMenu(const QPoint& pos)
 {
     const int tabIndex = tabWidget->tabBar()->tabAt(pos);
 
-    QMenu menu(this);
-    menu.setStyleSheet(uiDesign::menuStyleSheet(uiDesign::themeTokens()));
-    uiDesign::letPopupsTakeTheFieldsCorner(&menu);
+    // On the heap: a script can destroy this window while the menu is open
+    auto* menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->setStyleSheet(uiDesign::menuStyleSheet(uiDesign::themeTokens()));
+    uiDesign::letPopupsTakeTheFieldsCorner(menu);
 
     //: Context menu action to create a new note tab
-    QAction* newTabAction = menu.addAction(tr("New Tab"));
+    QAction* newTabAction = menu->addAction(tr("New Tab"));
     connect(newTabAction, &QAction::triggered, this, [this]() {
         addTab();
         tabWidget->setCurrentIndex(tabWidget->count() - 1);
     });
 
     if (tabIndex >= 0) {
-        menu.addSeparator();
+        menu->addSeparator();
 
         //: Context menu action to rename a note tab
-        QAction* renameAction = menu.addAction(tr("Rename Tab"));
+        QAction* renameAction = menu->addAction(tr("Rename Tab"));
         connect(renameAction, &QAction::triggered, this, [this, tabIndex]() {
             renameTab(tabIndex);
         });
 
         if (tabWidget->count() > 1) {
             //: Context menu action to close a note tab
-            QAction* closeAction = menu.addAction(tr("Close Tab"));
+            QAction* closeAction = menu->addAction(tr("Close Tab"));
             connect(closeAction, &QAction::triggered, this, [this, tabIndex]() {
                 closeTab(tabIndex);
             });
 
-            menu.addSeparator();
+            menu->addSeparator();
 
             //: Context menu action to close all note tabs except the clicked one
-            QAction* closeOthersAction = menu.addAction(tr("Close Other Tabs"));
+            QAction* closeOthersAction = menu->addAction(tr("Close Other Tabs"));
             connect(closeOthersAction, &QAction::triggered, this, [this, tabIndex]() {
                 closeOtherTabs(tabIndex);
             });
         }
     }
 
-    menu.exec(tabWidget->tabBar()->mapToGlobal(pos));
+    menu->popup(tabWidget->tabBar()->mapToGlobal(pos));
 }
 
 QPlainTextEdit* dlgNotepad::currentTextEdit() const

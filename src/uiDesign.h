@@ -36,6 +36,7 @@
 #include <functional>
 
 class QAbstractButton;
+class QAbstractItemView;
 class QAbstractScrollArea;
 class QAction;
 class QBoxLayout;
@@ -64,6 +65,8 @@ inline constexpr char scmProp_searchKeywords[] = "searchKeywords";
 inline constexpr char scmProp_rail[] = "settingsRail";
 // A QSS ::item rule cannot ask whether its list holds the keyboard focus
 inline constexpr char scmProp_focused[] = "settingsFocused";
+// Nor whether the keyboard rather than a click is driving it: set by showRowFocusFromKeyboard()
+inline constexpr char scmProp_keyboardFocus[] = "uiKeyboardFocus";
 // A stylesheet fills the editor's columns and the palette knows nothing of it, so a splitter handle reads each
 // neighbour's tone from this
 inline constexpr char scmProp_paneTone[] = "uiPaneTone";
@@ -85,6 +88,8 @@ struct ThemeTokens
 {
     QColor text;
     QColor accent;
+    // Every keyboard-focus frame: the accent is the platform's, and can be a pastel that reads as no line at all
+    QColor focus;
     // Off the palette rather than MudletApp::darkMode(), so a dark system theme
     // under "follow the system" gets the dark treatment too
     bool darkPage = false;
@@ -112,7 +117,8 @@ ThemeTokens themeTokens();
 // with, read off a fresh one, since a stylesheet freezes the palette of the widget it is set on
 ThemeTokens themeTokens(const QPalette& themePalette);
 
-// The deepest accent wash anything is drawn on: accentText is walked to read on it, so it holds on every lighter one.
+// The deepest accent wash anything is drawn on: accentText is walked to read on it over every surface, and on the
+// soft wash over the field, which a pale accent can leave the darker of the two.
 // A pressed primary button lays the hover wash over it and inks itself with primaryPressedInk()
 inline constexpr qreal scmAccentWashStrength = 0.24;
 
@@ -127,6 +133,11 @@ inline constexpr qreal scmStateHue_update = 0.34;
 // mixed at, the orange side of it reads as tomato
 inline constexpr qreal scmStateHue_error = 0.01;
 QColor stateColor(const qreal hue, const bool darkPage);
+
+// The same green as scmStateHue_update today, but named apart so either can move without the other
+inline constexpr qreal scmHeadingHue = 0.34;
+// scmHeadingHue walked to scmTextMinimumRatio on surface
+QColor sectionHeadingInk(const ThemeTokens& tokens, const QColor& surface);
 
 // Walked off the separator, the darkest surface any error ink sits on; a caller on a lighter surface walks it on
 // with readableOn() against that surface.
@@ -160,11 +171,20 @@ QString scrollBarGapStyleSheet(const QString& scrollAreaSelector, const Qt::Layo
 void keepRoomForVerticalScrollBar(QAbstractScrollArea* pArea);
 
 // The view's delegate must paint the accent bar with paintAccentBar(): a coloured border-left bends into an arc at
-// the corner radius, so the border here is only a transparent gutter. rowGutter includes the bar's width.
+// the corner radius, so the border here is a transparent gutter but for the focus frame. rowGutter includes the bar's
+// width. The frame round the current row shows only once showRowFocusFromKeyboard() has been called on the view.
 QString itemRowStyleSheet(const QString& viewSelector, const ThemeTokens& tokens, const QColor& surface, const int rowGutter);
+
+// A click gives a view the keyboard too, and a frame left by each would read as a second selection, so a Tab, a
+// shortcut or a key shows it and a press or a plain setFocus() hides it. Call once, when the view is built.
+void showRowFocusFromKeyboard(QAbstractItemView* pView);
 
 // Separate from choiceStyleSheet() only because a view's indicator is a sub-control of the view
 QString itemCheckMarkStyleSheet(const QString& viewSelector, const ThemeTokens& tokens);
+
+// A table on the field's surface, hairline and corner, its header in the chrome's muted words over a separator, its
+// chosen row in the accent's wash, and chevrons for the sort indicator
+QString tableStyleSheet(const QString& viewSelector, const ThemeTokens& tokens);
 
 // Empty where the chevrons could not be cached: a rule aimed at a missing file draws nothing, leaving no handle to
 // fold a group by.
@@ -283,12 +303,14 @@ inline constexpr int scmTabUnderlineAir = 6;
 inline constexpr int scmTabPaddingBottom = scmTabUnderlineAir + scmTabUnderlineWidth;
 // Trailing, so the first word starts on the edge of what is under the strip
 inline constexpr int scmTabGap = 18;
-// A profile tab leads with this much of the gap, which puts the first name where it has always stood
+// A profile tab leads with this much of the gap; at its measured width that puts the first name where it has always stood
 inline constexpr int scmTabStripInset = scmTabPaneInset;
 inline constexpr int scmTabCloseBoxSize = 14;
 inline constexpr int scmTabCloseGlyphSize = 8;
 // What QTabBar::tabSizeHint() adds for a tab button, so the cross stands this far after the word
 inline constexpr int scmTabCloseGap = 4;
+// The air between the profile strip's cross's hover wash and the lines over and under the tab's surface
+inline constexpr int scmTabCloseWashInset = 3;
 inline constexpr QFont::Weight scmTabChosenWeight = QFont::DemiBold;
 
 // Call prepareTabStrip() on the bar too, and leave these rules out of every sheet that reaches it while that answers
@@ -301,6 +323,11 @@ QString tabBarStyleSheet(const QString& tabWidgetSelector, const ThemeTokens& to
 // A script's sheet that names QTabBar takes a strip's tabs whole: the application's, or the one on pScriptSheetHolder,
 // the widget a profile's sheet is set on. Mudlet's own sheets never go on that widget, or their rules would count.
 bool scriptSheetTakesTheTabs(const QWidget* pScriptSheetHolder);
+
+// Whether a script's sheet naming className reaches the widgets under pSheetTarget: the application's, or one set on
+// any widget above it, across window edges. Design rules for that class set on pSheetTarget itself would outrank it
+// whatever its selectors, so leave them out while this answers true. Mudlet's own sheets above pSheetTarget would count.
+bool scriptSheetTakes(const QString& className, const QWidget* pSheetTarget);
 
 // Answers whether the design draws the strip; false while a script's sheet takes the tabs, and the bar is then put
 // back as it was. Qt carries a sheet into a window from every widget above it, so that sheet is looked for on the
@@ -322,8 +349,11 @@ void keepClickFocusOffControls(QWidget* pRoot);
 
 // The platform reads WA_TranslucentBackground only when it first creates a popup's surface, so call this before a
 // combo box or menu is first shown, including ones built later. Only where menuStyleSheet() reaches: a menu with
-// nothing painting its surface turns see-through all over.
+// nothing painting its surface turns see-through all over. It also keeps a combo box's popup margins in step with the
+// focus frame, so a short list is not cut off at its last row.
 void letPopupsTakeTheFieldsCorner(QWidget* pRoot);
+// False on X11 with no compositing manager running, where a translucent window's see-through pixels are drawn black
+bool seeThroughWindowsShow();
 
 inline constexpr int scmInputContentHeight = 22;
 // A colour well beside a form's controls shows a value rather than taking one in, so it is smaller than a field
@@ -332,6 +362,9 @@ inline constexpr int scmColourWellHeight = 22;
 inline constexpr int scmInputPaddingVertical = 2;
 inline constexpr int scmInputPaddingHorizontal = 6;
 inline constexpr int scmInputBorderWidth = 1;
+// Wider than the hairline: an unticked mark's outline already stands near 3:1, where the focus colour is walked to.
+// The extra width comes out of the padding, so nothing moves
+inline constexpr int scmFocusBorderWidth = 2;
 inline constexpr int scmInputHeight = scmInputContentHeight + 2 * (scmInputPaddingVertical + scmInputBorderWidth);
 // scmInputContentHeight, or the tallest line of pWidget's font and the fonts of the single-line controls under it
 // that are not held to a height of their own, so a larger font is not clipped
@@ -346,6 +379,22 @@ inline constexpr int scmInputStepperWidth = 16;
 // A window drawing its own split button pads its words clear of this itself: no selector can ask whether a button
 // carries a menu.
 inline constexpr int scmInputDropDownWidth = 18;
+
+inline constexpr int scmIconButtonGlyphSize = 16;
+// Puts the glyph in the middle of a square a field's height
+inline constexpr int scmIconButtonInset = (scmInputHeight - scmIconButtonGlyphSize) / 2;
+
+// A button that is a glyph and no word, drawn with no face: a frame round a glyph this small reads as a second
+// control. Focus draws the focus frame round it, out of the padding, so the glyph holds still; a checkable one that is
+// switched on stands on accentSoft. The caller fixes the size and re-inks the glyph on every restyle.
+QString iconButtonStyleSheet(const QString& buttonSelector, const ThemeTokens& tokens, const int inset = scmIconButtonInset);
+
+// A find bar's field and glyph buttons stand scmFindBarSpacing apart on a card padded by scmFindBarPadding
+inline constexpr int scmFindBarSpacing = 4;
+inline constexpr int scmFindBarPadding = 6;
+// The main window's foot parts its field, buttons and readout by less: its eight gaps are part of the window's least
+// width, and two pixels still keep the fills of two switched-on neighbours apart
+inline constexpr int scmConsoleFootSpacing = 2;
 
 // Spin boxes standing one above another and holding the same kind of number, an opacity or a diameter: one fixed
 // size for all of them, each value right-aligned so the suffixes line up down the column, and inset from the
@@ -370,6 +419,9 @@ inline constexpr qreal scmDisabledBarMinimumRatio = 2.0;
 
 // fallback when the lightness walk runs out before minimumRatio
 QColor readableOn(const QColor& background, const QColor& wanted, const QColor& fallback, const qreal minimumRatio);
+// For a field in a profile's input colours, set after its Base and Text: Qt leaves a placeholder at the application's, or
+// the text at half its alpha, which is unreadable on the dim pairs a profile can pick, the default grey on black among them
+void setReadablePlaceholder(QPalette& palette);
 
 // QLayout::setAlignment() does not look in child layouts, and cards nest controls in them
 bool alignInLayoutTree(QLayout* pLayout, const QWidget* pWidget, const Qt::Alignment alignment);
@@ -417,6 +469,14 @@ QString highlightTextOf(const QWidget* pWidget);
 
 // One ideograph is a word, one Latin letter is not: a lone letter matches most of the dialog
 bool wordEnoughToSearch(const QStringList& needles);
+
+// The folded words of a query to match. A one- or two-letter Latin, Greek or Cyrillic word ("at", "to") is
+// dropped unless nothing longer is left: as a substring it matches inside most of the dialog's text.
+QStringList searchNeedles(const QString& query);
+
+// A Latin, Greek or Cyrillic needle under four letters matches only at the start of a word, so "top" does
+// not find "stop"; any other needle matches anywhere
+bool searchTextMatches(const QString& foldedText, const QString& needle);
 
 inline constexpr qreal scmGripDotDiameter = 2.0;
 inline constexpr qreal scmGripDotPitch = 3.0;
@@ -491,6 +551,8 @@ struct IdentityColour
     qreal hue = -1.0;
     qreal saturation = 0.0;
     qreal lightness = 0.0;
+    // Whether the colour also washes the glyph's shapes under its line
+    bool filled = true;
 };
 inline constexpr IdentityColour scmIdentity_connect{0.097, 0.86, 0.56};
 inline constexpr IdentityColour scmIdentity_triggers{0.065, 0.81, 0.53};
@@ -502,8 +564,10 @@ inline constexpr IdentityColour scmIdentity_map{0.586, 0.54, 0.49};
 inline constexpr IdentityColour scmIdentity_manual{0.139, 0.94, 0.60};
 inline constexpr IdentityColour scmIdentity_packages{0.103, 0.38, 0.53};
 inline constexpr IdentityColour scmIdentity_reconnect{0.125, 0.85, 0.50};
-inline constexpr IdentityColour scmIdentity_add{0.333, 0.85, 0.36};
-inline constexpr IdentityColour scmIdentity_addGroup{0.591, 0.46, 0.59};
+// Add and Add Group share the old folder's blue, and Save takes the green of the old plus, so that the green at the
+// bar's end draws the eye to Save rather than to Add. Save is drawn as its line alone
+inline constexpr IdentityColour scmIdentity_add{0.591, 0.46, 0.59};
+inline constexpr IdentityColour scmIdentity_save{0.333, 0.85, 0.36, false};
 inline constexpr IdentityColour scmIdentity_activate{0.129, 0.92, 0.45};
 inline constexpr IdentityColour scmIdentity_delete{0.003, 0.79, 0.43};
 inline constexpr IdentityColour scmIdentity_transfer{0.333, 0.77, 0.34};
@@ -530,7 +594,7 @@ QColor identityFill(const IdentityColour& identity, const ThemeTokens& tokens);
 // The glyph's shapes filled in with no line, for a wash under it. A glyph whose lines leave a shape open beside
 // <name>.svg ships a <name>-fill.svg holding the shape to fill instead. Empty for a raster file.
 QPixmap glyphFillPixmap(const QString& file);
-// The glyph's line in identityInk() over its wash in identityFill(), and its dots of paint
+// The glyph's line in identityInk() over its wash in identityFill() where the identity is filled, and its dots of paint
 QPixmap identityGlyph(const QString& file, const IdentityColour& identity, const ThemeTokens& tokens);
 // The colour in every state but unavailable: it is what the player looks for, and the surface under a hovered,
 // chosen or switched-on button already shows which
@@ -580,8 +644,9 @@ QString cardStyleSheet(const CardMetrics& metrics, const ThemeTokens& tokens);
 // measuredCardTitleHeight() measures under these rules alone.
 QString cardIndicatorStyleSheet(const char* cardProperty, const ThemeTokens& tokens);
 
-// Measured rather than added up: the room a style leaves round a title and its check indicator is the style's own
-int measuredCardTitleHeight(QWidget* pParent, const QString& indicatorRules, const char* cardProperty = scmProp_settingsCard);
+// Measured rather than added up: the room a style leaves round a title and its check indicator is the style's own.
+// pShell is the widget the card sheet is about to be set on; the box is measured under its ancestors' sheets alone.
+int measuredCardTitleHeight(QWidget* pShell, const QString& indicatorRules, const char* cardProperty = scmProp_settingsCard);
 
 inline constexpr int scmCardTitleGap = 8;
 
@@ -635,6 +700,8 @@ public:
     // Lets a second profile reuse the first one's editors rather than adding another row
     TKeySequenceEdit* editorFor(const QString& key) const;
     void addEditor(const QString& key, TKeySequenceEdit* pEditor);
+    // For when the shortcuts they showed have gone with their profile
+    void clearEditors();
 
 private:
     const QWidget& mOwner;
