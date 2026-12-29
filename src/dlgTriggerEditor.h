@@ -256,6 +256,7 @@ public:
     static std::unique_ptr<TConsoleModel> newErrorConsoleModel(Host*);
     static void ensureLuaAutoCompleteProvider();
     static QString takenKeyWarning(Host*, const TKey*);
+    void refreshEditorTheme();
 
     void closeEvent(QCloseEvent* event) override;
     void hideEvent(QHideEvent* event) override;

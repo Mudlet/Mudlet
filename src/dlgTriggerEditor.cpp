@@ -15659,6 +15659,18 @@ void dlgTriggerEditor::clearEditorState(EditorViewType viewType, int itemId)
     }
 }
 
+void dlgTriggerEditor::refreshEditorTheme()
+{
+    const QString theme = mpHost->getEditorTheme();
+    auto* pConfig = mpSourceEditorEdbee->config();
+    if (pConfig->themeName() == theme || !mudlet::ensureEdbeeTheme(theme, mpHost->getEditorThemeFile())) {
+        return;
+    }
+
+    pConfig->setThemeName(theme);
+    mpHost->editorThemeChanged();
+}
+
 void dlgTriggerEditor::setThemeAndOtherSettings(const QString& theme)
 {
     auto localConfig = mpSourceEditorEdbee->config();

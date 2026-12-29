@@ -8930,6 +8930,11 @@ void Host::storedEditorTheme(QString& themeName, QString& themeFile) const
         themeFile = mEditorThemeFileDark;
         return;
     }
+    if (MudletApp::darkMode() && mEditorThemeDark.isEmpty() && mEditorThemeFile == MudletApp::scmEditorThemeFileLight) {
+        themeName = MudletApp::scmEditorThemeNameDark;
+        themeFile = MudletApp::scmEditorThemeFileDark;
+        return;
+    }
     themeName = mEditorTheme;
     themeFile = mEditorThemeFile;
 }

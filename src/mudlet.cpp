@@ -1478,6 +1478,7 @@ void mudlet::init()
     mDefaultStyle = qApp->style()->objectName();
     // ... which is applied here:
     setAppearance(mAppearance, true);
+    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &mudlet::queueSystemAppearanceUpdate);
 
     scanForMudletTranslations(qsl(":/lang"));
     scanForQtTranslations(MudletApp::getMudletPath(enums::qtTranslationsPath));
@@ -7737,6 +7738,10 @@ void mudlet::slot_compactInputLine(const bool state)
 
 mudlet::~mudlet()
 {
+    // A profile's sysExitEvent below can pump the event loop during teardown.
+    disconnect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &mudlet::queueSystemAppearanceUpdate);
+    mPendingSystemColorScheme = Qt::ColorScheme::Unknown;
+
 #ifdef INCLUDE_MCPSERVER
     // Stop taking requests before the rest of the teardown runs. ~TMCPServer does this too,
     // but only once this destructor body has finished.
@@ -8932,10 +8937,51 @@ void mudlet::setAppearance(const enums::Appearance state, const bool& loading)
     // Only read the scheme after the override above has been replaced -
     // before that, colorScheme() still reports the previous explicit
     // choice, so systemSetting would inherit it instead of the OS setting.
-    MudletApp::setDarkMode(state == enums::Appearance::dark || (state == enums::Appearance::systemSetting && QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark));
+    const bool dark = state == enums::Appearance::dark || (state == enums::Appearance::systemSetting && QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark);
+    // The preference change already accounts for the current Qt scheme.
+    mPendingSystemColorScheme = Qt::ColorScheme::Unknown;
+    applyAppearance(state, dark);
+}
+
+void mudlet::queueSystemAppearanceUpdate(Qt::ColorScheme scheme)
+{
+    if (mAppearance != enums::Appearance::systemSetting || mIsGoingDown) {
+        return;
+    }
+
+    // GNOME reports no preference, not light, when its dark style is switched off
+    if (scheme == Qt::ColorScheme::Unknown) {
+        scheme = Qt::ColorScheme::Light;
+    }
+
+    mPendingSystemColorScheme = scheme;
+    if (mSystemAppearanceUpdateQueued || (scheme == Qt::ColorScheme::Dark) == MudletApp::darkMode()) {
+        return;
+    }
+
+    // Qt still has the old palette when it emits colorSchemeChanged.
+    mSystemAppearanceUpdateQueued = true;
+    QMetaObject::invokeMethod(
+            this,
+            [this]() {
+                mSystemAppearanceUpdateQueued = false;
+                const auto pendingScheme = std::exchange(mPendingSystemColorScheme, Qt::ColorScheme::Unknown);
+                if (mAppearance != enums::Appearance::systemSetting || mIsGoingDown || pendingScheme == Qt::ColorScheme::Unknown) {
+                    return;
+                }
+
+                // Qt may have repolished widgets in an intermediate palette, even if the scheme has already flipped back.
+                applyAppearance(enums::Appearance::systemSetting, pendingScheme == Qt::ColorScheme::Dark);
+            },
+            Qt::QueuedConnection);
+}
+
+void mudlet::applyAppearance(const enums::Appearance state, bool dark)
+{
+    MudletApp::setDarkMode(dark);
 
     if (needsCustomDarkTheme()) {
-        if (MudletApp::darkMode()) {
+        if (dark) {
             // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
             qApp->setStyle(new DarkTheme);
         } else {
@@ -8960,6 +9006,13 @@ void mudlet::setAppearance(const enums::Appearance state, const bool& loading)
     restyleToolBarIcons();
     mAppearance = state;
     emit signal_appearanceChanged(state);
+
+    // Preferences can save a pending choice and pair themes while handling the signal.
+    for (const auto& pHost : mHostManager.hostList()) {
+        if (const auto* pDialogs = HostDialogs::find(pHost.data()); pDialogs && pDialogs->mpEditorDialog) {
+            pDialogs->mpEditorDialog->refreshEditorTheme();
+        }
+    }
 }
 
 void mudlet::setAppStyleSheet(const QString& styleSheet)
@@ -8972,8 +9025,8 @@ void mudlet::setAppStyleSheet(const QString& styleSheet)
     emit signal_appStyleSheetChanged();
 }
 
-// The application style object is replaced in two places - setAppearance()
-// and Lua's setAppStyleSheet() - and the tab bars miss the StyleChange
+// Applying an appearance and Lua's setAppStyleSheet() can replace the
+// application style object, and the tab bars miss the StyleChange
 // broadcast both times (see TTabBar::refreshAfterApplicationStyleChange()).
 void mudlet::refreshTabBarsAfterStyleChange()
 {
