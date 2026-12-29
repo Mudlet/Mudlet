@@ -136,6 +136,13 @@ void TConsole::fitSearchSideWidgets()
     }
 }
 
+void TConsole::applyFootStyleForFont()
+{
+    if (mpCommandLine && mpCommandLine->font() != mFootFont) {
+        applyFootStyle();
+    }
+}
+
 void TConsole::applyFootStyle()
 {
     uiDesign::ThemeTokens tokens;
@@ -157,7 +164,8 @@ void TConsole::applyFootStyle()
 
     if (mType == MainConsole && mpCommandLine) {
         // Before the height is measured, which takes the tallest field under the sheet
-        mpBufferSearchBox->setFont(mpCommandLine->font());
+        mFootFont = mpCommandLine->font();
+        mpBufferSearchBox->setFont(mFootFont);
     }
     const int contentHeight = uiDesign::inputContentHeight(pSheetTarget);
     const int side = uiDesign::inputHeight(pSheetTarget);

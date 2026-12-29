@@ -507,6 +507,9 @@
    </property>
   </action>
   <action name="dactionToggleTimeStamp">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
    <property name="text">
     <string>Timestamps</string>
    </property>

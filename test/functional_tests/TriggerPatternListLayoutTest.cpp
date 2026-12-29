@@ -368,6 +368,27 @@ private slots:
         }
     }
 
+    // Dragging a selection below the field scrolls it by what its line doesn't fit
+    void test_aPatternCannotBeScrolledOutOfItsField()
+    {
+        QVERIFY2(selectTrigger(mThreePatternTrigger), "could not select the three pattern trigger");
+        auto* pField = mpEditor->mTriggerPatternEdit.at(0)->singleLineTextEdit_pattern;
+        const auto cleanup = qScopeGuard([this, pField, minimum = pField->minimumHeight(), maximum = pField->maximumHeight()]() {
+            pField->setMinimumHeight(minimum);
+            pField->setMaximumHeight(maximum);
+            selectTrigger(mThreePatternTrigger);
+        });
+        // Whatever the font here leaves the field, a line that doesn't fit
+        pField->setFixedHeight(pField->fontMetrics().height());
+        QCoreApplication::processEvents();
+        QVERIFY(pField->viewport()->height() < pField->fontMetrics().height());
+
+        pField->verticalScrollBar()->setValue(pField->verticalScrollBar()->maximum());
+        QCOMPARE(pField->verticalScrollBar()->value(), 0);
+        QVERIFY(selectTrigger(mLongTrigger));
+        QCOMPARE(pField->verticalScrollBar()->value(), 0);
+    }
+
     // A colour pattern has no text to put the caret in, so its jump focuses
     // the first of its buttons instead
     void test_aColourPatternSearchResultFocusesThatPattern()

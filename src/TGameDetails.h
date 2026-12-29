@@ -23,6 +23,7 @@
 
 #include <QString>
 #include <QList>
+#include <QPair>
 #include <QStringList>
 
 struct GameDetail
@@ -85,6 +86,20 @@ public:
             }
         }
         return GameDetail::OwnUi::None;
+    }
+
+    // What a profile's folder leaves to the catalog, by the name of the profile data item that would hold it
+    inline static QList<QPair<QString, QString>> profileData(const QString& name)
+    {
+        const auto it = findGame(name);
+        if (it == scmDefaultGames.constEnd()) {
+            return {};
+        }
+        return {{qsl("url"), (*it).hostUrl},
+                {qsl("port"), QString::number((*it).port)},
+                {qsl("ssl_tsl"), QString::number((*it).tlsEnabled ? Qt::Checked : Qt::Unchecked)},
+                {qsl("description"), (*it).description},
+                {qsl("website"), (*it).websiteInfo}};
     }
 
     // clang-format off
@@ -665,7 +680,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
 
             // Deliberately without artwork: the connection dialog draws an entry only as its artwork, so this
             // testing aid (it needs Busted, which players lack) is listed and selectable yet invisible, while a
-            // developer can reach it with --profile="Mudlet self-test" or from "My games" in a debug build.
+            // developer can reach it with --profile="Mudlet self-test" or the keyboard in "My games" in a debug build.
             // An icon or a generated name plate would show it to everybody.
             // See https://github.com/Mudlet/Mudlet/issues/6443
             {qsl("Mudlet self-test"),

@@ -142,6 +142,7 @@ public:
 
     void showEvent(QShowEvent*) override;
     void hideEvent(QHideEvent*) override;
+    void resizeEvent(QResizeEvent*) override;
 
 
     void init();
@@ -220,8 +221,11 @@ public:
     bool loadWindowLayout() override;
     bool layoutLoading() const override { return mIsLoadingLayout; }
     bool restoringLayout() const { return mRestoringLayout; }
-    // While restoringLayout(), holds callback until Qt has finished, and drops it if context is gone by then
-    void callAfterLayoutRestore(QObject* context, std::function<void()> callback);
+    // Holds callback until Qt has finished laying out the docks, and drops it if context is gone by then
+    void callAfterDockLayout(QObject* context, std::function<void()> callback);
+    bool callsWaitForDockLayout() const { return !mCallsAfterDockLayout.isEmpty(); }
+    // For a script call that had Qt lay out the docks, so that the handlers have run by the time it returns
+    void runCallsAfterDockLayout();
     enums::controlsVisibility menuBarVisibility() const { return mMenuBarVisibility; }
     bool canHideToolBar() const { return mMenuBarVisibility != enums::visibleNever; }
     bool migratePasswordsToProfileStorage();
@@ -296,6 +300,7 @@ public:
     void slot_showConnectionDialog();
     void showConnectionDialog() override { slot_showConnectionDialog(); }
     void setCompactInputLineChecked(Host* pHost, bool checked) override;
+    void syncTimeStampAction();
     bool invertMapZoom() const { return mInvertMapZoom; }
     bool colouredIcons() const { return mColouredIcons; }
     bool showTabConnectionIndicators() const override { return mShowTabConnectionIndicators; }
@@ -624,7 +629,7 @@ private slots:
     void slot_tabMoved(const int oldPos, const int newPos);
     void slot_toggleCompactInputLine();
 #if defined(INCLUDE_UPDATER)
-    void slot_updateAvailable(const int);
+    void slot_updateAvailable();
     void slot_updateInstalled();
 #endif
 #if defined(Q_OS_LINUX) && !defined(INCLUDE_UPDATER)
@@ -653,6 +658,8 @@ private:
     void showUiTour(const bool skipIntroStep);
     void showUiTourOnceLoggedIn(Host* pHost);
     static bool needsCustomDarkTheme();
+    void queueSystemAppearanceUpdate(Qt::ColorScheme);
+    void applyAppearance(enums::Appearance, bool dark);
     void closeHost(const QString&);
     void goingDown() { mIsGoingDown = true; }
     void endProfileLoad();
@@ -686,7 +693,7 @@ private:
 
     inline static QPointer<mudlet> smpSelf = nullptr;
 
-    QList<std::pair<QPointer<QObject>, std::function<void()>>> mCallsAfterLayoutRestore;
+    QList<std::pair<QPointer<QObject>, std::function<void()>>> mCallsAfterDockLayout;
 
     QString mDefaultStyle;
     // The portable.txt that named a data directory Mudlet could not use, and the
@@ -719,6 +726,8 @@ private:
     QKeySequence mKeySequencePreviousProfile;
     std::array<QKeySequence, 9> mKeySequencesSwitchToProfile;
     bool mIsGoingDown = false;
+    Qt::ColorScheme mPendingSystemColorScheme = Qt::ColorScheme::Unknown;
+    bool mSystemAppearanceUpdateQueued = false;
     // A depth, not a flag: the guarded load entry points call one another
     int mProfileLoadsInProgress = 0;
     bool mCloseRequestedDuringProfileLoad = false;

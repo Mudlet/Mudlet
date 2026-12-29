@@ -16,7 +16,7 @@ Geyser.Mapper.parent = Geyser.Window
 
 -- A profile has one embedded map widget, which every embedded Geyser.Mapper
 -- moves and resizes in turn. This is the mapper that last put it on screen at its
--- own geometry, so deleting any other one leaves the widget where it is.
+-- own geometry, so hiding or deleting any other one leaves the widget where it is.
 local placedBy
 
 local function placeEmbedded(mapper)
@@ -60,6 +60,10 @@ end
 
 function Geyser.Mapper:hide_impl()
   if self.embedded then
+    -- with no mapper recorded, the map may be one placed with createMapper() directly
+    if placedBy and placedBy ~= self then
+      return
+    end
     if createMapper(self.windowname, self:get_x(), self:get_y(), 0, 0) then
       placedBy = nil
     end
@@ -140,7 +144,10 @@ function Geyser.Mapper:new (cons, container)
     me.dockPosition = "f"
   end
   if me.embedded then
-    placeEmbedded(me)
+    -- placing one that starts out hidden would take the map from the mapper showing it
+    if not (me.hidden or me.auto_hidden) then
+      placeEmbedded(me)
+    end
   else
     me.embedded = false
     if me.dockPosition and me.dockPosition ~= "f" then

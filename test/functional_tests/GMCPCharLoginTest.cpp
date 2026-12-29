@@ -781,6 +781,46 @@ private slots:
         QCOMPARE(sent.value(qsl("token_storage")), QJsonValue(true));
     }
 
+    void testAnotherGameIsNotSentTheSavedSignIn_data()
+    {
+        QTest::addColumn<QString>("login");
+        QTest::newRow("saved name and password") << qsl("player");
+        QTest::newRow("saved token") << QString();
+    }
+
+    void testAnotherGameIsNotSentTheSavedSignIn()
+    {
+        QFETCH(QString, login);
+        Host* host = connectAndNegotiate();
+        QVERIFY(host);
+        host->setLogin(QString());
+        host->setPass(QString());
+        markSignInOffered(host);
+        mpServer->sendGmcp(qsl("Char.Login.Token {\"account\": \"acct:char\", \"token\": \"own-token\"}"));
+        QVERIFY(waitForStoredToken(host, qsl("own-token")));
+        const int connections = mpServer->connectionCount();
+        host->mTelnet.reconnect();
+        QVERIFY(waitForNegotiatedConnection(connections));
+
+        host->setLogin(login);
+        host->setPass(login);
+        // Leaves the connection to a game that is not the profile's
+        host->setPort(mPort - 1);
+        mpServer->clearReceived();
+        mpServer->sendGmcp(qsl("Char.Login.Default {\"version\": 2, \"type\": [\"password-credentials\", \"oauth\"]}"));
+
+        QJsonObject sent;
+        QVERIFY2(waitForClientGmcp(qsl("Char.Login.Credentials"), sent), "client did not hand off with Char.Login.Credentials");
+        QVERIFY2(!sent.contains(qsl("account")) && !sent.contains(qsl("password")), qPrintable(describe(sent)));
+        QCOMPARE(sent.value(qsl("token_storage")), QJsonValue(false));
+        QCOMPARE(mpServer->countReceived(qsl("Char.Login.Reconnect")), 0);
+
+        mpServer->sendGmcp(qsl("Char.Login.Token {\"account\": \"acct:other\", \"token\": \"other-token\"}"));
+        QVERIFY2(waitForGmcpProcessed(host), "the token never reached the client");
+        QVERIFY(waitForStoreSettled(host));
+        QVERIFY2(waitForStoredToken(host, qsl("own-token")), "another game's token replaced the profile's own");
+    }
+
     // GMCP is UTF-8 whatever the game's text encoding, so a Latin-1 profile must not send Latin-1
     // bytes, or a substitute for what Latin-1 cannot hold, inside the JSON
     void testCredentialsStayUtf8OnALatin1Game()

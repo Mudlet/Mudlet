@@ -110,6 +110,20 @@ static void mapUserDataChanged(TMap& map, const bool drawn, const char* fromWher
     }
 }
 
+// User data keys and values may hold a NUL, which a bare char* or lua_pushstring() would cut off
+static QString userDataString(lua_State* L, const int pos)
+{
+    size_t length = 0;
+    const char* text = lua_tolstring(L, pos, &length);
+    return QString::fromUtf8(text, static_cast<qsizetype>(length));
+}
+
+static void pushUserDataString(lua_State* L, const QString& text)
+{
+    const QByteArray utf8 = text.toUtf8();
+    lua_pushlstring(L, utf8.constData(), utf8.size());
+}
+
 static const char* const csmMapInUseByCallback = "rooms and areas cannot be deleted, nor the map replaced, from inside an exit weight filter or map info callback";
 static const char* const csmPathfindingInExitWeightFilter = "a path cannot be found from inside an exit weight filter";
 
@@ -867,7 +881,10 @@ int TLuaInterpreter::clearAreaUserDataItem(lua_State* L)
     }
 
     const int areaId = getVerifiedInt(L, __func__, 1, "areaID");
-    const QString key = getVerifiedString(L, __func__, 2, "key");
+    if (!checkStringArg(L, __func__, 2, "key")) {
+        return lua_error(L);
+    }
+    const QString key = userDataString(L, 2);
     TArea* pA = host.mpMap->mpRoomDB->getArea(areaId);
     if (!pA) {
         return warnArgumentValue(L, __func__, csmInvalidAreaID.arg(areaId));
@@ -928,7 +945,10 @@ int TLuaInterpreter::clearMapUserDataItem(lua_State* L)
         return warnArgumentValue(L, __func__, "no map present or loaded");
     }
 
-    const QString key = getVerifiedString(L, __func__, 1, "key");
+    if (!checkStringArg(L, __func__, 1, "key")) {
+        return lua_error(L);
+    }
+    const QString key = userDataString(L, 1);
     if (key.isEmpty()) {
         return warnArgumentValue(L, __func__, "key can not be an empty string");
     }
@@ -974,7 +994,10 @@ int TLuaInterpreter::clearRoomUserDataItem(lua_State* L)
     }
 
     const int roomId = getVerifiedInt(L, __func__, 1, "roomID");
-    const QString key = getVerifiedString(L, __func__, 2, "key");
+    if (!checkStringArg(L, __func__, 2, "key")) {
+        return lua_error(L);
+    }
+    const QString key = userDataString(L, 2);
     TRoom* pR = host.mpMap->mpRoomDB->getRoom(roomId);
     if (!pR) {
         return warnArgumentValue(L, __func__, csmInvalidRoomID.arg(roomId));
@@ -1496,8 +1519,8 @@ int TLuaInterpreter::getAllAreaUserData(lua_State* L)
     values = pA->mUserData.values();
     lua_newtable(L);
     for (int i = 0; i < keys.size(); i++) {
-        lua_pushstring(L, keys.at(i).toUtf8().constData());
-        lua_pushstring(L, values.at(i).toUtf8().constData());
+        pushUserDataString(L, keys.at(i));
+        pushUserDataString(L, values.at(i));
         lua_settable(L, -3);
     }
     return 1;
@@ -1517,8 +1540,8 @@ int TLuaInterpreter::getAllMapUserData(lua_State* L)
     values = host.mpMap->mUserData.values();
     lua_newtable(L);
     for (int i = 0; i < keys.size(); i++) {
-        lua_pushstring(L, keys.at(i).toUtf8().constData());
-        lua_pushstring(L, values.at(i).toUtf8().constData());
+        pushUserDataString(L, keys.at(i));
+        pushUserDataString(L, values.at(i));
         lua_settable(L, -3);
     }
     return 1;
@@ -1570,8 +1593,8 @@ int TLuaInterpreter::getAllRoomUserData(lua_State* L)
     values = pR->userData.values();
     lua_newtable(L);
     for (int i = 0; i < keys.size(); i++) {
-        lua_pushstring(L, keys.at(i).toUtf8().constData());
-        lua_pushstring(L, values.at(i).toUtf8().constData());
+        pushUserDataString(L, keys.at(i));
+        pushUserDataString(L, values.at(i));
         lua_settable(L, -3);
     }
     return 1;
@@ -1986,7 +2009,10 @@ int TLuaInterpreter::getAreaTableSwap(lua_State* L)
 int TLuaInterpreter::getAreaUserData(lua_State* L)
 {
     const int areaId = getVerifiedInt(L, __func__, 1, "areaID");
-    const QString key = getVerifiedString(L, __func__, 2, "key");
+    if (!checkStringArg(L, __func__, 2, "key")) {
+        return lua_error(L);
+    }
+    const QString key = userDataString(L, 2);
     if (key.isEmpty()) {
         return warnArgumentValue(L, __func__, "key is not allowed to be an empty string");
     }
@@ -2002,7 +2028,7 @@ int TLuaInterpreter::getAreaUserData(lua_State* L)
     if (!pA->mUserData.contains(key)) {
         return warnArgumentValue(L, __func__, qsl("no user data with key '%1' in areaID %2").arg(key, QString::number(areaId)));
     }
-    lua_pushstring(L, pA->mUserData.value(key).toUtf8().constData());
+    pushUserDataString(L, pA->mUserData.value(key));
     return 1;
 }
 
@@ -2484,11 +2510,14 @@ int TLuaInterpreter::getMapUserData(lua_State* L)
         return warnArgumentValue(L, __func__, "no map present or loaded");
     }
 
-    const QString key = getVerifiedString(L, __func__, 1, "key");
+    if (!checkStringArg(L, __func__, 1, "key")) {
+        return lua_error(L);
+    }
+    const QString key = userDataString(L, 1);
     if (!host.mpMap->mUserData.contains(key)) {
         return warnArgumentValue(L, __func__, qsl("no user data with key '%1' in map").arg(key));
     }
-    lua_pushstring(L, host.mpMap->mUserData.value(key).toUtf8().constData());
+    pushUserDataString(L, host.mpMap->mUserData.value(key));
     return 1;
 }
 
@@ -2913,7 +2942,7 @@ int TLuaInterpreter::getRoomUserData(lua_State* L)
     if (lua_gettop(L) > 2) {
         isBackwardCompatibilityRequired = !getVerifiedBool(L, __func__, 3, "enableFullErrorReporting {default = false}", true);
     }
-    const QString key{lua_tostring(L, 2)};
+    const QString key = userDataString(L, 2);
 
     TRoom* pR = host.mpMap->mpRoomDB->getRoom(roomId);
     if (!pR) {
@@ -2930,7 +2959,7 @@ int TLuaInterpreter::getRoomUserData(lua_State* L)
         lua_pushstring(L, "");
         return 1;
     }
-    lua_pushstring(L, pR->userData.value(key).toUtf8().constData());
+    pushUserDataString(L, pR->userData.value(key));
     return 1;
 }
 
@@ -2953,7 +2982,7 @@ int TLuaInterpreter::getRoomUserDataKeys(lua_State* L)
     lua_newtable(L);
     for (int i = 0; i < keys.size(); i++) {
         lua_pushnumber(L, i + 1);
-        lua_pushstring(L, keys.at(i).toUtf8().constData());
+        pushUserDataString(L, keys.at(i));
         lua_settable(L, -3);
     }
     return 1;
@@ -3735,9 +3764,9 @@ int TLuaInterpreter::searchAreaUserData(lua_State* L)
     QString value = QString(); //both of these assigns a null value which is detectably different from the empty value
 
     if (args) {
-        key = lua_tostring(L, 1);
+        key = userDataString(L, 1);
         if (args > 1) {
-            value = lua_tostring(L, 2);
+            value = userDataString(L, 2);
         }
     }
 
@@ -3764,7 +3793,7 @@ int TLuaInterpreter::searchAreaUserData(lua_State* L)
 
         for (unsigned int i = 0, total = keys.size(); i < total; ++i) {
             lua_pushnumber(L, i + 1);
-            lua_pushstring(L, keys.at(i).toUtf8().constData());
+            pushUserDataString(L, keys.at(i));
             lua_settable(L, -3);
         }
     } else if (value.isNull()) { // Find all values for a particular key in every room
@@ -3786,7 +3815,7 @@ int TLuaInterpreter::searchAreaUserData(lua_State* L)
 
         for (unsigned int i = 0, total = values.size(); i < total; ++i) {
             lua_pushnumber(L, i + 1);
-            lua_pushstring(L, values.at(i).toUtf8().constData());
+            pushUserDataString(L, values.at(i));
             lua_settable(L, -3);
         }
     } else {
@@ -3928,9 +3957,9 @@ int TLuaInterpreter::searchRoomUserData(lua_State* L)
     QString value = QString(); //both of these assigns a null value which is detectably different from the empty value
 
     if (args) {
-        key = lua_tostring(L, 1);
+        key = userDataString(L, 1);
         if (args > 1) {
-            value = lua_tostring(L, 2);
+            value = userDataString(L, 2);
         }
     }
 
@@ -3961,7 +3990,7 @@ int TLuaInterpreter::searchRoomUserData(lua_State* L)
 
         for (unsigned int i = 0, total = keys.size(); i < total; ++i) {
             lua_pushnumber(L, i + 1);
-            lua_pushstring(L, keys.at(i).toUtf8().constData());
+            pushUserDataString(L, keys.at(i));
             lua_settable(L, -3);
         }
     } else if (value.isNull()) { // Find all values for a particular key in every room
@@ -3983,7 +4012,7 @@ int TLuaInterpreter::searchRoomUserData(lua_State* L)
 
         for (unsigned int i = 0, total = values.size(); i < total; ++i) {
             lua_pushnumber(L, i + 1);
-            lua_pushstring(L, values.at(i).toUtf8().constData());
+            pushUserDataString(L, values.at(i));
             lua_settable(L, -3);
         }
     } else { // Find all rooms where key and value match
@@ -4113,12 +4142,14 @@ int TLuaInterpreter::setAreaUserData(lua_State* L)
     if (!checkStringArg(L, __func__, 2, "key")) {
         return lua_error(L);
     }
-    const char* const keyName = lua_tostring(L, 2);
-    if (!keyName[0]) {
+    if (!lua_objlen(L, 2)) {
         return warnArgumentValue(L, __func__, "key is not allowed to be an empty string");
     }
-    const QString value = getVerifiedString(L, __func__, 3, "value");
-    const QString key{keyName};
+    if (!checkStringArg(L, __func__, 3, "value")) {
+        return lua_error(L);
+    }
+    const QString key = userDataString(L, 2);
+    const QString value = userDataString(L, 3);
 
     const Host& host = getHostFromLua(L);
     if (!host.mpMap || !host.mpMap->mpRoomDB) {
@@ -4615,12 +4646,14 @@ int TLuaInterpreter::setMapUserData(lua_State* L)
     if (!checkStringArg(L, __func__, 1, "key")) {
         return lua_error(L);
     }
-    const char* const keyName = lua_tostring(L, 1);
-    if (!keyName[0]) {
+    if (!lua_objlen(L, 1)) {
         return warnArgumentValue(L, __func__, "key is not allowed to be an empty string");
     }
-    const QString value = getVerifiedString(L, __func__, 2, "value");
-    const QString key{keyName};
+    if (!checkStringArg(L, __func__, 2, "value")) {
+        return lua_error(L);
+    }
+    const QString key = userDataString(L, 1);
+    const QString value = userDataString(L, 2);
 
     host.mpMap->mUserData[key] = value;
     mapUserDataChanged(*host.mpMap, roomUserDataKeyDrawn(key), __func__);
@@ -4902,9 +4935,12 @@ int TLuaInterpreter::setRoomUserData(lua_State* L)
     if (!checkStringArg(L, __func__, 2, "key")) {
         return lua_error(L);
     }
-    const QString value = getVerifiedString(L, __func__, 3, "value");
+    if (!checkStringArg(L, __func__, 3, "value")) {
+        return lua_error(L);
+    }
+    const QString value = userDataString(L, 3);
     // Ideally should reject empty keys but this could break existing scripts so we can't
-    const QString key{lua_tostring(L, 2)};
+    const QString key = userDataString(L, 2);
 
     TRoom* pR = host.mpMap->mpRoomDB->getRoom(roomId);
     if (!pR) {

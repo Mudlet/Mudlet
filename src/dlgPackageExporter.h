@@ -165,6 +165,7 @@ private:
     void buildFoot();
     void buildIconRow();
     void buildAssetsRow();
+    void updateTabOrder();
     void applyPackageExporterShellStyle();
     void restoreColumnSplit();
     void showSelectionCount(const int itemsToExport);
@@ -199,6 +200,8 @@ private:
     // Returns whether anything that is exported is ticked at or under pItem
     bool refreshFolderMark(QTreeWidgetItem* pItem);
     QString getActualPath() const;
+    // A drive or filesystem root already ends in a slash, so a plain "%1/%2" join doubles it
+    static QString packageFilePath(const QString& folder, const QString& packageName);
     static const int isTopFolder = 1;
 
 public:

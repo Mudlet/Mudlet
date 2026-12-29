@@ -220,12 +220,15 @@ dlgPackageExporter::dlgPackageExporter(QWidget* parent, Host* pHost)
 
 dlgPackageExporter::~dlgPackageExporter()
 {
-    // The files list's model still emits while ~QWidget deletes the children, after
-    // this class is torn down, so its connections to member slots are cut here
+    // Both still emit after this class is torn down: the files list's model as ~QWidget deletes the children,
+    // and the chip row when ~QDialog hides the window and an open add field commits on losing the keyboard
     if (ui && ui->listWidget_addedFiles) {
         if (QAbstractItemModel* pModel = ui->listWidget_addedFiles->model()) {
             disconnect(pModel, nullptr, this, nullptr);
         }
+    }
+    if (mpChipRow_dependencies) {
+        disconnect(mpChipRow_dependencies, nullptr, this, nullptr);
     }
 
     // An export still in flight loses its finished handler along with this dialog
@@ -323,6 +326,11 @@ void dlgPackageExporter::buildShell()
     ui->verticalLayout->insertWidget(1, mpSplitter);
     ui->verticalLayout->addWidget(mpFoot);
 
+    updateTabOrder();
+    connect(mpChipRow_dependencies, &uiDesign::ChipRow::tabStopsChanged, this, &dlgPackageExporter::updateTabOrder);
+    // The chain starts on the top row, but the window opens in the name
+    ui->lineEdit_packageName->setFocus();
+
     showModeWords();
     showSelectionCount(0);
     slot_updateLocationPlaceholder();
@@ -356,6 +364,7 @@ void dlgPackageExporter::buildSelectionColumn()
     ui->treeWidget_exportSelection->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     mpTreeDelegate = new ExporterTreeDelegate(this);
     ui->treeWidget_exportSelection->setItemDelegate(mpTreeDelegate);
+    uiDesign::showRowFocusFromKeyboard(ui->treeWidget_exportSelection);
 
     mpLabel_selectionHint = new QLabel(mpSelectionColumn);
     mpLabel_selectionHint->setObjectName(qsl("exporterSelectionHint"));
@@ -654,6 +663,18 @@ void dlgPackageExporter::buildFoot()
     uiDesign::repolish(mExportButton);
 }
 
+// The .ui file's creation order is not the order the shell lays the window out in
+void dlgPackageExporter::updateTabOrder()
+{
+    QList<QWidget*> stops;
+    for (const QWidget* pPart : {ui->widget_newOrExistingPackageName, mpSelectionColumn, mpDetailsColumn, mpFoot}) {
+        uiDesign::collectFocusableInLayoutOrder(pPart->layout(), stops);
+    }
+    for (int i = 1, total = stops.size(); i < total; ++i) {
+        setTabOrder(stops.at(i - 1), stops.at(i));
+    }
+}
+
 void dlgPackageExporter::showModeWords()
 {
     if (!mpLabel_selectionHeading || !mpLabel_nameCaption) {
@@ -904,6 +925,8 @@ void dlgPackageExporter::applyPackageExporterShellStyle()
     const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
     const QString captionSize = QString::number(uiDesign::typeSize(uiDesign::TypeStep::Caption));
     const QString hairline = QString::number(uiDesign::scmInputBorderWidth);
+    // The focus frame's extra width comes out of the padding, so the rows inside it do not move
+    const QString focusExtra = QString::number(uiDesign::scmFocusBorderWidth - uiDesign::scmInputBorderWidth);
 
     const int topRowHeight = uiDesign::inputContentHeight(ui->widget_newOrExistingPackageName);
     ui->widget_newOrExistingPackageName->setStyleSheet(qsl("#widget_newOrExistingPackageName { background-color: %1; }").arg(tokens.page.name())
@@ -956,8 +979,10 @@ void dlgPackageExporter::applyPackageExporterShellStyle()
             // Dashed, not the input recipe's solid hairline: the dashed edge says it takes a drop
             + qsl("#Icon { background-color: %1; border: %2px dashed %3; border-radius: %4px; }").arg(tokens.card.name(), hairline, tokens.border.name(), QString::number(uiDesign::scmRadiusInput))
             + qsl("#Icon[%1=\"true\"] { background-color: %2; border-color: %3; }").arg(QLatin1String(scmProp_iconDropTarget), tokens.accentSoft, tokens.accent.name())
-            + qsl("#exporterDetailsColumn QListWidget#listWidget_addedFiles { background-color: %1; color: %2; border: %3px dashed %4; border-radius: %5px; }")
-                      .arg(tokens.field.name(), tokens.text.name(), hairline, tokens.border.name(), QString::number(uiDesign::scmRadiusInput))
+            + qsl("#exporterDetailsColumn QListWidget#listWidget_addedFiles { background-color: %1; color: %2; border: %3px dashed %4; border-radius: %5px; padding: %6px; }")
+                      .arg(tokens.field.name(), tokens.text.name(), hairline, tokens.border.name(), QString::number(uiDesign::scmRadiusInput), focusExtra)
+            // An empty list draws no current row, so without this the keyboard lands on it unseen
+            + qsl("#exporterDetailsColumn QListWidget#listWidget_addedFiles:focus { border: %1px dashed %2; padding: 0px; }").arg(QString::number(uiDesign::scmFocusBorderWidth), tokens.focus.name())
             // A label, not a placeholder, so held to the text contrast floor
             + qsl("#exporterAssetsEmpty { color: %1; background: transparent; }").arg(uiDesign::readableOn(tokens.field, tokens.disabledText, tokens.text, uiDesign::scmTextMinimumRatio).name())
             + uiDesign::scrollBarStyleSheet(qsl("#textEdit_description"), tokens, tokens.field)
@@ -1630,7 +1655,7 @@ void dlgPackageExporter::refreshStartOverButton()
 void dlgPackageExporter::slot_updateLocationPlaceholder()
 {
     const auto packageName = ui->lineEdit_packageName->text();
-    const QString where = packageName.isEmpty() ? getActualPath() : qsl("%1/%2.mpackage").arg(getActualPath(), packageName);
+    const QString where = packageName.isEmpty() ? getActualPath() : packageFilePath(getActualPath(), packageName);
 
     checkToEnableExportButton();
 
@@ -2000,9 +2025,9 @@ void dlgPackageExporter::slot_exportPackage()
     if (mIsModuleCreationMode) {
         // Modules default to the profile directory unless the user picked a save location
         const QString moduleDir = mPackagePath.isEmpty() ? MudletApp::getMudletPath(enums::profileHomePath, mpHost->getName()) : mPackagePath;
-        mPackagePathFileName = qsl("%1/%2.mpackage").arg(moduleDir, mPackageName);
+        mPackagePathFileName = packageFilePath(moduleDir, mPackageName);
     } else {
-        mPackagePathFileName = qsl("%1/%2.mpackage").arg(getActualPath(), mPackageName);
+        mPackagePathFileName = packageFilePath(getActualPath(), mPackageName);
     }
 
     const auto anotherExportRunning = [this]() {
@@ -2773,6 +2798,10 @@ std::pair<bool, QString> dlgPackageExporter::zipPackage(const QString& stagingDi
             return {false, errorMsg};
         }
 
+        if (!QFileInfo::exists(packagePathFileName)) {
+            //: Shown when exporting a package finished without an error, yet no package file is where it was to be written. %1 is the path it was to be written to
+            return {false, tr("The package was not written to \"%1\". Please choose another folder to save it in.").arg(QDir::toNativeSeparators(packagePathFileName).toHtmlEscaped())};
+        }
     } else {
         zip_discard(archive);
     }
@@ -3351,6 +3380,13 @@ QString dlgPackageExporter::getActualPath() const
     QString lastDir = settings.value("lastFileDialogLocation", QDir::homePath()).toString();
 
     return mPackagePath.isEmpty() ? lastDir : mPackagePath;
+}
+
+QString dlgPackageExporter::packageFilePath(const QString& folder, const QString& packageName)
+{
+    // Not QDir::filePath(): it takes a name starting with ':' for a resource path and drops the folder
+    const QString separator = QDir::fromNativeSeparators(folder).endsWith(QLatin1Char('/')) ? QString() : qsl("/");
+    return qsl("%1%2%3.mpackage").arg(folder, separator, packageName);
 }
 
 void dlgPackageExporter::slot_cancelExport()
