@@ -5055,7 +5055,7 @@ void cTelnet::processTelnetCommand(const std::string& telnetCommand)
                 packageName.remove(QLatin1Char('\\'));
                 packageName.remove(QLatin1Char('.'));
 
-                handleGUIPackageOffer({packageName, fileName, url, version}, false);
+                handleGUIPackageOffer({packageName, fileName, url, version});
             }
             return;
         }
@@ -5408,28 +5408,29 @@ bool cTelnet::parseGUIUpgradeDeclinedFromJSON(const QJsonObject& json)
     return upgradeJSON.isString() && !upgradeJSON.toString().trimmed().compare(qsl("false"), Qt::CaseInsensitive);
 }
 
-void cTelnet::handleGUIPackageOffer(const GUIPackageOffer& offer, const bool upgradeDeclined)
+void cTelnet::handleGUIPackageOffer(const GUIPackageOffer& offer)
 {
     // Whatever the game offered before for this package, the latest offer stands
     mWaitingGUIPackages.removeIf([&offer](const GUIPackageOffer& waiting) {
         return waiting.fileName == offer.fileName;
     });
 
-    if (mpHost->mInstalledPackages.contains(offer.packageName) && (upgradeDeclined || mpHost->mServerGUI_Package_version == offer.version)) {
+    if (mpHost->mInstalledPackages.contains(offer.packageName) && (offer.upgradeDeclined || mpHost->mServerGUI_Package_version == offer.version)) {
         return;
     }
 
-    // A game may offer several packages at once, say its interface and a mapper
-    if (mpPackageDownloadReply && mServerPackage != MudletApp::getMudletPath(enums::profileDataItemPath, mProfileName, offer.fileName)) {
-        mWaitingGUIPackages.append(offer);
+    if (mpPackageDownloadReply && mServerPackage == MudletApp::getMudletPath(enums::profileDataItemPath, mProfileName, offer.fileName)) {
+        downloadAndInstallGUIPackage(offer);
         return;
     }
-    downloadAndInstallGUIPackage(offer);
+    // A game may offer several packages at once, say its interface and a mapper
+    mWaitingGUIPackages.append(offer);
+    startNextGUIPackageDownload();
 }
 
 void cTelnet::downloadAndInstallGUIPackage(const GUIPackageOffer& offer)
 {
-    const auto& [packageName, fileName, url, version] = offer;
+    const auto& [packageName, fileName, url, version, upgradeDeclined] = offer;
     if (mpHost->mInstalledPackages.contains(packageName)) {
         postMessage(tr("[ INFO ]  - Upgrading the GUI to new version '%1' from version '%2'\n"
                        "(url='%3').")
@@ -5474,18 +5475,22 @@ void cTelnet::downloadAndInstallGUIPackage(const GUIPackageOffer& offer)
 
 void cTelnet::startNextGUIPackageDownload()
 {
-    if (!mpHost->mAcceptServerGUI) {
+    if (!mpHost->mAcceptServerGUI || mpHost->closeStarted()) {
         mWaitingGUIPackages.clear();
     }
-    if (mpPackageDownloadReply || mWaitingGUIPackages.isEmpty()) {
-        return;
+    while (!mpPackageDownloadReply && !mWaitingGUIPackages.isEmpty()) {
+        const bool upgrade = mpHost->mInstalledPackages.contains(mWaitingGUIPackages.constFirst().packageName);
+        // The old copy of an upgraded package cannot be removed while the profile is being saved, as it is after an install
+        if (upgrade && mpHost->currentlySavingProfile()) {
+            connect(mpHost, &Host::profileSaveFinished, this, &cTelnet::startNextGUIPackageDownload, static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
+            return;
+        }
+        const GUIPackageOffer next = mWaitingGUIPackages.takeFirst();
+        // It may have been installed some other way while it waited
+        if (!upgrade || !next.upgradeDeclined) {
+            downloadAndInstallGUIPackage(next);
+        }
     }
-    // The package that just installed is being saved, and an upgrade cannot remove the old copy until that ends
-    if (mpHost->currentlySavingProfile()) {
-        connect(mpHost, &Host::profileSaveFinished, this, &cTelnet::startNextGUIPackageDownload, static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
-        return;
-    }
-    downloadAndInstallGUIPackage(mWaitingGUIPackages.takeFirst());
 }
 
 // Main logic for handling GUI package installation and upgrades
@@ -5517,7 +5522,7 @@ void cTelnet::handleGUIPackageInstallationAndUpgrade(QJsonDocument document)
     packageName.remove(QLatin1Char('\\'));
     packageName.remove(QLatin1Char('.'));
 
-    handleGUIPackageOffer({packageName, fileName, url, version}, parseGUIUpgradeDeclinedFromJSON(json));
+    handleGUIPackageOffer({packageName, fileName, url, version, parseGUIUpgradeDeclinedFromJSON(json)});
 }
 
 // Decodes as QString::fromUtf8() does, except that a leading BOM is kept as the
