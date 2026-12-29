@@ -1919,6 +1919,7 @@ void Host::resetProfile_phase2()
     const std::unique_ptr<TVar> savedValues = copySavedVariables(*mLuaInterface);
     mLuaInterpreter.initLuaGlobals();
     mainConsoleModel().buffer.setSilenceIncomingLines(false);
+    clearCustomEscapeDelimiters();
     // initLuaGlobals() closed the old lua_State, so the LuaInterface (and its
     // VarUnit tree of registry references) must be rebuilt against the new one.
     // The VarUnit's name-keyed saved/hidden bookkeeping does not depend on the
