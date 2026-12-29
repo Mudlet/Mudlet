@@ -488,7 +488,7 @@ jobs:
     # without one. Building mudlet in this pass would send the instrumented
     # binary's debug files to Sentry.
     - name: Build Mudlet
-      uses: lukka/run-cmake@v10.9
+      uses: lukka/run-cmake@v10.10
       with:
         configurePreset: ${{ runner.os == 'macOS' && ((matrix.build_tests == 'false' && env.MUDLET_PGO_BUILD != 'true') && 'ci-macos-no-tests' || 'ci-macos') || 'ci-linux' }}
         buildPreset: ${{ runner.os == 'macOS' && ((matrix.build_tests == 'false' && env.MUDLET_PGO_BUILD != 'true') && 'ci-macos-no-tests' || 'ci-macos') || 'ci-linux' }}

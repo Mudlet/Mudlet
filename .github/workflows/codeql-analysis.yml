@@ -122,7 +122,7 @@ jobs:
         ${{github.workspace}}/CI/set-build-info.sh
 
     - name: Build Mudlet
-      uses: lukka/run-cmake@v10.9
+      uses: lukka/run-cmake@v10.10
       with:
         configurePreset: ci-codeql
         buildPreset: ci-codeql
