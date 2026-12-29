@@ -3616,6 +3616,8 @@ private slots:
       }
     });
     QVERIFY2(mpHost->caretEnabled(), "opening the menu took the player out of caret mode");
+    // X11 names the main window as the focus window again once the menu is up
+    emit qApp->focusWindowChanged(pane->window()->windowHandle());
 
     // Through the window, as a real key arrives: caret mode's keyboard grab would otherwise beat the menu to it
     const int caretLine = pane->mCaretLine;

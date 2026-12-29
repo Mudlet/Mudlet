@@ -52,6 +52,8 @@
 #include <QAccessible>
 #include <QTextDocument>
 
+#include "edbee/models/textdocument.h"
+
 #include "GroupedTest.h"
 
 using namespace std::chrono_literals;
@@ -2453,6 +2455,77 @@ private slots:
     cleanupAll(mItemTypes[3]);
     mpEditor->slot_showAliases();
     cleanupAll(mItemTypes[2]);
+  }
+
+  void testUndoDeleteKeepsUnsavedChangesInTheSameView_data() {
+    QTest::addColumn<int>("itemTypeIndex");
+
+    for (int i = 0; i < mItemTypes.size(); ++i) {
+      QTest::newRow(qPrintable(mItemTypes.at(i).name)) << i;
+    }
+  }
+
+  void testUndoDeleteKeepsUnsavedChangesInTheSameView() {
+    QFETCH(int, itemTypeIndex);
+    const ItemTypeInfo &itemType = mItemTypes.at(itemTypeIndex);
+    itemType.showView();
+    cleanupAll(itemType);
+    const int before = itemType.baseItem()->childCount();
+    itemType.addItem();
+    itemType.addItem();
+    QCOMPARE(itemType.baseItem()->childCount(), before + 2);
+
+    itemType.treeWidget()->setCurrentItem(itemType.baseItem()->child(before));
+    mpEditor->slot_deleteItemOrGroup();
+    QTreeWidgetItem *open = itemType.baseItem()->child(before);
+    itemType.treeWidget()->setCurrentItem(open);
+    const int openID = open->data(0, Qt::UserRole).toInt();
+    const QString typed = qsl("-- typed before the undo");
+    mpEditor->mpSourceEditorEdbeeDocument->setText(typed);
+
+    mpEditor->mpUndoStack->undo();
+    QCOMPARE(itemType.baseItem()->childCount(), before + 2);
+    open = dlgTriggerEditor::findItemById(itemType.treeWidget(), openID);
+    QVERIFY(open);
+    itemType.treeWidget()->setCurrentItem(open);
+    QCOMPARE(mpEditor->mpSourceEditorEdbeeDocument->text(), typed);
+
+    cleanupAll(itemType);
+  }
+
+  // An undo saves the open form before reloading it, which would drop the redo steps if the save changed anything
+  void testUndoAndRedoGoThroughWhenNothingWasTyped_data() {
+    testUndoDeleteKeepsUnsavedChangesInTheSameView_data();
+  }
+
+  void testUndoAndRedoGoThroughWhenNothingWasTyped() {
+    QFETCH(int, itemTypeIndex);
+    const ItemTypeInfo &itemType = mItemTypes.at(itemTypeIndex);
+    itemType.showView();
+    cleanupAll(itemType);
+    const int before = itemType.baseItem()->childCount();
+    itemType.addItem();
+    itemType.addItem();
+    itemType.addItem();
+    for (int i = 0; i < 2; ++i) {
+      itemType.treeWidget()->setCurrentItem(itemType.baseItem()->child(before));
+      mpEditor->slot_deleteItemOrGroup();
+      itemType.treeWidget()->setCurrentItem(itemType.baseItem()->child(before));
+    }
+
+    for (int round = 0; round < 2; ++round) {
+      mpEditor->mpUndoStack->undo();
+      QCOMPARE(itemType.baseItem()->childCount(), before + 2);
+      mpEditor->mpUndoStack->undo();
+      QCOMPARE(itemType.baseItem()->childCount(), before + 3);
+      QVERIFY(mpEditor->mpUndoStack->canRedo());
+      mpEditor->mpUndoStack->redo();
+      QCOMPARE(itemType.baseItem()->childCount(), before + 2);
+      mpEditor->mpUndoStack->redo();
+      QCOMPARE(itemType.baseItem()->childCount(), before + 1);
+    }
+
+    cleanupAll(itemType);
   }
 
   void testPasteOntoGroupLandsBeneathIt_data() {

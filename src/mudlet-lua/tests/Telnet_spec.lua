@@ -1215,14 +1215,11 @@ end)
 describe("Tests the Client.GUI package offer", function()
 
   -- A game may send Client.GUI as JSON, or as the raw telnet form of a version
-  -- and a URL on two lines. Most offers here only have to reach the
-  -- downloader, so offerUrl() is one nothing answers: the harness's fixture
-  -- server 404s it when it started one, a closed port refuses it when it did not.
-  local httpPort = os.getenv("MUDLET_TEST_HTTP_PORT")
-
+  -- and a URL on two lines. Most offers here only have to reach the downloader,
+  -- so offerUrl() is a file that is not there. It is not an http: URL because a
+  -- WebAssembly build settles those only once the whole run is over.
   local function offerUrl(packageName)
-    local port = (httpPort and httpPort ~= "" and httpPort) or "1"
-    return "http://127.0.0.1:" .. port .. "/not-served/" .. packageName .. ".mpackage"
+    return "file:///mudlet-spec-not-served/" .. packageName .. ".mpackage"
   end
 
   local function displayedSince(mark)
@@ -1247,7 +1244,7 @@ describe("Tests the Client.GUI package offer", function()
     assert.is_true(ok, "start the suite with --offline, see the tests README - feedTelnet said: " .. tostring(msg))
     if downloadStarted(mark, packageName) then
       -- the download the offer started is this test's to finish: the next offer
-      -- aborts a reply still in flight, and the failure message would otherwise
+      -- waits for a reply still in flight, and the failure message would otherwise
       -- land in a later test's window
       local drained = false
       for _ = 1, 150 do
@@ -1327,6 +1324,20 @@ describe("Tests the Client.GUI package offer", function()
     end
   end
 
+  -- writes content into the file and answers the file: URL a game would offer it at
+  local function writeServedGui(served, content)
+    local file = io.open(served, "wb")
+    assert.is_not_nil(file, "could not write " .. served)
+    file:write(content)
+    file:close()
+    local path = served:gsub("\\", "/"):gsub("[%%#%?%s]", function(character) return string.format("%%%02X", character:byte()) end)
+    -- A Windows path starts with its drive letter, which Qt would read as the URL's host
+    if path:sub(1, 1) ~= "/" then
+      path = "/" .. path
+    end
+    return "file://" .. path
+  end
+
   -- serves content as name.xml from a file: URL, offers it as the game's
   -- interface at this version and waits for the download to be settled one way
   -- or the other. afterOffer, if given, runs straight after the offer. The test
@@ -1373,16 +1384,7 @@ describe("Tests the Client.GUI package offer", function()
     if lfs.attributes(source, "mode") ~= "directory" then
       assert(lfs.mkdir(source))
     end
-    local file = io.open(served, "wb")
-    assert.is_not_nil(file, "could not write " .. served)
-    file:write(content)
-    file:close()
-    local path = served:gsub("\\", "/"):gsub("[%%#%?%s]", function(character) return string.format("%%%02X", character:byte()) end)
-    -- A Windows path starts with its drive letter, which Qt would read as the URL's host
-    if path:sub(1, 1) ~= "/" then
-      path = "/" .. path
-    end
-    local url = "file://" .. path
+    local url = writeServedGui(served, content)
 
     -- while a profile save runs, installPackage() postpones the install and
     -- answers true, and an upgrade cannot uninstall the old interface; it gives
@@ -1570,6 +1572,107 @@ describe("Tests the Client.GUI package offer", function()
     end)
     assert.same({name}, result.guis, displayedSince(result.mark))
     assert.same({true}, result.listed, "the interface was announced before it was installed")
+  end)
+
+  it("installs every Client.GUI package a game offers at once, past one that fails", function()
+    local first, second, third = "mudlet-spec-firstgui", "mudlet-spec-secondgui", "mudlet-spec-thirdgui"
+    local source = getMudletHomeDir() .. "/mudlet-spec-servedgui-source/"
+    finally(cleanUpServedGuis)
+    local result = offerServedGui(first, minimalGuiPackage, "1", function()
+      feedTelnet('<T_IAC><T_SB><O_GMCP>Client.GUI {"version": "1", "url": "' .. offerUrl("mudlet-spec-missinggui") .. '"}<T_IAC><T_SE>')
+      for _, name in ipairs({second, third}) do
+        servedGuiCleanups[#servedGuiCleanups + 1] = function()
+          if table.contains(getPackages(), name) then
+            uninstallPackage(name)
+          end
+          os.remove(getMudletHomeDir() .. "/" .. name .. ".xml")
+          os.remove(source .. name .. ".xml")
+        end
+        feedTelnet('<T_IAC><T_SB><O_GMCP>Client.GUI {"version": "2", "url": "' .. writeServedGui(source .. name .. ".xml", minimalGuiPackage) .. '"}<T_IAC><T_SE>')
+      end
+    end)
+    for _ = 1, 300 do
+      if #result.installs == 3 then
+        break
+      end
+      pumpEvents(50)
+    end
+    assert.same({first, second, third}, result.guis, displayedSince(result.mark))
+    assert.is_truthy(shownSince(result.mark, "Package download failed from '" .. offerUrl("mudlet-spec-missinggui") .. "'"), displayedSince(result.mark))
+    assert.is_falsy(shownSince(result.mark, "Package download cancelled"), displayedSince(result.mark))
+  end)
+
+  it("keeps an installed Client.GUI package until its upgrade's turn to download comes", function()
+    local upgraded, other = "mudlet-spec-waitinggui", "mudlet-spec-busygui"
+    local source = getMudletHomeDir() .. "/mudlet-spec-servedgui-source/"
+    finally(cleanUpServedGuis)
+    assert.same({upgraded}, offerServedGui(upgraded, minimalGuiPackage, "1").guis)
+
+    local keptWhileWaiting
+    local result = offerServedGui(other, minimalGuiPackage, "2", function()
+      feedTelnet('<T_IAC><T_SB><O_GMCP>Client.GUI {"version": "3", "url": "' .. writeServedGui(source .. upgraded .. ".xml", minimalGuiPackage) .. '"}<T_IAC><T_SE>')
+      keptWhileWaiting = table.contains(getPackages(), upgraded)
+    end)
+    assert.is_true(keptWhileWaiting, "the working interface was removed before its upgrade could download")
+    for _ = 1, 300 do
+      if #result.installs == 2 then
+        break
+      end
+      pumpEvents(50)
+    end
+    assert.same({other, upgraded}, result.guis, displayedSince(result.mark))
+    assert.is_truthy(shownSince(result.mark, "Upgrading the GUI to new version '3'"), displayedSince(result.mark))
+  end)
+
+  it("starts no other Client.GUI download while a save holds back an install", function()
+    local first, second = "mudlet-spec-heldgui", "mudlet-spec-aftergui"
+    local mark = getLastLineNumber("main")
+    local startedEarly
+    local handler = registerAnonymousEventHandler("sysServerGuiInstalled", function(_, packageName)
+      if packageName == first then
+        startedEarly = downloadStarted(mark, second)
+      end
+    end)
+    finally(function()
+      killAnonymousEventHandler(handler)
+      cleanUpServedGuis()
+    end)
+    local result = offerServedGui(first, minimalGuiPackage, "1", function()
+      assert.is_true(saveProfile())
+      feedTelnet('<T_IAC><T_SB><O_GMCP>Client.GUI {"version": "1", "url": "' .. offerUrl(second) .. '"}<T_IAC><T_SE>')
+    end)
+    for _ = 1, 150 do
+      if shownSince(mark, "Package download failed from '" .. offerUrl(second) .. "'") then
+        break
+      end
+      pumpEvents(20)
+    end
+    assert.same({first}, result.guis, displayedSince(mark))
+    assert.is_falsy(startedEarly, "the second package was downloaded before the first one was installed")
+    assert.is_truthy(shownSince(mark, "Package download failed from '" .. offerUrl(second) .. "'"), displayedSince(mark))
+  end)
+
+  it("upgrades a Client.GUI package once the save running when it was offered ends", function()
+    local name = "mudlet-spec-upgradedoversavegui"
+    finally(cleanUpServedGuis)
+    assert.same({name}, offerServedGui(name, minimalGuiPackage, "1").guis)
+    waitForSaveToPass()
+
+    assert.is_true(saveProfile())
+    local mark = getLastLineNumber("main")
+    for _ = 1, 2 do
+      feedTelnet('<T_IAC><T_SB><O_GMCP>Client.GUI {"version": "2", "url": "' .. offerUrl(name) .. '"}<T_IAC><T_SE>')
+    end
+    assert.is_true(table.contains(getPackages(), name))
+    for _ = 1, 150 do
+      if shownSince(mark, "Package download failed from '" .. offerUrl(name) .. "'") then
+        break
+      end
+      pumpEvents(20)
+    end
+    assert.is_truthy(shownSince(mark, "Upgrading the GUI to new version '2'"), displayedSince(mark))
+    assert.is_truthy(shownSince(mark, "Package download failed from '" .. offerUrl(name) .. "'"), displayedSince(mark))
+    assert.is_falsy(shownSince(mark, "Could not remove"), displayedSince(mark))
   end)
 
   -- installing runs the package's scripts, and an offer handled meanwhile must

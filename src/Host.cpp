@@ -1904,6 +1904,8 @@ void Host::resetProfile_phase2()
     // nothing re-registers is called on it by every later map redraw. The
     // scripts that registered them put them back against the new state.
     mpMap->mMapInfoContributorManager->removeLuaContributors();
+    // Map labels outlive the swap too, so the callbacks scripts gave them go the same way
+    mpMap->dropLabelScripts();
     mEventHandlerMap.clear();
     mAnonymousEventHandlerFunctions.clear();
     mEventMap.clear();
@@ -1919,6 +1921,7 @@ void Host::resetProfile_phase2()
     const std::unique_ptr<TVar> savedValues = copySavedVariables(*mLuaInterface);
     mLuaInterpreter.initLuaGlobals();
     mainConsoleModel().buffer.setSilenceIncomingLines(false);
+    clearCustomEscapeDelimiters();
     // initLuaGlobals() closed the old lua_State, so the LuaInterface (and its
     // VarUnit tree of registry references) must be rebuilt against the new one.
     // The VarUnit's name-keyed saved/hidden bookkeeping does not depend on the
@@ -7544,7 +7547,8 @@ void Host::hideMudletsVariables()
     // remember which users' saved variables shouldn't be hidden: every one not
     // hidden as Mudlet's own, the ones the user hid included
     QVector<QString> unhideSavedVars;
-    for (const auto& variable : std::as_const(varUnit->savedVars)) {
+    for (const auto& savedVariable : std::as_const(varUnit->savedVars)) {
+        const QString variable = VarUnit::shortPathOfSavedPath(savedVariable);
         if (!varUnit->hidden.contains(variable)) {
             unhideSavedVars.append(variable);
         }
@@ -7941,6 +7945,12 @@ std::optional<QColor> Host::getBackgroundColor(const QString& name) const
     return consoleFrontend()->getLabelBackgroundColor(name);
 }
 
+static QString withoutSurroundingQuotes(const QString& path)
+{
+    const bool quoted = path.size() > 1 && path.front() == path.back() && (path.front() == QLatin1Char('"') || path.front() == QLatin1Char('\''));
+    return quoted ? path.sliced(1, path.size() - 2) : path;
+}
+
 bool Host::setBackgroundImage(const QString& name, QString& imgPath, int mode, bool fullWindow)
 {
     // Mode 4 ('style') is a raw QSS fragment (e.g. a gradient), not a literal file
@@ -7958,10 +7968,14 @@ bool Host::setBackgroundImage(const QString& name, QString& imgPath, int mode, b
 
     // Modes 1-3 hand the path to a style sheet url(), which shows nothing and
     // reports nothing for a missing file, a folder or a non-image, so check it
-    // here. A label loads the file itself and reports a failure already. An
-    // empty path is how scripts cleared the image, so it is let through.
-    if (!label && !imgPath.isEmpty() && mode >= 1 && mode <= 3 && !QImageReader(imgPath).canRead()) {
-        return false;
+    // here, without the quotes that url() accepts around it. A label loads the
+    // file itself and reports a failure already. An empty path is how scripts
+    // cleared the image, so it is let through.
+    if (!label && mode >= 1 && mode <= 3) {
+        const QString filePath = withoutSurroundingQuotes(imgPath);
+        if (!filePath.isEmpty() && !QImageReader(filePath).canRead()) {
+            return false;
+        }
     }
 
     if (fullWindow) {
@@ -8928,6 +8942,11 @@ void Host::storedEditorTheme(QString& themeName, QString& themeFile) const
     if (MudletApp::darkMode() && !mEditorThemeDark.isEmpty() && !mEditorThemeFileDark.isEmpty()) {
         themeName = mEditorThemeDark;
         themeFile = mEditorThemeFileDark;
+        return;
+    }
+    if (MudletApp::darkMode() && mEditorThemeDark.isEmpty() && mEditorThemeFile == MudletApp::scmEditorThemeFileLight) {
+        themeName = MudletApp::scmEditorThemeNameDark;
+        themeFile = MudletApp::scmEditorThemeFileDark;
         return;
     }
     themeName = mEditorTheme;

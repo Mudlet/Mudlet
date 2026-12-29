@@ -1478,6 +1478,7 @@ void mudlet::init()
     mDefaultStyle = qApp->style()->objectName();
     // ... which is applied here:
     setAppearance(mAppearance, true);
+    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &mudlet::queueSystemAppearanceUpdate);
 
     scanForMudletTranslations(qsl(":/lang"));
     scanForQtTranslations(MudletApp::getMudletPath(enums::qtTranslationsPath));
@@ -7482,7 +7483,6 @@ void mudlet::connectFromGameLink(const QString& uri)
     if (Host* pHost = mHostManager.getHost(profileName)) {
         if (pHost->mTelnet.getConnectionState() == QAbstractSocket::UnconnectedState) {
             pHost->mUseTlsThisSession = uriData->useTls;
-            // The address asked about: connectToServer() can save one the open profile is not using
             pHost->mTelnet.connectIt(uriData->host, uriData->port);
         }
     } else {
@@ -7738,6 +7738,10 @@ void mudlet::slot_compactInputLine(const bool state)
 
 mudlet::~mudlet()
 {
+    // A profile's sysExitEvent below can pump the event loop during teardown.
+    disconnect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &mudlet::queueSystemAppearanceUpdate);
+    mPendingSystemColorScheme = Qt::ColorScheme::Unknown;
+
 #ifdef INCLUDE_MCPSERVER
     // Stop taking requests before the rest of the teardown runs. ~TMCPServer does this too,
     // but only once this destructor body has finished.
@@ -7956,7 +7960,9 @@ void mudlet::synchronizeToolBarVisibility(bool visible)
 
 void mudlet::slot_showTabContextMenu(const QPoint& position)
 {
-    QMenu contextMenu(this);
+    // On the heap: a script can destroy this window while the menu is open
+    auto* contextMenu = new QMenu(this);
+    contextMenu->setAttribute(Qt::WA_DeleteOnClose);
 
     // Find which tab was right-clicked
     int tabIndex = -1;
@@ -7974,18 +7980,18 @@ void mudlet::slot_showTabContextMenu(const QPoint& position)
         const QString profileName = mpTabBar->tabData(tabIndex).toString();
 
         //: This is an item in the context menu shown when right-clicking a tab in Mudlet's main window. %1 is the name of the profile.
-        QAction* detachTabAction = new QAction(tr("Detach Tab \"%1\"").arg(addonLabel(profileName)), &contextMenu);
+        QAction* detachTabAction = new QAction(tr("Detach Tab \"%1\"").arg(addonLabel(profileName)), contextMenu);
         detachTabAction->setIcon(QIcon(":/icons/window-new.png"));
         connect(detachTabAction, &QAction::triggered, this, [this, tabIndex]() {
             detachTab(tabIndex, std::nullopt);
         });
 
-        contextMenu.addAction(detachTabAction);
-        contextMenu.addSeparator();
+        contextMenu->addAction(detachTabAction);
+        contextMenu->addSeparator();
     }
 
     //: Toggle action in the tab bar context menu to show/hide the main toolbar
-    QAction* toggleToolbarAction = new QAction(tr("Main Toolbar"), &contextMenu);
+    QAction* toggleToolbarAction = new QAction(tr("Main Toolbar"), contextMenu);
     toggleToolbarAction->setCheckable(true);
     toggleToolbarAction->setChecked(mpMainToolBar->isVisible());
     if (mpMainToolBar->isVisible() && !canHideToolBar()) {
@@ -7993,21 +7999,21 @@ void mudlet::slot_showTabContextMenu(const QPoint& position)
     }
     connect(toggleToolbarAction, &QAction::triggered, this, &mudlet::slot_toolbarToggleActionTriggered);
 
-    contextMenu.addAction(toggleToolbarAction);
+    contextMenu->addAction(toggleToolbarAction);
 
     // Add connection indicator toggle
-    QAction* connectionIndicatorToggleAction = new QAction(tr("Show Connection Indicators on Tabs"), &contextMenu);
+    QAction* connectionIndicatorToggleAction = new QAction(tr("Show Connection Indicators on Tabs"), contextMenu);
     connectionIndicatorToggleAction->setCheckable(true);
     connectionIndicatorToggleAction->setChecked(showTabConnectionIndicators());
     connect(connectionIndicatorToggleAction, &QAction::triggered, this, [this](bool checked) {
         setShowTabConnectionIndicators(checked);
     });
-    contextMenu.addAction(connectionIndicatorToggleAction);
+    contextMenu->addAction(connectionIndicatorToggleAction);
 
-    contextMenu.addSeparator();
+    contextMenu->addSeparator();
 
     // Show the context menu at the global position
-    contextMenu.exec(mpTabBar->mapToGlobal(position));
+    contextMenu->popup(mpTabBar->mapToGlobal(position));
 }
 
 void mudlet::slot_replayStarted()
@@ -8535,8 +8541,7 @@ Host* mudlet::loadProfile(const QString& profile_name, const bool playOnline, co
     if (pHost) {
         if (playOnline) {
             // Session-only TLS belongs to the game a link or a secure port offer last dialled, which may not be the saved one
-            const auto dialled = pHost->mTelnet.getConnectionInfo();
-            if (std::get<0>(dialled).compare(pHost->getUrl(), Qt::CaseInsensitive) != 0 || std::get<1>(dialled) != pHost->getPort()) {
+            if (!pHost->mTelnet.dialledProfilesGame()) {
                 pHost->mUseTlsThisSession = false;
             }
             pHost->mTelnet.connectIt(pHost->getUrl(), pHost->getPort());
@@ -8932,10 +8937,54 @@ void mudlet::setAppearance(const enums::Appearance state, const bool& loading)
     // Only read the scheme after the override above has been replaced -
     // before that, colorScheme() still reports the previous explicit
     // choice, so systemSetting would inherit it instead of the OS setting.
-    MudletApp::setDarkMode(state == enums::Appearance::dark || (state == enums::Appearance::systemSetting && QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark));
+    const bool dark = state == enums::Appearance::dark || (state == enums::Appearance::systemSetting && QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark);
+    // The preference change already accounts for the current Qt scheme.
+    mPendingSystemColorScheme = Qt::ColorScheme::Unknown;
+    applyAppearance(state, dark);
+}
+
+void mudlet::queueSystemAppearanceUpdate(Qt::ColorScheme scheme)
+{
+    if (mAppearance != enums::Appearance::systemSetting || mIsGoingDown) {
+        return;
+    }
+
+    // GNOME reports no preference, not light, when its dark style is switched off
+    if (scheme == Qt::ColorScheme::Unknown) {
+        scheme = Qt::ColorScheme::Light;
+    }
+
+    mPendingSystemColorScheme = scheme;
+    if (mSystemAppearanceUpdateQueued || (scheme == Qt::ColorScheme::Dark) == MudletApp::darkMode()) {
+        return;
+    }
+
+    // Qt still has the old palette when it emits colorSchemeChanged.
+    mSystemAppearanceUpdateQueued = true;
+    QMetaObject::invokeMethod(
+            this,
+            [this]() {
+                mSystemAppearanceUpdateQueued = false;
+                const auto pendingScheme = std::exchange(mPendingSystemColorScheme, Qt::ColorScheme::Unknown);
+                if (mAppearance != enums::Appearance::systemSetting || mIsGoingDown || pendingScheme == Qt::ColorScheme::Unknown) {
+                    return;
+                }
+
+                // Qt may have repolished widgets in an intermediate palette, even if the scheme has already flipped back.
+                applyAppearance(enums::Appearance::systemSetting, pendingScheme == Qt::ColorScheme::Dark);
+            },
+            Qt::QueuedConnection);
+}
+
+void mudlet::applyAppearance(const enums::Appearance state, bool dark)
+{
+#if defined(Q_OS_MACOS)
+    const bool schemeChanged = MudletApp::darkMode() != dark;
+#endif
+    MudletApp::setDarkMode(dark);
 
     if (needsCustomDarkTheme()) {
-        if (MudletApp::darkMode()) {
+        if (dark) {
             // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
             qApp->setStyle(new DarkTheme);
         } else {
@@ -8954,12 +9003,24 @@ void mudlet::setAppearance(const enums::Appearance state, const bool& loading)
         qApp->setStyle(new MudletProxyStyle(mDefaultStyle));
     }
 
+#if defined(Q_OS_MACOS)
+    if (schemeChanged) {
+        TConsole::refreshNativeScrollBarAppearance();
+    }
+#endif
     refreshTabBarsAfterStyleChange();
 
     mHostManager.changeAllHostColour(getActiveHost());
     restyleToolBarIcons();
     mAppearance = state;
     emit signal_appearanceChanged(state);
+
+    // Preferences can save a pending choice and pair themes while handling the signal.
+    for (const auto& pHost : mHostManager.hostList()) {
+        if (const auto* pDialogs = HostDialogs::find(pHost.data()); pDialogs && pDialogs->mpEditorDialog) {
+            pDialogs->mpEditorDialog->refreshEditorTheme();
+        }
+    }
 }
 
 void mudlet::setAppStyleSheet(const QString& styleSheet)
@@ -8972,8 +9033,8 @@ void mudlet::setAppStyleSheet(const QString& styleSheet)
     emit signal_appStyleSheetChanged();
 }
 
-// The application style object is replaced in two places - setAppearance()
-// and Lua's setAppStyleSheet() - and the tab bars miss the StyleChange
+// Applying an appearance and Lua's setAppStyleSheet() can replace the
+// application style object, and the tab bars miss the StyleChange
 // broadcast both times (see TTabBar::refreshAfterApplicationStyleChange()).
 void mudlet::refreshTabBarsAfterStyleChange()
 {

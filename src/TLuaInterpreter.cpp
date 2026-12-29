@@ -3119,6 +3119,11 @@ void TLuaInterpreter::pushMapLabelPropertiesToLua(lua_State* L, const TMapLabel&
     lua_pushstring(L, "Temporary");
     lua_pushboolean(L, label.temporary);
     lua_settable(L, -3);
+    if (!label.name.isEmpty()) {
+        lua_pushstring(L, "Name");
+        lua_pushstring(L, label.name.toUtf8().constData());
+        lua_settable(L, -3);
+    }
 
     lua_pushstring(L, "FgColor");
     {
@@ -8120,6 +8125,16 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "setModuleInfo", TLuaInterpreter::setModuleInfo);
     lua_register(pGlobalLua, "setPackageInfo", TLuaInterpreter::setPackageInfo);
     lua_register(pGlobalLua, "createMapImageLabel", TLuaInterpreter::createMapImageLabel);
+    lua_register(pGlobalLua, "setMapLabelClickCallback", TLuaInterpreter::setMapLabelClickCallback);
+    lua_register(pGlobalLua, "setMapLabelDoubleClickCallback", TLuaInterpreter::setMapLabelDoubleClickCallback);
+    lua_register(pGlobalLua, "setMapLabelOnEnter", TLuaInterpreter::setMapLabelOnEnter);
+    lua_register(pGlobalLua, "setMapLabelOnLeave", TLuaInterpreter::setMapLabelOnLeave);
+    lua_register(pGlobalLua, "setMapLabelToolTip", TLuaInterpreter::setMapLabelToolTip);
+    lua_register(pGlobalLua, "setMapLabelCursor", TLuaInterpreter::setMapLabelCursor);
+    lua_register(pGlobalLua, "setMapLabelMenu", TLuaInterpreter::setMapLabelMenu);
+    lua_register(pGlobalLua, "setMapLabelHoverImage", TLuaInterpreter::setMapLabelHoverImage);
+    lua_register(pGlobalLua, "setMapLabelName", TLuaInterpreter::setMapLabelName);
+    lua_register(pGlobalLua, "getMapLabelId", TLuaInterpreter::getMapLabelId);
     lua_register(pGlobalLua, "setMapZoom", TLuaInterpreter::setMapZoom);
     lua_register(pGlobalLua, "getMapZoom", TLuaInterpreter::getMapZoom);
     lua_register(pGlobalLua, "uninstallPackage", TLuaInterpreter::uninstallPackage);
@@ -10358,6 +10373,23 @@ static QColor Host::* mapColorMember(QStringView key)
     return nullptr;
 }
 
+// The 2D map's colours the preferences give an opacity box, by the key of their alpha
+static QColor Host::* mapAlphaMember(QStringView key)
+{
+    static const std::array<std::pair<QStringView, QColor Host::*>, 4> members{{
+            {u"mapBackgroundAlpha", &Host::mBgColor_2},
+            {u"mapLowerLevelAlpha", &Host::mLowerLevelColor},
+            {u"mapUpperLevelAlpha", &Host::mUpperLevelColor},
+            {u"mapGridAlpha", &Host::mMapGridColor},
+    }};
+    for (const auto& [name, member] : members) {
+        if (name == key) {
+            return member;
+        }
+    }
+    return nullptr;
+}
+
 // The player room marker's styles, by the index the preferences' list and the profile keep them at
 static const QStringList& playerRoomStyles()
 {
@@ -10561,6 +10593,18 @@ int TLuaInterpreter::setConfig(lua_State* L)
             host.mpMap->requestMapRepaint();
             return success();
         }
+        if (QColor Host::* member = mapAlphaMember(QString::fromUtf8(lua_tostring(L, 1)))) {
+            const int alpha = getVerifiedInt(L, __func__, 2, "value");
+            if (alpha < 0 || alpha > 255) {
+                return warnArgumentValue(L, __func__, csmInvalidAlphaValue.arg(alpha));
+            }
+            (host.*member).setAlpha(alpha);
+            if (member == &Host::mBgColor_2) {
+                host.mpMap->announceMapperSettingChanged(TMap::MapperSetting::BackgroundColor);
+            }
+            host.mpMap->requestMapRepaint();
+            return success();
+        }
         if (key.startsWith(QLatin1StringView("mapPlayerRoom"))) {
             PlayerRoomMarker marker = playerRoomMarker(host);
             if (key == qsl("mapPlayerRoomStyle")) {
@@ -10594,6 +10638,15 @@ int TLuaInterpreter::setConfig(lua_State* L)
                     return warnArgumentValue(L, __func__, qsl("%1 takes a colour as #rrggbb, got '%2'").arg(QString::fromUtf8(lua_tostring(L, 1)), name));
                 }
                 replaced = color;
+                setPlayerRoomMarker(host, marker);
+                return success();
+            }
+            if (key == qsl("mapPlayerRoomOuterAlpha") || key == qsl("mapPlayerRoomInnerAlpha")) {
+                const int alpha = getVerifiedInt(L, __func__, 2, "value");
+                if (alpha < 0 || alpha > 255) {
+                    return warnArgumentValue(L, __func__, csmInvalidAlphaValue.arg(alpha));
+                }
+                (key == qsl("mapPlayerRoomOuterAlpha") ? marker.outerColor : marker.innerColor).setAlpha(alpha);
                 setPlayerRoomMarker(host, marker);
                 return success();
             }
@@ -11399,6 +11452,14 @@ int TLuaInterpreter::getConfig(lua_State* L)
              [&]() {
                  lua_pushstring(L, playerRoomMarker(host).innerColor.name().toUtf8().constData());
              }},
+            {qsl("mapPlayerRoomOuterAlpha"),
+             [&]() {
+                 lua_pushnumber(L, playerRoomMarker(host).outerColor.alpha());
+             }},
+            {qsl("mapPlayerRoomInnerAlpha"),
+             [&]() {
+                 lua_pushnumber(L, playerRoomMarker(host).innerColor.alpha());
+             }},
             {qsl("mapShowSpecialExitMarkers"),
              [&]() {
                  lua_pushboolean(L, host.mMapperShowSpecialExitMarkers);
@@ -11812,6 +11873,10 @@ int TLuaInterpreter::getConfig(lua_State* L)
     }
     if (QColor Host::* member = mapColorMember(key)) {
         lua_pushstring(L, (host.*member).name().toUtf8().constData());
+        return 1;
+    }
+    if (QColor Host::* member = mapAlphaMember(key)) {
+        lua_pushnumber(L, (host.*member).alpha());
         return 1;
     }
 

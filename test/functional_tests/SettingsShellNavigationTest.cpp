@@ -1922,6 +1922,17 @@ private slots:
         QVERIFY2(pNote->isHidden(), "the note stayed up once the caret mode key was moved off the shortcut");
     }
 
+    void test_theNoticeAboutUnmovedPasswordsOutlivesTheChangeThatRaisedIt()
+    {
+        QLabel* pNotice = mpPreferences->label_password_migration_notification;
+        pNotice->show();
+        mpPreferences->refreshFromSettings();
+        QVERIFY2(!pNotice->isHidden(), "the notice was hidden before anybody could read it");
+        pNotice->hide();
+        mpPreferences->refreshFromSettings();
+        QVERIFY(pNotice->isHidden());
+    }
+
     // Read from the Shortcuts page as it is being edited, not as it was saved
     void test_theCaretKeyNoteFollowsTheShortcutsBeingEdited()
     {
@@ -2037,6 +2048,27 @@ private slots:
             QVERIFY2(!pPicker->accessibleDescription().isEmpty(), qPrintable(qsl("%1 has no accessible description").arg(pPicker->objectName())));
         }
         QVERIFY(mpPreferences->code_editor_theme_selection_combobox->accessibleName() != mpPreferences->script_preview_combobox->accessibleName());
+    }
+
+    // A field is announced by its accessible name or by the label whose buddy it is
+    void test_everyFieldIsNamedForAScreenReader()
+    {
+        QSet<const QWidget*> labelled;
+        for (const QLabel* pLabel : mpPreferences->findChildren<QLabel*>()) {
+            labelled.insert(pLabel->buddy());
+        }
+        const auto comboOrSpinBox = [](const QWidget* pWidget) {
+            return qobject_cast<const QComboBox*>(pWidget) || qobject_cast<const QAbstractSpinBox*>(pWidget);
+        };
+        QStringList unnamed;
+        for (const QWidget* pField : mpPreferences->findChildren<QWidget*>()) {
+            const bool isField = qobject_cast<const QLineEdit*>(pField) || comboOrSpinBox(pField);
+            const bool insideAnother = comboOrSpinBox(pField->parentWidget());
+            if (isField && !insideAnother && pField->accessibleName().isEmpty() && !labelled.contains(pField)) {
+                unnamed << (pField->objectName().isEmpty() ? QString::fromLatin1(pField->metaObject()->className()) : pField->objectName());
+            }
+        }
+        QVERIFY2(unnamed.isEmpty(), qPrintable(qsl("announced with no name: %1").arg(unnamed.join(qsl(", ")))));
     }
 
     // Escape means "up a level", and search results are a level of their own:

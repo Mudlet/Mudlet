@@ -47,9 +47,9 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <limits>
 #include <numbers>
+#include <numeric>
 #include <optional>
 
 using namespace std::chrono_literals;
@@ -97,14 +97,154 @@ bool mediaTypeNamed(const QJsonObject& json)
     return !mediaTypeJSON.isString() || !mediaTypeJSON.toString().isEmpty();
 }
 
-// Qt 6.12's FFmpeg backend builds its resampler from the first frame it plays and rebuilds it only on a seek or an
-// output change, so a mono frame after a stereo one makes swresample read a missing channel.
-bool mp3TurnsMono(const QString& fileName)
+struct AudioFrame
 {
-    if (!fileName.endsWith(qsl(".mp3"), Qt::CaseInsensitive)) {
-        return false;
+    qint64 length = 0;
+    // 0 when the header doesn't say
+    int channels = 0;
+    // The header bits every frame of one stream shares
+    int streamBits = 0;
+};
+
+// The MPEG layer III frame starting at pos, with a length of 0 if there is none
+AudioFrame mp3FrameAt(const QByteArrayView data, const qint64 pos)
+{
+    if (pos + 4 > data.size()) {
+        return {};
     }
 
+    const auto* header = reinterpret_cast<const uchar*>(data.data() + pos);
+    if (header[0] != 0xFF || (header[1] & 0xE6) != 0xE2) {
+        return {};
+    }
+
+    static constexpr int mpeg1Kbps[] = {0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320};
+    static constexpr int mpeg2Kbps[] = {0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160};
+    // Indexed by the header's version bits: 0 is MPEG-2.5, 2 is MPEG-2, 3 is MPEG-1
+    static constexpr int sampleRates[4][3] = {{11025, 12000, 8000}, {}, {22050, 24000, 16000}, {44100, 48000, 32000}};
+    const int version = (header[1] >> 3) & 3;
+    const int bitrateIndex = header[2] >> 4;
+    const int rateIndex = (header[2] >> 2) & 3;
+
+    if (version == 1 || bitrateIndex == 0 || bitrateIndex == 15 || rateIndex == 3) {
+        return {};
+    }
+
+    const int sampleRate = sampleRates[version][rateIndex];
+    const int padding = (header[2] >> 1) & 1;
+    const qint64 length = (version == 3 ? 144000 * mpeg1Kbps[bitrateIndex] : 72000 * mpeg2Kbps[bitrateIndex]) / sampleRate + padding;
+    const int channels = (header[3] >> 6) == 3 ? 1 : 2;
+    const int streamBits = (header[1] & 0x1E) << 8 | (header[2] & 0x0C);
+    return {length, channels, streamBits};
+}
+
+// The AAC frame with an ADTS header starting at pos, with a length of 0 if there is none
+AudioFrame aacFrameAt(const QByteArrayView data, const qint64 pos)
+{
+    if (pos + 7 > data.size()) {
+        return {};
+    }
+
+    const auto* header = reinterpret_cast<const uchar*>(data.data() + pos);
+    if (header[0] != 0xFF || (header[1] & 0xF6) != 0xF0 || ((header[2] >> 2) & 0x0F) > 12) {
+        return {};
+    }
+
+    const qint64 length = (header[3] & 3) << 11 | header[4] << 3 | header[5] >> 5;
+    if (length <= 7) {
+        return {};
+    }
+
+    const int configuration = (header[2] & 1) << 2 | header[3] >> 6;
+    const int channels = configuration == 7 ? 8 : configuration;
+    const int streamBits = (header[1] & 0x0E) << 8 | (header[2] & 0xFC);
+    return {length, channels, streamBits};
+}
+
+// Gives up when the first frame isn't within firstFrameLimit of the start, or of the end of an ID3 tag there
+bool framesLoseChannels(const QByteArrayView data, AudioFrame (*frameAt)(QByteArrayView, qint64), const qint64 firstFrameLimit)
+{
+    qint64 pos = 0;
+
+    // ID3v2: a 10 byte header holding a syncsafe size, plus 10 more if a footer follows
+    while (pos + 10 <= data.size() && data.sliced(pos).startsWith("ID3")) {
+        const auto* tag = reinterpret_cast<const uchar*>(data.data() + pos);
+        pos += 10 + ((tag[6] & 0x7F) << 21 | (tag[7] & 0x7F) << 14 | (tag[8] & 0x7F) << 7 | (tag[9] & 0x7F)) + ((tag[5] & 0x10) ? 10 : 0);
+    }
+
+    const qint64 searchEnd = pos + firstFrameLimit;
+    int mostChannels = 0;
+    // Whether the last frame counted ran into one starting here
+    bool expected = false;
+
+    while (pos < data.size() && (mostChannels > 0 || pos < searchEnd)) {
+        const AudioFrame frame = frameAt(data, pos);
+        const AudioFrame next = frame.length > 0 ? frameAt(data, pos + frame.length) : AudioFrame{};
+        const bool runsOn = next.length > 0 && next.streamBits == frame.streamBits;
+
+        // A frame counts when it runs into another of its version and rate, or when the last one ran into it and it
+        // fits in the file: anything else is a false sync, as in a tag or junk. A stream may change rate partway, as
+        // when two files are joined, and FFmpeg follows it
+        if (!runsOn && !(expected && frame.length > 0 && pos + frame.length <= data.size())) {
+            expected = false;
+            ++pos;
+            continue;
+        }
+
+        // A start with fewer channels doesn't settle it: playback can start at a later part with more
+        if (frame.channels > 0 && frame.channels < mostChannels) {
+            return true;
+        }
+
+        mostChannels = std::max(mostChannels, frame.channels);
+        expected = next.length > 0;
+        pos += frame.length;
+    }
+
+    return false;
+}
+
+// Ogg files joined end to end play as one, each part starting with a page that holds its Vorbis header. Opus and FLAC
+// parts are safe, as FFmpeg keeps to the first part's channels.
+bool vorbisLosesChannels(const QByteArrayView data)
+{
+    static constexpr qint64 pageHeaderSize = 27;
+    static constexpr qint64 channelsOffset = 11;
+    int mostChannels = 0;
+    // Tracks that play side by side have their first pages in a row; only the next part's come after other pages
+    bool partCounted = false;
+    qint64 pos = 0;
+
+    while ((pos = data.indexOf("OggS", pos)) != -1 && pos + pageHeaderSize <= data.size()) {
+        const auto* page = reinterpret_cast<const uchar*>(data.data() + pos);
+        const qint64 bodyStart = pos + pageHeaderSize + page[26];
+        if (bodyStart > data.size()) {
+            break;
+        }
+
+        const QByteArrayView body = data.sliced(bodyStart);
+        const bool startsStream = page[5] & 2;
+        partCounted = partCounted && startsStream;
+        if (startsStream && !partCounted && body.size() > channelsOffset && body.startsWith("\x01vorbis")) {
+            const int channels = static_cast<uchar>(body[channelsOffset]);
+            if (channels < mostChannels) {
+                return true;
+            }
+            mostChannels = channels;
+            partCounted = true;
+        }
+
+        pos = std::accumulate(page + pageHeaderSize, page + pageHeaderSize + page[26], bodyStart);
+    }
+
+    return false;
+}
+
+// Qt 6.12's FFmpeg backend builds its resampler from the first frame it plays and rebuilds it only on a seek or an
+// output change, so a mono frame after a stereo one makes swresample read a missing channel. It tells the format
+// from the content, so the file's name settles nothing.
+bool losesChannels(const QString& fileName)
+{
     static QHash<QString, bool> verdicts;
     const QFileInfo info(fileName);
     const QString key = qsl("%1|%2|%3").arg(info.absoluteFilePath(), QString::number(info.size()), QString::number(info.lastModified().toMSecsSinceEpoch()));
@@ -115,79 +255,25 @@ bool mp3TurnsMono(const QString& fileName)
 
     QFile file(fileName);
     const qint64 size = file.open(QIODevice::ReadOnly) ? file.size() : 0;
-    const uchar* data = size > 0 ? file.map(0, size) : nullptr;
+    const uchar* mapped = size > 0 ? file.map(0, size) : nullptr;
 
-    if (!data) {
+    if (!mapped) {
         return false;
     }
 
-    // Version, layer and sample rate of the frame at pos
-    const auto streamBits = [data](const qint64 pos) {
-        return (data[pos + 1] & 0x1E) << 8 | (data[pos + 2] & 0x0C);
-    };
-
-    // Length of the MPEG layer III frame starting at pos, or 0 if there is none
-    const auto frameLength = [data, size](const qint64 pos) -> qint64 {
-        if (pos + 4 > size || data[pos] != 0xFF || (data[pos + 1] & 0xE6) != 0xE2) {
-            return 0;
-        }
-
-        static constexpr int mpeg1Kbps[] = {0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320};
-        static constexpr int mpeg2Kbps[] = {0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160};
-        // Indexed by the header's version bits: 0 is MPEG-2.5, 2 is MPEG-2, 3 is MPEG-1
-        static constexpr int sampleRates[4][3] = {{11025, 12000, 8000}, {}, {22050, 24000, 16000}, {44100, 48000, 32000}};
-        const int version = (data[pos + 1] >> 3) & 3;
-        const int bitrateIndex = data[pos + 2] >> 4;
-        const int rateIndex = (data[pos + 2] >> 2) & 3;
-
-        if (version == 1 || bitrateIndex == 0 || bitrateIndex == 15 || rateIndex == 3) {
-            return 0;
-        }
-
-        const int sampleRate = sampleRates[version][rateIndex];
-        const int padding = (data[pos + 2] >> 1) & 1;
-        return (version == 3 ? 144000 * mpeg1Kbps[bitrateIndex] : 72000 * mpeg2Kbps[bitrateIndex]) / sampleRate + padding;
-    };
-
-    qint64 pos = 0;
-
-    // ID3v2: a 10 byte header holding a syncsafe size, plus 10 more if a footer follows
-    if (size >= 10 && std::memcmp(data, "ID3", 3) == 0) {
-        pos = 10 + ((data[6] & 0x7F) << 21 | (data[7] & 0x7F) << 14 | (data[8] & 0x7F) << 7 | (data[9] & 0x7F)) + ((data[5] & 0x10) ? 10 : 0);
+    const QByteArrayView data(mapped, size);
+    bool verdict = false;
+    if (data.startsWith("OggS")) {
+        verdict = vorbisLosesChannels(data);
+    } else if (!data.startsWith("fLaC")) { // whose silent frames can pass for AAC ones
+        // Where FFmpeg stops looking for a first frame too, unless the file's name gives the format away
+        static constexpr qint64 probeLimit = 1024 * 1024;
+        static const QStringList mp3Suffixes{qsl("mp3"), qsl("mp2"), qsl("m2a"), qsl("mpa")};
+        const QString suffix = info.suffix().toLower();
+        verdict = framesLoseChannels(data, mp3FrameAt, mp3Suffixes.contains(suffix) ? size : probeLimit) || framesLoseChannels(data, aacFrameAt, suffix == qsl("aac") ? size : probeLimit);
     }
-
-    bool stereoSeen = false;
-    bool turnsMono = false;
-    // Whether the last frame counted ran into one starting here
-    bool expected = false;
-
-    while (pos + 4 <= size) {
-        const qint64 length = frameLength(pos);
-        const bool runsOn = length > 0 && frameLength(pos + length) > 0 && streamBits(pos + length) == streamBits(pos);
-
-        // A frame counts when it runs into another of its version and rate, or when the last one ran into it and it
-        // fits in the file: anything else is a false sync, as in a tag or junk. A stream may change rate partway, as
-        // when two files are joined, and FFmpeg follows it
-        if (!runsOn && !(expected && pos + length <= size)) {
-            expected = false;
-            ++pos;
-            continue;
-        }
-
-        // A mono start doesn't settle it: playback can start at a later stereo part
-        if ((data[pos + 3] >> 6) != 3) {
-            stereoSeen = true;
-        } else if (stereoSeen) {
-            turnsMono = true;
-            break;
-        }
-
-        expected = frameLength(pos + length) > 0;
-        pos += length;
-    }
-
-    verdicts.insert(key, turnsMono);
-    return turnsMono;
+    verdicts.insert(key, verdict);
+    return verdict;
 }
 
 // An unknown type is refused, not read as an absent one: a Play would default to a sound that the
@@ -2614,11 +2700,11 @@ void TMedia::play(TMediaData& mediaData)
     }
 
     const auto refused = [this](const QString& fileName) {
-        if (!mp3TurnsMono(fileName)) {
+        if (!losesChannels(fileName)) {
             return false;
         }
 
-        qWarning().noquote() << qsl("TMedia::play() WARNING - refusing \"%1\": it switches from stereo to mono, which crashes Qt's FFmpeg backend.").arg(fileName);
+        qWarning().noquote() << qsl("TMedia::play() WARNING - refusing \"%1\": it drops to fewer channels partway through, which crashes Qt's FFmpeg backend.").arg(fileName);
         static QSet<QString> reported;
 
         if (!reported.contains(fileName)) {

@@ -4029,6 +4029,26 @@ raiseGlobalEvent("mudletSpecHttpIdAfterReset", id)]])
         assert.is_true(idAfterReset > run.result[1])
       end)
 
+      it("puts back the usual escape sequences on resetProfile()", function()
+        if needsTestMode() then
+          return
+        end
+        local shown
+        local handler = registerAnonymousEventHandler("mudletSpecEscapesAfterReset", function(_, text)
+          shown = text
+        end)
+        finally(function() killAnonymousEventHandler(handler) end)
+        runInProfileBeingTornDown([[
+setCustomEscapeDelimiters("\27<", "\27>", "\27|")
+resetProfile()
+report("reset")]], [[
+feedTelnet("before \27<swallowed\r\n")
+feedTelnet("mudletSpecAfterEscape\r\n")
+raiseGlobalEvent("mudletSpecEscapesAfterReset", table.concat(getLines(0, getLineCount() + 1), "\n"))]])
+        assert.is_true(waitUntil(function() return shown end), "the profile was not reset")
+        assert.is_truthy(shown:find("mudletSpecAfterEscape", 1, true), "text after an escape the old script had claimed was swallowed: " .. shown)
+      end)
+
       it("keeps the saved variables through resetProfile(), with the values they had", function()
         if needsTestMode() then
           return

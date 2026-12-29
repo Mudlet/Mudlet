@@ -20,7 +20,9 @@
 /*
  * Preferences -> Store passwords in -> the profile moves each character password out of secure
  * storage, and secure storage on a desktop is the system keychain first. A hook stands in for the
- * keychain, so nothing here reaches the machine's own.
+ * keychain, so nothing here reaches the machine's own. On Linux and the BSDs Mudlet also asks the
+ * Secret Service which entries are locked, so where dbus-daemon is installed a private session bus
+ * replaces the desktop's.
  *
  * Run with: ctest -R PasswordStorageSwitchTest -V
  */
@@ -50,7 +52,41 @@
 #include <qt6keychain/keychain.h>
 #endif
 
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+#include "PrivateSessionBusTestHelper.h"
+#include <QDBusVirtualObject>
+#include <QThread>
+#endif
+
 #include "GroupedTest.h"
+
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+// Lists the entry with this key as locked, whatever is searched for beside it
+class StandInSecretService : public QDBusVirtualObject
+{
+public:
+    explicit StandInSecretService(const QString& lockedKey)
+    : mLockedKey(lockedKey)
+    {
+    }
+    QString introspect(const QString&) const override { return {}; }
+    bool handleMessage(const QDBusMessage& message, const QDBusConnection& connection) override
+    {
+        if (message.member() != qsl("SearchItems")) {
+            return false;
+        }
+        const auto attributes = qdbus_cast<QMap<QString, QString>>(message.arguments().value(0));
+        QList<QDBusObjectPath> locked;
+        if (attributes.value(qsl("user")) == mLockedKey) {
+            locked << QDBusObjectPath(qsl("/org/freedesktop/secrets/collection/login/1"));
+        }
+        return connection.send(message.createReply({QVariant::fromValue(QList<QDBusObjectPath>()), QVariant::fromValue(locked)}));
+    }
+
+private:
+    const QString mLockedKey;
+};
+#endif
 
 class PasswordStorageSwitchTest : public QObject
 {
@@ -158,6 +194,14 @@ private:
 
     static bool migrateToTheProfiles(QSignalSpy& done) { return mudlet::self()->migratePasswordsToProfileStorage() && done.wait(10000); }
 
+public:
+    static void initMain()
+    {
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+        TestSessionBus::start();
+#endif
+    }
+
 private slots:
     void initTestCase()
     {
@@ -179,6 +223,9 @@ private slots:
     void cleanupTestCase()
     {
         delete mudlet::self();
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+        TestSessionBus::stop();
+#endif
         mSavedXdgConfigHome.isNull() ? qunsetenv("XDG_CONFIG_HOME") : qputenv("XDG_CONFIG_HOME", mSavedXdgConfigHome);
     }
 
@@ -225,6 +272,46 @@ private slots:
         QVERIFY2(mudlet::self()->passwordsNotMigratedToProfiles().contains(mProfile), "a password the keychain would not hand over was reported as moved");
         QVERIFY(MudletApp::readProfileData(mProfile, qsl("password")).isEmpty());
         QVERIFY2(log->removals.isEmpty(), "secure storage was cleared of a password that was never moved");
+    }
+
+    // libsecret says there is no such entry when its unlock prompt is dismissed
+    void testAPasswordInALockedKeychainEntryIsReportedAndStaysThere()
+    {
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+        QVERIFY2(TestSessionBus::sProblem.isEmpty(), qPrintable(TestSessionBus::sProblem));
+        if (!TestSessionBus::spDaemon) {
+            QVERIFY2(!qEnvironmentVariableIsSet("MUDLET_TEST_REQUIRE_DBUS"), "MUDLET_TEST_REQUIRE_DBUS is set, but dbus-daemon is not installed");
+            QSKIP("dbus-daemon is not installed, so there is no private session bus to list a locked entry on");
+        }
+        const QString connectionName = qsl("PasswordStorageSwitchTest stand-in");
+        // Mudlet waits for the answer on the main thread, so it has to come from another
+        QThread answering;
+        StandInSecretService service(currentEntry());
+        service.moveToThread(&answering);
+        answering.start();
+        const auto stopAnswering = qScopeGuard([&answering, &connectionName]() {
+            QDBusConnection::disconnectFromBus(connectionName);
+            answering.quit();
+            answering.wait();
+        });
+        QDBusConnection standIn = QDBusConnection::connectToBus(TestSessionBus::sAddress, connectionName);
+        QVERIFY2(standIn.isConnected(), qPrintable(standIn.lastError().message()));
+        QCOMPARE(TestSessionBus::busId(QDBusConnection::sessionBus()), TestSessionBus::busId(standIn));
+        QVERIFY(standIn.registerVirtualObject(qsl("/org/freedesktop/secrets"), &service));
+        QVERIFY(standIn.registerService(qsl("org.freedesktop.secrets")));
+        addProfiles(1);
+        auto log = std::make_shared<KeychainLog>();
+        const auto keychain = standInForTheKeychain(QKeychain::EntryNotFound, log);
+        QSignalSpy toProfiles(mudlet::self(), &mudlet::signal_passwordsMigratedToProfiles);
+
+        QVERIFY2(migrateToTheProfiles(toProfiles), "the migration never said it was done");
+
+        // The other profile has no password at all, which is nothing to report
+        QCOMPARE(mudlet::self()->passwordsNotMigratedToProfiles(), QStringList{mProfile});
+        QVERIFY2(log->removals.isEmpty(), "secure storage was cleared of a password that was never moved");
+#else
+        QSKIP("only the Secret Service, on Linux and the BSDs, reports a locked entry this way");
+#endif
     }
 
     void testAKeychainPasswordThatCannotBeSavedInTheProfileStaysThere()

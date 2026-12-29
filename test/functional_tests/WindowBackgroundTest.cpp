@@ -392,6 +392,16 @@ private slots:
         QVERIFY2(luaString(qsl("bgError")).contains(qsl("could not be loaded as an image")), qPrintable(luaString(qsl("bgError"))));
         QCOMPARE(mpHost->mainConsoleView()->mBgImagePath, goodPath);
 
+        // A style sheet takes the path in quotes, as scripts building one by hand give it
+        for (const QString& quote : {qsl("\""), qsl("'")}) {
+            const QString quotedPath = quote + goodPath + quote;
+            runLua(qsl("bgOk, bgError = setBackgroundImage('main', [[%1]], 'center')").arg(quotedPath));
+            QVERIFY2(!luaNil(qsl("bgOk")), qPrintable(luaString(qsl("bgError"))));
+            QCOMPARE(mpHost->mainConsoleView()->mBgImagePath, quotedPath);
+            runLua(qsl("bgOk = setBackgroundImage('main', [[%1]], 'center')").arg(quote + missingPath + quote));
+            QVERIFY2(luaNil(qsl("bgOk")), "a missing file was accepted because its path was in quotes");
+        }
+
         runLua(qsl("bgOk = setBackgroundImage('main', [[%1]], 'tile')").arg(mImageDir.path()));
         QVERIFY2(luaNil(qsl("bgOk")), "a folder was accepted as a background image");
 

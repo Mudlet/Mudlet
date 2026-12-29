@@ -29,6 +29,7 @@
 
 #include "EAction.h"
 #include "Host.h"
+#include "HostDialogs.h"
 #include "TAction.h"
 #include "TCommandLine.h"
 #include "TDebug.h"
@@ -48,6 +49,7 @@
 #include "TTextEdit.h"
 #include "TToolBar.h"
 #include "dlgMapper.h"
+#include "dlgTriggerEditor.h"
 #include "mudlet.h"
 #include "GifTracker.h"
 #include "TriggerMatchPool.h"
@@ -2269,12 +2271,13 @@ bool TMainConsole::eventFilter(QObject* watched, QEvent* event)
 }
 
 #if defined(Q_OS_WINDOWS) || defined(Q_OS_LINUX)
-// Caret mode's keyboard grab outranks the active window, so holding on to it would keep every key from the script editor
+// Caret mode's keyboard grab outranks the active window and any open menu, so it is dropped when another window has the
+// focus and not taken while a menu is open. The pane takes it back when its menu closes.
 void TMainConsole::slot_focusWindowChanged(QWindow* pFocusWindow)
 {
     if (pFocusWindow != window()->windowHandle()) {
         mUpperPane->releaseKeyboard();
-    } else if (mpHost && mpHost->caretEnabled() && window()->focusWidget() == mUpperPane) {
+    } else if (mpHost && mpHost->caretEnabled() && window()->focusWidget() == mUpperPane && !QApplication::activePopupWidget()) {
         mUpperPane->grabKeyboard();
     }
 }
@@ -5010,6 +5013,10 @@ void TMainConsole::closeEvent(QCloseEvent* event)
             pHost->resumeServerWrapFlush();
         }
     });
+    // A closed editor saved its edits as it closed
+    if (auto* pDialogs = HostDialogs::find(mpHost); pDialogs && pDialogs->mpEditorDialog && pDialogs->mpEditorDialog->isVisible()) {
+        pDialogs->mpEditorDialog->saveUnsavedEdits();
+    }
     TEvent conCloseEvent{};
     conCloseEvent.mArgumentList.append(qsl("sysExitEvent"));
     conCloseEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);

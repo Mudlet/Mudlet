@@ -935,7 +935,27 @@ private:
         return id;
     }
 
+    // The label's callbacks write what they were called with to labelLog
+    bool logLabelCallbacks(const int labelId)
+    {
+        return runLua(qsl("labelLog = '' "
+                          "setMapLabelClickCallback(%1, %2, function(event) labelLog = labelLog .. event.button .. ' ' end) "
+                          "setMapLabelDoubleClickCallback(%1, %2, function(event) labelLog = labelLog .. 'double ' end) "
+                          "setMapLabelOnEnter(%1, %2, function() labelLog = labelLog .. 'enter ' end) "
+                          "setMapLabelOnLeave(%1, %2, function() labelLog = labelLog .. 'leave ' end)")
+                              .arg(mAreaId)
+                              .arg(labelId));
+    }
+
+    QString labelLog() const { return mpHost->getLuaInterpreter()->getLuaString(qsl("labelLog")).trimmed(); }
+
     QPoint pointOnHalfDrawnLabel(const bool drawnHalf) const { return pointOnLabel(kLabelPosition, kLabelClickSize) + QPoint(drawnHalf ? -10 : 10, 0); }
+
+    void hoverOver(const QPoint& position) const
+    {
+        QHoverEvent event(QEvent::HoverMove, QPointF(position), mp2dMap->mapToGlobal(QPointF(position)), QPointF(position));
+        QApplication::sendEvent(mp2dMap, &event);
+    }
 
 private slots:
     void initTestCase()
@@ -5014,6 +5034,298 @@ private slots:
         QCOMPARE(closed.count(), 1);
     }
 
+    void test_aScriptedLabelTakesAClickWithoutADragWhereItIsDrawn()
+    {
+        buildMap();
+        showMapper(true);
+        const int labelId = addHalfDrawnLabel();
+        QVERIFY(runLua(qsl("labelLog = '' setMapLabelClickCallback(%1, %2, function(event) labelLog = labelLog .. event.button .. ' ' end)").arg(mAreaId).arg(labelId)));
+
+        clickAt(pointOnHalfDrawnLabel(true));
+        QCOMPARE(labelLog(), qsl("LeftButton"));
+
+        clickAt(pointOnHalfDrawnLabel(false));
+        QCOMPARE(labelLog(), qsl("LeftButton"));
+
+        // The pan carries the label along under the pointer, as the frames drawn during it show
+        const qreal centreBefore = mp2dMap->mMapCenterX;
+        const QPoint dragEnd = pointOnHalfDrawnLabel(true) + QPoint(qRound(-3 * kPixelsPerMapUnit), 0);
+        pressAt(pointOnHalfDrawnLabel(true));
+        moveTo(pointOnHalfDrawnLabel(true));
+        moveTo(dragEnd);
+        renderFrame();
+        releaseAt(dragEnd);
+        QVERIFY2(mp2dMap->mMapCenterX != centreBefore, "a drag from the label did not pan");
+        QCOMPARE(labelLog(), qsl("LeftButton"));
+    }
+
+    void test_aRightClickOnAScriptedLabelIsItsAndOpensNoMenu()
+    {
+        buildMap();
+        showMapper(true);
+        QVERIFY(logLabelCallbacks(addHalfDrawnLabel()));
+
+        rightClickAt(pointOnHalfDrawnLabel(true));
+        QCOMPARE(labelLog(), qsl("RightButton"));
+        QVERIFY2(!mp2dMap->mActiveContextMenu, "the map's menu opened over the label");
+
+        rightClickAt(pointOnHalfDrawnLabel(false));
+        QVERIFY2(mp2dMap->mActiveContextMenu, "no map menu where the label is not drawn");
+    }
+
+    void test_aDoubleClickOnAScriptedLabelIsItsAndWalksNowhere()
+    {
+        buildMap();
+        showMapper(true);
+        QVERIFY(logLabelCallbacks(addHalfDrawnLabel()));
+
+        clickAt(pointOnHalfDrawnLabel(true));
+        doubleClickAt(pointOnHalfDrawnLabel(true));
+        releaseAt(pointOnHalfDrawnLabel(true));
+        QCOMPARE(labelLog(), qsl("LeftButton double"));
+        QVERIFY(!mp2dMap->mPick);
+    }
+
+    void test_aScriptedLabelBelowTheRoomsGivesWayToARoom()
+    {
+        buildMap();
+        showMapper(true);
+        const int labelId = addMapImage(false);
+        QVERIFY(runLua(qsl("labelLog = '' setMapLabelClickCallback(%1, %2, function(event) labelLog = labelLog .. event.button .. ' ' end)").arg(mAreaId).arg(labelId)));
+
+        clickAt(pointUnitsFromCentre(1, 0));
+        QCOMPARE(labelLog(), QString());
+        clickAt(pointOnMapImageAwayFromRooms());
+        QCOMPARE(labelLog(), qsl("LeftButton"));
+    }
+
+    void test_aScriptedLabelIsEditedRatherThanClickedWhileEditing()
+    {
+        buildMap();
+        showMapper(false);
+        const int labelId = addHalfDrawnLabel();
+        QVERIFY(logLabelCallbacks(labelId));
+
+        clickAt(pointOnHalfDrawnLabel(true));
+        QCOMPARE(labelLog(), QString());
+        QVERIFY(area()->mMapLabels.value(labelId).highlight);
+    }
+
+    // A click edits the label then, so only the tooltip, which names it, shows
+    void test_aScriptedLabelShowsOnlyItsToolTipWhileEditing()
+    {
+        buildMap();
+        showMapper(true);
+        const int labelId = addHalfDrawnLabel();
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString hoverPath = dir.filePath(qsl("hover.png"));
+        QImage hover(kLabelClickSize.toSize(), QImage::Format_ARGB32);
+        hover.fill(Qt::green);
+        QVERIFY(hover.save(hoverPath));
+        QVERIFY(logLabelCallbacks(labelId));
+        QVERIFY(runLua(qsl("setMapLabelToolTip(%1, %2, 'a tip') setMapLabelCursor(%1, %2, 'PointingHand') assert(setMapLabelHoverImage(%1, %2, [[%3]]))").arg(mAreaId).arg(labelId).arg(hoverPath)));
+        hoverOver(pointOnHalfDrawnLabel(true));
+        QCOMPARE(labelLog(), qsl("enter"));
+        QCOMPARE(mp2dMap->painterView().mLitLabelId, labelId);
+
+        // Editing begins with the pointer still over the label
+        showMapper(false);
+        hoverOver(pointOnHalfDrawnLabel(true));
+        QCOMPARE(labelLog(), qsl("enter leave"));
+        QCOMPARE(mp2dMap->painterView().mLitLabelId, -1);
+        QVERIFY(mp2dMap->cursor().shape() != Qt::PointingHandCursor);
+        QCOMPARE(QToolTip::text(), qsl("a tip"));
+
+        hoverOver(pointOnHalfDrawnLabel(false));
+        QTRY_VERIFY(!QToolTip::isVisible());
+        hoverOver(pointOnHalfDrawnLabel(true));
+        QCOMPARE(labelLog(), qsl("enter leave"));
+        QTRY_COMPARE(QToolTip::text(), qsl("a tip"));
+    }
+
+    void test_aScriptedLabelAnswersHover()
+    {
+        buildMap();
+        showMapper(true);
+        const int labelId = addHalfDrawnLabel();
+        QVERIFY(logLabelCallbacks(labelId));
+        QVERIFY(runLua(qsl("setMapLabelToolTip(%1, %2, 'a tip') setMapLabelCursor(%1, %2, 'PointingHand')").arg(mAreaId).arg(labelId)));
+
+        hoverOver(pointOnHalfDrawnLabel(false));
+        QCOMPARE(labelLog(), QString());
+        hoverOver(pointOnHalfDrawnLabel(true));
+        hoverOver(pointOnHalfDrawnLabel(true) + QPoint(1, 0));
+        QCOMPARE(labelLog(), qsl("enter"));
+        QCOMPARE(mp2dMap->cursor().shape(), Qt::PointingHandCursor);
+        QCOMPARE(QToolTip::text(), qsl("a tip"));
+
+        hoverOver(pointOnHalfDrawnLabel(false));
+        QCOMPARE(labelLog(), qsl("enter leave"));
+        QVERIFY(mp2dMap->cursor().shape() != Qt::PointingHandCursor);
+    }
+
+    // The hover picture is drawn in place of the label's own only while the pointer is over where the label is drawn
+    void test_aScriptedLabelShowsItsHoverPictureWhileThePointerIsOverIt()
+    {
+        buildMap();
+        showMapper(true);
+        const int labelId = addHalfDrawnLabel();
+        const QPoint drawn = pointOnHalfDrawnLabel(true);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString hoverPath = dir.filePath(qsl("hover.png"));
+        QImage hover(kLabelClickSize.toSize(), QImage::Format_ARGB32);
+        hover.fill(Qt::green);
+        QVERIFY(hover.save(hoverPath));
+        auto colourAt = [this](const QPoint& point) {
+            QPixmap target(kWidgetWidth, kWidgetHeight);
+            target.fill(Qt::black);
+            mp2dMap->render(&target, QPoint(), QRegion(), QWidget::DrawWindowBackground);
+            return target.toImage().pixelColor(point);
+        };
+        QVERIFY(runLua(qsl("setMapLabelToolTip(%1, %2, 'a tip')").arg(mAreaId).arg(labelId)));
+        hoverOver(drawn);
+        QCOMPARE(colourAt(drawn), QColor(Qt::red));
+
+        QVERIFY(runLua(qsl("assert(setMapLabelHoverImage(%1, %2, [[%3]]) == true)").arg(mAreaId).arg(labelId).arg(hoverPath)));
+        hoverOver(drawn + QPoint(1, 0));
+        QCOMPARE(colourAt(drawn), QColor(Qt::green));
+
+        hoverOver(pointOnHalfDrawnLabel(false));
+        QCOMPARE(colourAt(drawn), QColor(Qt::red));
+
+        QVERIFY(runLua(qsl("ok, message = setMapLabelHoverImage(%1, %2, [[%3]]) labelLog = tostring(ok) .. ' ' .. message").arg(mAreaId).arg(labelId).arg(dir.filePath(qsl("none.png")))));
+        QCOMPARE(labelLog(), qsl("nil could not read an image from '%1'").arg(dir.filePath(qsl("none.png"))));
+    }
+
+    // An SVG label rarely fills its rectangle, so editing picks it up only where it is drawn
+    void test_editingPicksUpAnSvgLabelOnlyWhereItIsDrawn()
+    {
+        buildMap();
+        showMapper(false);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString svgPath = dir.filePath(qsl("half.svg"));
+        QFile svgFile(svgPath);
+        QVERIFY(svgFile.open(QIODevice::WriteOnly));
+        svgFile.write("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 20'><rect width='20' height='20' fill='red'/></svg>");
+        svgFile.close();
+        QVERIFY(runLua(qsl("svgLabel = createMapImageLabel(%1, [[%2]], %3, %4, 0, %5, %6, 1, true, true)")
+                               .arg(mAreaId)
+                               .arg(svgPath)
+                               .arg(kLabelPosition.x())
+                               .arg(kLabelPosition.y())
+                               .arg(kLabelClickSize.width() / kPixelsPerMapUnit)
+                               .arg(kLabelClickSize.height() / kPixelsPerMapUnit)));
+        const int labelId = static_cast<int>(mpHost->getLuaInterpreter()->getLuaString(qsl("svgLabel")).toDouble());
+        renderFrame();
+
+        clickAt(pointOnHalfDrawnLabel(false));
+        QVERIFY2(!area()->mMapLabels.value(labelId).highlight, "a click beside what the label draws picked it up");
+        clickAt(pointOnHalfDrawnLabel(true));
+        QVERIFY(area()->mMapLabels.value(labelId).highlight);
+    }
+
+    // Label ids are reused, so what a script gave a deleted label must not pass to the next made with its id
+    void test_aDeletedScriptedLabelsCallbacksGoWithIt()
+    {
+        buildMap();
+        showMapper(true);
+        const int labelId = addHalfDrawnLabel();
+        QVERIFY(runLua(qsl("labelLog = '' setMapLabelClickCallback(%1, %2, function() labelLog = labelLog .. 'clicked ' deleteMapLabel(%1, %2) end)").arg(mAreaId).arg(labelId)));
+
+        clickAt(pointOnHalfDrawnLabel(true));
+        QCOMPARE(labelLog(), qsl("clicked"));
+        QVERIFY(!area()->mMapLabels.contains(labelId));
+
+        QCOMPARE(addHalfDrawnLabel(), labelId);
+        clickAt(pointOnHalfDrawnLabel(true));
+        QCOMPARE(labelLog(), qsl("clicked"));
+    }
+
+    void test_aScriptedLabelsMenuOpensOnARightClickAndNamesTheLabel()
+    {
+        buildMap();
+        showMapper(true);
+        const int labelId = addHalfDrawnLabel();
+        QVERIFY(runLua(qsl("labelLog = '' "
+                           "addMapMenu('labelMenu', '', 'Label things') "
+                           "addMapEvent('labelAction', 'labelEvent', 'labelMenu', 'Do it', 'extra') "
+                           "registerAnonymousEventHandler('labelEvent', function(_, unique, area, label, extra) labelLog = labelLog .. table.concat({unique, area, label, extra}, ' ') end) "
+                           "setMapLabelClickCallback(%1, %2, function(event) labelLog = labelLog .. event.button .. ' ' end) "
+                           "setMapLabelMenu(%1, %2, 'labelMenu')")
+                               .arg(mAreaId)
+                               .arg(labelId)));
+
+        rightClickAt(pointOnHalfDrawnLabel(true));
+        QVERIFY2(!contextMenuItem(qsl("Label things")), "the label's menu opened inside another");
+        QVERIFY(pickContextMenuItem(qsl("Do it")));
+        QCOMPARE(labelLog(), qsl("labelAction %1 %2 extra").arg(mAreaId).arg(labelId));
+
+        rightClickAt(pointUnitsFromCentre(1, 0));
+        QVERIFY(mp2dMap->mActiveContextMenu);
+        QVERIFY2(!contextMenuItem(qsl("Label things")), "the label's menu is on the map's own");
+        closeContextMenu();
+    }
+
+    void test_scriptedLabelFunctionsRefuseAMissingLabel()
+    {
+        buildMap();
+        QVERIFY(runLua(qsl("ok, message = setMapLabelClickCallback(%1, 99, function() end) labelLog = tostring(ok) .. ' ' .. message").arg(mAreaId)));
+        QCOMPARE(labelLog(), qsl("nil labelID 99 does not exist in area with areaID %1").arg(mAreaId));
+    }
+
+    // A name finds the label it was given to wherever the editor moved it, and nothing once it is deleted, though its id is reused
+    void test_aLabelsNameFindsItUntilItIsDeleted()
+    {
+        buildMap();
+        const int labelId = addHalfDrawnLabel();
+        const int otherId = addHalfDrawnLabel();
+        QVERIFY(runLua(qsl("assert(setMapLabelName(%1, %2, 'mine') == true) "
+                           "assert(getMapLabelId(%1, 'mine') == %2) "
+                           "assert(getMapLabel(%1, %2).Name == 'mine') "
+                           "assert(getMapLabel(%1, %3).Name == nil) "
+                           "assert(getMapLabelId(%1, 'nobody') == nil)")
+                               .arg(mAreaId)
+                               .arg(labelId)
+                               .arg(otherId)));
+        QVERIFY(runLua(qsl("ok, message = setMapLabelName(%1, %2, 'mine') labelLog = tostring(ok) .. ' ' .. message").arg(mAreaId).arg(otherId)));
+        QCOMPARE(labelLog(), qsl("nil name 'mine' is already label %1's in area with areaID %2").arg(labelId).arg(mAreaId));
+
+        area()->mMapLabels[labelId].pos += QVector3D(3, -2, 0);
+        QVERIFY(runLua(qsl("assert(getMapLabelId(%1, 'mine') == %2)").arg(mAreaId).arg(labelId)));
+
+        QVERIFY(runLua(qsl("deleteMapLabel(%1, %2)").arg(mAreaId).arg(labelId)));
+        QCOMPARE(area()->createLabelId(), labelId);
+        area()->mMapLabels.insert(labelId, TMapLabel());
+        QVERIFY(runLua(qsl("assert(getMapLabelId(%1, 'mine') == nil) "
+                           "assert(setMapLabelName(%1, %2, 'mine') == true) "
+                           "assert(setMapLabelName(%1, %2, '') == true) "
+                           "assert(getMapLabelId(%1, 'mine') == nil)")
+                               .arg(mAreaId)
+                               .arg(labelId)));
+    }
+
+    void test_aLabelsNameIsSavedWithTheMap()
+    {
+        buildMap();
+        const int labelId = addHalfDrawnLabel();
+        QVERIFY(runLua(qsl("assert(setMapLabelName(%1, %2, 'kept') == true)").arg(mAreaId).arg(labelId)));
+        QTemporaryDir saveDir;
+        QVERIFY(saveDir.isValid());
+        const QString datFile = saveDir.filePath(qsl("named.dat"));
+        const QString jsonFile = saveDir.filePath(qsl("named.json"));
+        QVERIFY(runLua(qsl("assert(saveMap([[%1]])) assert(saveJsonMap([[%2]]))").arg(datFile, jsonFile)));
+
+        QVERIFY(runLua(qsl("assert(loadMap([[%1]]))").arg(datFile)));
+        QCOMPARE(area()->mMapLabels.value(labelId).name, qsl("kept"));
+        QVERIFY2(!area()->mUserData.contains(qsl("system.labelName_%1").arg(labelId)), "the saved name was left in the area's user data");
+
+        QVERIFY(runLua(qsl("assert(loadJsonMap([[%1]]))").arg(jsonFile)));
+        QCOMPARE(area()->mMapLabels.value(labelId).name, qsl("kept"));
+    }
+
     void test_holdingAltAndDraggingPansWithALabelPickedUp()
     {
         buildMap();
@@ -5029,6 +5341,43 @@ private slots:
         QCOMPARE(mp2dMap->mMapCenterY, -1.0);
     }
 
+    void test_twoQuickClicksOnALabelWithoutADoubleClickCallbackAreTwoClicks()
+    {
+        buildMap();
+        showMapper(true);
+        const int labelId = addHalfDrawnLabel();
+        QVERIFY(runLua(qsl("labelLog = '' setMapLabelClickCallback(%1, %2, function() labelLog = labelLog .. 'click ' end)").arg(mAreaId).arg(labelId)));
+        const QPoint point = pointOnHalfDrawnLabel(true);
+
+        clickAt(point);
+        sendMouse(QEvent::MouseButtonDblClick, point, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        releaseAt(point);
+
+        QCOMPARE(labelLog(), qsl("click click"));
+        QVERIFY2(!mp2dMap->mStartSpeedWalk, "a double click on a label walked");
+    }
+
+    void test_aLabelWhoseMenuHasNoEntriesLeavesTheRightClickToTheMap()
+    {
+        buildMap();
+        showMapper(true);
+        const int labelId = addHalfDrawnLabel();
+        QVERIFY(runLua(qsl("setMapLabelMenu(%1, %2, 'missingMenu')").arg(mAreaId).arg(labelId)));
+        rightClickAt(pointOnHalfDrawnLabel(true));
+        QVERIFY2(mp2dMap->mActiveContextMenu, "a missing menu kept the map's own from opening");
+        closeContextMenu();
+
+        QVERIFY(runLua(qsl("addMapMenu('missingMenu', '', 'Nothing in it')")));
+        rightClickAt(pointOnHalfDrawnLabel(true));
+        QVERIFY2(mp2dMap->mActiveContextMenu, "an empty menu kept the map's own from opening");
+        closeContextMenu();
+
+        QVERIFY(logLabelCallbacks(labelId));
+        rightClickAt(pointOnHalfDrawnLabel(true));
+        QCOMPARE(labelLog(), qsl("RightButton"));
+        QVERIFY(runLua(qsl("removeMapMenu('missingMenu')")));
+    }
+
     void test_aCustomLineOnAnotherLevelTakesNoClick()
     {
         buildMap();
@@ -5042,6 +5391,83 @@ private slots:
 
         QVERIFY2(area()->mMapLabels.value(labelId).highlight, "a line on another level took the click from the image");
         QCOMPARE(mp2dMap->mCustomLineSelectedRoom, 0);
+    }
+
+    // A middle click pans until the next press, with no button held and its own cursor
+    void test_aHandsFreePanKeepsItsCursorOverALabel()
+    {
+        buildMap();
+        showMapper(true);
+        const int labelId = addHalfDrawnLabel();
+        QVERIFY(logLabelCallbacks(labelId));
+        QVERIFY(runLua(qsl("setMapLabelCursor(%1, %2, 'PointingHand')").arg(mAreaId).arg(labelId)));
+        const QPoint away = pointUnitsFromCentre(-5, -5);
+        auto middleClick = [&](const QPoint& position) {
+            sendMouse(QEvent::MouseButtonPress, position, Qt::MiddleButton, Qt::MiddleButton, Qt::NoModifier);
+            sendMouse(QEvent::MouseButtonRelease, position, Qt::MiddleButton, Qt::NoButton, Qt::NoModifier);
+        };
+
+        middleClick(away);
+        QCOMPARE(mp2dMap->cursor().shape(), Qt::BlankCursor);
+        hoverOver(pointOnHalfDrawnLabel(true));
+        QCOMPARE(mp2dMap->cursor().shape(), Qt::BlankCursor);
+        QCOMPARE(labelLog(), QString());
+        middleClick(away);
+
+        hoverOver(pointOnHalfDrawnLabel(true));
+        QCOMPARE(mp2dMap->cursor().shape(), Qt::PointingHandCursor);
+        middleClick(pointOnHalfDrawnLabel(true));
+        QHoverEvent leave(QEvent::HoverLeave, QPointF(-1, -1), QPointF(-1, -1), QPointF(1, 1));
+        QApplication::sendEvent(mp2dMap, &leave);
+        QCOMPARE(mp2dMap->cursor().shape(), Qt::BlankCursor);
+        middleClick(away);
+        QCOMPARE(mp2dMap->cursor().shape(), Qt::ArrowCursor);
+    }
+
+    // A label deleted with its menu open leaves its id to the next one made
+    void test_aLabelsMenuDoesNotActOnAnotherLabelGivenItsId()
+    {
+        buildMap();
+        showMapper(true);
+        const int labelId = addHalfDrawnLabel();
+        QVERIFY(runLua(qsl("labelLog = '' "
+                           "addMapMenu('reuseMenu', '', 'Label things') "
+                           "addMapEvent('reuseAction', 'reuseEvent', 'reuseMenu', 'Do it') "
+                           "registerAnonymousEventHandler('reuseEvent', function() labelLog = labelLog .. 'acted' end) "
+                           "setMapLabelMenu(%1, %2, 'reuseMenu')")
+                               .arg(mAreaId)
+                               .arg(labelId)));
+        rightClickAt(pointOnHalfDrawnLabel(true));
+        QVERIFY(runLua(qsl("deleteMapLabel(%1, %2)").arg(mAreaId).arg(labelId)));
+        QCOMPARE(addHalfDrawnLabel(), labelId);
+        QVERIFY(runLua(qsl("setMapLabelMenu(%1, %2, 'reuseMenu')").arg(mAreaId).arg(labelId)));
+
+        QVERIFY(pickContextMenuItem(qsl("Do it")));
+        QCOMPARE(labelLog(), QString());
+
+        rightClickAt(pointOnHalfDrawnLabel(true));
+        QVERIFY(pickContextMenuItem(qsl("Do it")));
+        QCOMPARE(labelLog(), qsl("acted"));
+        QVERIFY(runLua(qsl("removeMapMenu('reuseMenu')")));
+    }
+
+    // The reset closes the Lua state the callbacks are in, and the label is still on the map
+    void test_resettingTheProfileTakesALabelsCallbacksAway()
+    {
+        buildMap();
+        showMapper(true);
+        const int labelId = addHalfDrawnLabel();
+        QVERIFY(logLabelCallbacks(labelId));
+        QVERIFY(area()->mMapLabels.value(labelId).script);
+
+        QVERIFY(runLua(qsl("resetProfile() resetPending = 'yes'")));
+        QTRY_VERIFY_WITH_TIMEOUT(mpHost->getLuaInterpreter()->getLuaString(qsl("resetPending")).isEmpty(), 10000);
+
+        QVERIFY(area()->mMapLabels.contains(labelId));
+        QVERIFY2(!area()->mMapLabels.value(labelId).script, "the label kept references into the closed Lua state");
+        QVERIFY(logLabelCallbacks(labelId));
+        clickAt(pointOnHalfDrawnLabel(true));
+        QCOMPARE(labelLog(), qsl("LeftButton"));
     }
 
     void test_anUndrawnLineTakesNoClick_data()
@@ -5143,6 +5569,144 @@ private slots:
         QVERIFY2(area()->mMapLabels.value(labelId).highlight, "a click in the other view ended the move");
     }
 
+    void test_aLabelIsHitAsThisViewDrawsIt()
+    {
+        buildMap();
+        showMapper(true);
+        const int labelId = addHalfDrawnLabel();
+        QVERIFY(logLabelCallbacks(labelId));
+        const QPoint point = pointOnHalfDrawnLabel(true);
+        // As another view zoomed out leaves it
+        area()->mMapLabels[labelId].clickSize = kLabelClickSize / 8;
+        clickAt(point);
+        QCOMPARE(labelLog(), qsl("LeftButton"));
+    }
+
+    void test_aTransparentTextLabelAnswersAllOver()
+    {
+        buildMap();
+        showMapper(true);
+        QVERIFY(runLua(qsl("textLabel = createMapLabel(%1, 'o o', 2, 0, 0, 255, 255, 255, 0, 0, 0, 30, 14, true, false, 'Arial', 255, 0, true)").arg(mAreaId)));
+        renderFrame();
+        QVERIFY(!area()->mMapLabels.isEmpty());
+        QVERIFY(runLua(qsl("labelLog = '' setMapLabelClickCallback(%1, textLabel, function() labelLog = labelLog .. 'x' end)").arg(mAreaId)));
+        const TMapLabel label = area()->mMapLabels.last();
+        int hits = 0, all = 0;
+        for (int x = 1; x < 10; ++x) {
+            for (int y = 1; y < 10; ++y) {
+                QVERIFY(runLua(qsl("labelLog = ''")));
+                clickAt(QPoint(qRound(label.pos.x() * kPixelsPerMapUnit + mp2dMap->mRX + label.clickSize.width() * x / 10),
+                               qRound(-label.pos.y() * kPixelsPerMapUnit + mp2dMap->mRY + label.clickSize.height() * y / 10)));
+                hits += !labelLog().isEmpty();
+                ++all;
+            }
+        }
+        QCOMPARE(hits, all);
+    }
+
+    void test_aThinSvgAtZoomOneIsHitWhereDrawn()
+    {
+        buildMap();
+        showMapper(true);
+        QTemporaryDir dir;
+        const QString path = dir.filePath(qsl("ring.svg"));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect x='3' y='3' width='94' height='94' fill='none' stroke='red' stroke-width='6'/></svg>");
+        file.close();
+        const int labelId = map()->createMapImageLabel(mAreaId, path, 3, 4, 0, 4, 4, 1, true, true);
+        QVERIFY(labelId >= 0);
+        renderFrame();
+        QVERIFY(logLabelCallbacks(labelId));
+        clickAt(pointUnitsFromCentre(3.5, 3.5));
+        QVERIFY2(labelLog().isEmpty(), "the hollow inside took the click");
+    }
+
+    void test_anUnusedLabelMenuStaysOffTheMaps()
+    {
+        buildMap();
+        showMapper(true);
+        const int labelId = addHalfDrawnLabel();
+        QVERIFY(runLua(
+                qsl("addMapMenu('unusedMenu', '', 'Label things') addMapEvent('unusedAction', 'unusedEvent', 'unusedMenu', 'Do it') setMapLabelMenu(%1, %2, 'unusedMenu') deleteMapLabel(%1, %2)")
+                        .arg(mAreaId)
+                        .arg(labelId)));
+        rightClickAt(pointUnitsFromCentre(-5, -5));
+        const bool there = contextMenuItem(qsl("Label things")) != nullptr;
+        closeContextMenu();
+        QVERIFY(runLua(qsl("removeMapMenu('unusedMenu')")));
+        QVERIFY2(!there, "the label's menu is on the map's own");
+    }
+
+    void test_theClickThatEndsAPanIsNoLabelClick()
+    {
+        buildMap();
+        showMapper(true);
+        const int labelId = addHalfDrawnLabel();
+        QVERIFY(logLabelCallbacks(labelId));
+        const QPoint point = pointOnHalfDrawnLabel(true);
+        sendMouse(QEvent::MouseButtonPress, point, Qt::MiddleButton, Qt::MiddleButton, Qt::NoModifier);
+        sendMouse(QEvent::MouseButtonRelease, point, Qt::MiddleButton, Qt::NoButton, Qt::NoModifier);
+        clickAt(point);
+        QCOMPARE(labelLog(), QString());
+    }
+
+    void test_aDeletedLabelIsLeft()
+    {
+        buildMap();
+        showMapper(true);
+        const int labelId = addHalfDrawnLabel();
+        QVERIFY(logLabelCallbacks(labelId));
+        hoverOver(pointOnHalfDrawnLabel(true));
+        QCOMPARE(labelLog(), qsl("enter"));
+        QVERIFY(runLua(qsl("deleteMapLabel(%1, %2)").arg(mAreaId).arg(labelId)));
+        hoverOver(pointOnHalfDrawnLabel(true));
+        QCOMPARE(labelLog(), qsl("enter leave"));
+    }
+
+    void test_aRebuiltLabelMenuStaysOffTheMaps()
+    {
+        buildMap();
+        showMapper(true);
+        const int labelId = addHalfDrawnLabel();
+        QVERIFY(runLua(qsl("addMapMenu('labelMenu', '', 'Label things') addMapEvent('labelAction', 'labelEvent', 'labelMenu', 'Do it') setMapLabelMenu(%1, %2, 'labelMenu') "
+                           "removeMapMenu('labelMenu') addMapMenu('labelMenu', '', 'Label things') addMapEvent('labelAction', 'labelEvent', 'labelMenu', 'Do it')")
+                               .arg(mAreaId)
+                               .arg(labelId)));
+        rightClickAt(pointUnitsFromCentre(-5, -5));
+        const bool there = contextMenuItem(qsl("Label things")) != nullptr;
+        closeContextMenu();
+        QVERIFY(runLua(qsl("removeMapMenu('labelMenu')")));
+        QVERIFY2(!there, "the rebuilt menu is on the map's own");
+    }
+
+    void test_aMenuNoLabelHasAfterAResetIsBackOnTheMaps()
+    {
+        buildMap();
+        showMapper(true);
+        const int labelId = addHalfDrawnLabel();
+        QVERIFY(runLua(
+                qsl("addMapMenu('labelMenu', '', 'Label things') addMapEvent('labelAction', 'labelEvent', 'labelMenu', 'Do it') setMapLabelMenu(%1, %2, 'labelMenu')").arg(mAreaId).arg(labelId)));
+        map()->dropLabelScripts();
+        rightClickAt(pointUnitsFromCentre(-5, -5));
+        const bool there = contextMenuItem(qsl("Label things")) != nullptr;
+        closeContextMenu();
+        QVERIFY(runLua(qsl("removeMapMenu('labelMenu')")));
+        QVERIFY2(there, "the menu is gone for good");
+    }
+
+    void test_aLabelBetweenLevelsAnswersNothing()
+    {
+        buildMap();
+        showMapper(true);
+        const int labelId = addHalfDrawnLabel();
+        area()->mMapLabels[labelId].pos.setZ(0.4F);
+        QVERIFY(logLabelCallbacks(labelId));
+        renderFrame();
+        clickAt(pointOnHalfDrawnLabel(true));
+        QCOMPARE(labelLog(), QString());
+    }
+
     void test_aMoveLeftInAHiddenViewBlocksNoOther()
     {
         buildMap();
@@ -5170,6 +5734,30 @@ private slots:
         renderFrame();
         clickAt(pointOnHalfDrawnLabel(true));
         QVERIFY2(area()->mMapLabels.value(labelId).highlight, "the hidden view's move blocks this one");
+    }
+
+    void test_anSvgEndsAtItsLabelsEdge()
+    {
+        buildMap();
+        showMapper(true);
+        const int labelId = addHalfDrawnLabel();
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString svgPath = dir.filePath(qsl("wide.svg"));
+        QFile svgFile(svgPath);
+        QVERIFY(svgFile.open(QIODevice::WriteOnly));
+        svgFile.write("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 20'><rect width='80' height='20' fill='#00ff00'/></svg>");
+        svgFile.close();
+        QVERIFY(runLua(qsl("assert(setMapLabelHoverImage(%1, %2, [[%3]]))").arg(mAreaId).arg(labelId).arg(svgPath)));
+        hoverOver(pointOnHalfDrawnLabel(true));
+        QPixmap target(kWidgetWidth, kWidgetHeight);
+        target.fill(Qt::black);
+        mp2dMap->render(&target, QPoint(), QRegion(), QWidget::DrawWindowBackground);
+        const QImage frame = target.toImage();
+        const QPoint centre = pointOnLabel(kLabelPosition, kLabelClickSize);
+        const int half = qRound(kLabelClickSize.width() / 2);
+        QCOMPARE(frame.pixelColor(centre + QPoint(half - 4, 0)), QColor(Qt::green));
+        QVERIFY(frame.pixelColor(centre + QPoint(half + 4, 0)) != QColor(Qt::green));
     }
 };
 

@@ -1394,15 +1394,18 @@ private slots:
         auto [imported, importError] = importVariables(migrationFixture(QString()));
         QVERIFY2(imported, qPrintable(importError));
         const QSet<QString> migrated = vu->leftOutVars - leftOutBefore;
-        QVERIFY2(migrated == (QSet<QString>{qsl("migrateTable.secret"), qsl("migrateTable.deep.inner")}),
+        QVERIFY2(migrated == (QSet<QString>{qsl("migrateTable.secret"), qsl("migrateTable.deep.inner"), qsl("migrateTable.C:\\\\logs"), qsl("migrateTable.5"), qsl("migrateTable.\\5")}),
                  qPrintable(qsl("the load left out: %1").arg(QStringList(migrated.begin(), migrated.end()).join(qsl(", ")))));
 
         // As that profile's scripts would bring them back
-        QCOMPARE(luaL_dostring(L, "migrateTable.secret = 'migrated secret value' migrateTable.newcomer = 'migrated newcomer value'"), 0);
+        QCOMPARE(luaL_dostring(L, R"(migrateTable.secret = 'migrated secret value' migrateTable['C:\\logs'] = 'migrated path value' migrateTable.newcomer = 'migrated newcomer value')"), 0);
+        QCOMPARE(luaL_dostring(L, "migrateTable['5'] = 'migrated number-like value'"), 0);
         const QString xml = exportProfileXml();
         QVERIFY2(xml.contains(qsl("pinned value")), "a hidden member with an entry of its own was not written");
         QVERIFY2(xml.contains(qsl("migrated newcomer value")), "a member added after the load did not go with its table");
         QVERIFY2(!xml.contains(qsl("migrated secret value")), "a hidden member the old profile kept out was written");
+        QVERIFY2(!xml.contains(qsl("migrated path value")), "a hidden member with a backslash in its key was written");
+        QVERIFY2(!xml.contains(qsl("migrated number-like value")), "a hidden member whose key is a string that reads as a number was written");
     }
 
     // An empty list is one the profile saved, so nothing is worked out from the
@@ -1493,7 +1496,7 @@ private slots:
     }
 
 private:
-    // A saved table with a hidden member that has an entry and two hidden members
+    // A saved table with a hidden member that has an entry and four hidden members
     // that have none, a hidden global, and a hidden member of a table nothing saves
     static QByteArray migrationFixture(const QString& leftOutElement)
     {
@@ -1509,6 +1512,8 @@ private:
 <name>migrateTable.secret</name>
 <name>migrateTable.pinned</name>
 <name>migrateTable.deep.inner</name>
+<name>migrateTable.C:\logs</name>
+<name>migrateTable.5</name>
 <name>migrateTopHidden</name>
 <name>migrateUnsaved.member</name>
 </HiddenVariables>

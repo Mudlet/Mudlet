@@ -27,6 +27,7 @@
 
 #include <QMap>
 #include <QAction>
+#include <QImage>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QMutableMapIterator>
@@ -40,6 +41,19 @@ static QRectF labelClickRect(const T2DMap& mapWidget, const TMapLabel& label)
     const float labelX = label.pos.x() * mapWidget.mRoomWidth + mapWidget.mRX;
     const float labelY = label.pos.y() * mapWidget.mRoomHeight * -1 + mapWidget.mRY;
     return QRectF(labelX, labelY, label.clickSize.width(), label.clickSize.height());
+}
+
+// An SVG label rarely fills its rectangle, so it is hit only where its picture is drawn
+static bool labelHit(const T2DMap& mapWidget, const TMapLabel& label, const QPointF& position)
+{
+    const QRectF rect = labelClickRect(mapWidget, label);
+    if (!rect.contains(position)) {
+        return false;
+    }
+    if (label.svg.isEmpty() || label.pix.isNull()) {
+        return true;
+    }
+    return TMapLabel::isDrawnAt(label.hitImage(), QPointF((position.x() - rect.x()) / rect.width(), (position.y() - rect.y()) / rect.height()));
 }
 
 LabelInteractionHandler::LabelInteractionHandler(T2DMap& mapWidget)
@@ -131,7 +145,7 @@ bool LabelInteractionHandler::handleMousePress(T2DMap::MapInteractionContext& co
             if (label.pos.z() != mMapWidget.mMapCenterZ || (front && !label.showOnTop && area->mMapLabels[*front].showOnTop)) {
                 continue;
             }
-            if (labelClickRect(mMapWidget, label).contains(context.widgetPosition) && !yields(label)) {
+            if (labelHit(mMapWidget, label, context.widgetPosition) && !yields(label)) {
                 front = id;
             }
         }
@@ -167,7 +181,7 @@ bool LabelInteractionHandler::handleMousePress(T2DMap::MapInteractionContext& co
         // is picked up. Either way no other label stays picked up, as all of them would follow the mouse.
         std::optional<int> clicked;
         for (const auto& [id, mapLabel] : area->mMapLabels.asKeyValueRange()) {
-            if (mapLabel.highlight && mapLabel.pos.z() == mMapWidget.mMapCenterZ && labelClickRect(mMapWidget, mapLabel).contains(context.widgetPosition)) {
+            if (mapLabel.highlight && mapLabel.pos.z() == mMapWidget.mMapCenterZ && labelHit(mMapWidget, mapLabel, context.widgetPosition)) {
                 clicked = id;
                 break;
             }
@@ -293,7 +307,7 @@ QList<int> LabelInteractionHandler::belowRoomsLabelsAt(const T2DMap& mapWidget, 
 {
     QList<int> labelIds;
     for (const auto& [id, label] : area.mMapLabels.asKeyValueRange()) {
-        if (!label.showOnTop && qRound(label.pos.z()) == mapWidget.mMapCenterZ && labelClickRect(mapWidget, label).contains(widgetPosition)) {
+        if (!label.showOnTop && qRound(label.pos.z()) == mapWidget.mMapCenterZ && labelHit(mapWidget, label, widgetPosition)) {
             labelIds.prepend(id);
         }
     }

@@ -214,6 +214,71 @@ private slots:
         QVERIFY2(notice().contains(qsl("works again")), qPrintable(qsl("the notice after the fix reads \"%1\"").arg(notice())));
     }
 
+    void test_aLoopingCommandDoesNotHoldBackTheRestOfTheAlias()
+    {
+        TAlias* pT = addAlias(qsl("qaLoopAlias"), qsl("^qaloop"));
+        QVERIFY(pT);
+        mpEditor->mpAliasMainArea->lineEdit_alias_command->setText(qsl("say hello"));
+        save();
+        QVERIFY2(pT->isActive(), "an alias saved without errors should run");
+
+        mpEditor->mpAliasMainArea->lineEdit_alias_name->setText(qsl("qaLoopAliasRenamed"));
+        mpEditor->mpAliasMainArea->lineEdit_alias_command->setText(qsl("qaloop again"));
+        setCode(qsl("echo(\"typed\")"));
+        save();
+        QCOMPARE(pT->getName(), qsl("qaLoopAliasRenamed"));
+        QCOMPARE(pT->getScript(), qsl("echo(\"typed\")"));
+        QCOMPARE(pT->getCommand(), qsl("say hello"));
+        QVERIFY2(mpEditor->mEditorCompileMessage.contains(qsl("qaLoopAliasRenamed")), "the loop was not reported");
+        QCOMPARE(mpEditor->mpAliasMainArea->lineEdit_alias_command->text(), qsl("qaloop again"));
+
+        // The pattern is what makes the stored command loop here
+        mpEditor->mpAliasMainArea->lineEdit_alias_command->setText(qsl("say hello"));
+        mpEditor->mpAliasMainArea->lineEdit_alias_pattern->setText(qsl("^say"));
+        setCode(qsl("echo(\"typed again\")"));
+        save();
+        QCOMPARE(pT->getRegexCode(), qsl("^qaloop"));
+        QCOMPARE(pT->getScript(), qsl("echo(\"typed again\")"));
+
+        mpEditor->mpAliasMainArea->lineEdit_alias_pattern->setText(qsl("^qaloop"));
+        save();
+    }
+
+    void test_aNewAliasWithALoopingCommandStaysOffUntilFixed()
+    {
+        TAlias* pT = addAlias(qsl("qaNewLoopAlias"), qsl("^qanewloop"));
+        QVERIFY(pT);
+        mpEditor->mpAliasMainArea->lineEdit_alias_command->setText(qsl("qanewloop again"));
+        setCode(qsl("echo(\"typed\")"));
+        save();
+        QCOMPARE(pT->getScript(), qsl("echo(\"typed\")"));
+        QVERIFY2(!pT->isActive(), "an alias whose command was refused was switched on");
+
+        mpEditor->mpAliasMainArea->lineEdit_alias_command->setText(qsl("say hello"));
+        save();
+        QCOMPARE(pT->getCommand(), qsl("say hello"));
+        QVERIFY2(pT->isActive(), "the alias stayed off after its command was fixed");
+    }
+
+    void test_aNewAliasRepairedWithALoopingCommandStaysOff()
+    {
+        TAlias* pT = addAlias(qsl("qaRepairedLoopAlias"), qsl("^qarepairedloop"));
+        QVERIFY(pT);
+        setCode(qsl("echo(\"typed\""));
+        save();
+        QVERIFY(!pT->state());
+
+        setCode(qsl("echo(\"typed\")"));
+        mpEditor->mpAliasMainArea->lineEdit_alias_command->setText(qsl("qarepairedloop again"));
+        save();
+        QVERIFY(pT->state());
+        QVERIFY2(!pT->isActive(), "an alias whose command was refused was switched on");
+
+        mpEditor->mpAliasMainArea->lineEdit_alias_command->setText(qsl("say hello"));
+        save();
+        QVERIFY2(pT->isActive(), "the alias stayed off after its command was fixed");
+    }
+
     void test_aTimerAnErrorStoppedRunsAgainOnceFixed()
     {
         TTimer* pT = addTimer(qsl("qaRepairedTimer"));
@@ -407,6 +472,42 @@ private slots:
         mpEditor->close();
         QCoreApplication::processEvents();
         QVERIFY2(runLua(qsl("if qaCloseRuns ~= qaRunsBeforeClose then error('ran again') end")), "closing the editor ran the open script again though nothing in it changed");
+    }
+
+    void test_undoingAnotherDeletionDoesNotRerunAnUnchangedScript()
+    {
+        mpEditor->slot_showScripts();
+        mpEditor->treeWidget_scripts->setCurrentItem(mpEditor->mpScriptsBaseItem);
+        mpEditor->addScript(false);
+        QCoreApplication::processEvents();
+        mpEditor->mpScriptsMainArea->lineEdit_script_name->setText(qsl("qaUndoCounter"));
+        setCode(qsl("qaUndoRuns = (qaUndoRuns or 0) + 1"));
+        save();
+        QTreeWidgetItem* pCounter = mpEditor->treeWidget_scripts->currentItem();
+        mpEditor->addScript(false);
+        save();
+        mpEditor->slot_deleteItemOrGroup();
+        mpEditor->treeWidget_scripts->setCurrentItem(pCounter);
+        QVERIFY(runLua(qsl("qaRunsBeforeUndo = assert(qaUndoRuns)")));
+
+        mpEditor->mpUndoStack->undo();
+        QVERIFY2(runLua(qsl("if qaUndoRuns ~= qaRunsBeforeUndo then error('ran again') end")), "an undo ran the open script again though nothing in it changed");
+    }
+
+    void test_closingWithALoopingAliasStaysOpenOnceToShowIt()
+    {
+        QVERIFY(addAlias(qsl("qaLoopOnClose"), qsl("^qalooponclose$")));
+        save();
+        // As in an editor that has shown no notice yet
+        mpEditor->mpSystemMessageArea->notificationAreaMessageBox->setProperty("editorRichText", QString());
+        mpEditor->mpAliasMainArea->lineEdit_alias_command->setText(qsl("qalooponclose"));
+        mpEditor->close();
+        QCoreApplication::processEvents();
+        QVERIFY2(mpEditor->isVisible(), "the editor closed over the command it had just refused");
+
+        mpEditor->close();
+        QCoreApplication::processEvents();
+        QVERIFY2(!mpEditor->isVisible(), "closing a second time, with the warning already shown, did not close");
     }
 
     void test_closingWithANewErrorStaysOpenOnceToShowIt()

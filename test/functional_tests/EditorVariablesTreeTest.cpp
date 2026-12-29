@@ -2338,6 +2338,69 @@ private slots:
         QVERIFY2(misses.isEmpty(), qPrintable(qsl("with b ticked again, %1").arg(misses)));
     }
 
+    // qaTwins[5] and qaTwins["5"] read the same in a dotted path, as do qaTwins["a.b"] and qaTwins.a.b
+    void test_untickingAMemberKeepsTheOneReadingTheSame()
+    {
+        const QString lua = qsl("qaTwins = { ['5'] = 'text', ['a.b'] = 'dotted', a = { b = 'nested' } } qaTwins[5] = 'number'\n");
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(lua), "the variables this case reads could not be made");
+        const QSet<QString> keptBefore = varUnit()->savedVars;
+        const QSet<QString> leftOutBefore = varUnit()->leftOutVars;
+        const QSet<QString> hiddenByUserBefore = varUnit()->hiddenByUser;
+        const QSet<QString> hiddenBefore = varUnit()->hidden;
+        const QSet<const void*> hiddenTablesBefore = varUnit()->hiddenTables;
+        const auto restore = qScopeGuard([this, keptBefore, leftOutBefore, hiddenByUserBefore, hiddenBefore, hiddenTablesBefore]() {
+            varUnit()->savedVars = keptBefore;
+            varUnit()->leftOutVars = leftOutBefore;
+            varUnit()->hiddenByUser = hiddenByUserBefore;
+            varUnit()->hidden = hiddenBefore;
+            varUnit()->hiddenTables = hiddenTablesBefore;
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaTwins = nil\n"));
+            openTheVariablesView();
+        });
+        const auto click = [this](QTreeWidgetItem* pRow) {
+            QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pRow).center());
+            QCoreApplication::processEvents();
+        };
+        const auto memberKeyed = [this](QTreeWidgetItem* pTable, const int keyType) -> QTreeWidgetItem* {
+            for (int i = 0; i < pTable->childCount(); ++i) {
+                TVar* pVariable = mpEditor->treeWidget_variables->variableForRow(varUnit(), pTable->child(i));
+                if (pVariable->getName() == qsl("5") && pVariable->getKeyType() == keyType) {
+                    return pTable->child(i);
+                }
+            }
+            return nullptr;
+        };
+        openTheVariablesView();
+        QTreeWidgetItem* pTable = variableRow(qsl("qaTwins"));
+        QVERIFY(pTable);
+        click(pTable);
+        QCOMPARE(writtenPaths(qsl("qaTwins")).size(), 6);
+        QTreeWidgetItem* pNumber = memberKeyed(pTable, LUA_TNUMBER);
+        QTreeWidgetItem* pDotted = memberRow(pTable, qsl("a.b"));
+        QVERIFY(pNumber && pDotted);
+        click(pNumber);
+        click(pDotted);
+
+        const QByteArray save = savedVariables();
+        QVERIFY(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaTwins = nil\n")));
+        varUnit()->savedVars = keptBefore;
+        varUnit()->leftOutVars = leftOutBefore;
+        QVERIFY2(loadVariables(save), "the saved variables could not be loaded");
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("assert(qaTwins['5'] == 'text' and qaTwins.a.b == 'nested')\n")), "unticking a member lost the one reading the same");
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("assert(qaTwins[5] == nil and qaTwins['a.b'] == nil)\n")), "an unticked member was saved");
+        // As the profile's scripts would make them again
+        QVERIFY(mpHost->mLuaInterpreter.compileAndExecuteScript(lua));
+        openTheVariablesView();
+        QCOMPARE(writtenPaths(qsl("qaTwins")), (QStringList{qsl("qaTwins"), qsl("qaTwins.5"), qsl("qaTwins.a"), qsl("qaTwins.a.b")}));
+        pTable = variableRow(qsl("qaTwins"));
+        QVERIFY(pTable);
+        pNumber = memberKeyed(pTable, LUA_TNUMBER);
+        QTreeWidgetItem* pText = memberKeyed(pTable, LUA_TSTRING);
+        QVERIFY(pNumber && pText);
+        QCOMPARE(pNumber->checkState(0), Qt::Unchecked);
+        QCOMPARE(pText->checkState(0), Qt::Checked);
+    }
+
     // A profile load hides everything Lua holds and then shows what the profile saves again, and a member the user hid
     // before the load is hidden by the user alone after it, as in the session it was hidden in: unticking it leaves it
     // out, its row is there for its table's box to follow, and the session after that keeps it out too
