@@ -630,7 +630,7 @@ void TLabel::paintEvent(QPaintEvent* event)
                 const double srcH = area.height() / mCanvasZoom;
                 const QRectF srcRect(mCanvasCenterX - (srcW / 2.0), mCanvasCenterY - (srcH / 2.0), srcW, srcH);
                 const qreal effectiveZoom = mCanvasZoom * devicePixelRatioF();
-                if (effectiveZoom <= 0.25 && mCanvasImage.width() >= 512 && mCanvasImage.height() >= 512) {
+                if (!mCanvasIsStaticImage && effectiveZoom <= 0.25 && mCanvasImage.width() >= 512 && mCanvasImage.height() >= 512) {
                     if (mCanvasOverview.isNull()) {
                         mCanvasOverview = mCanvasImage.scaled(mCanvasImage.width() / 4, mCanvasImage.height() / 4, Qt::IgnoreAspectRatio, Qt::FastTransformation)
                                                   .convertToFormat(QImage::Format_ARGB32_Premultiplied);
@@ -883,6 +883,7 @@ bool TLabel::setCanvas(int width, int height)
 
     mCanvasImage = std::move(canvas);
     mCanvasOverview = QImage();
+    mCanvasIsStaticImage = false;
     mHasCanvasView = false;
     mCanvasCenterX = 0.0;
     mCanvasCenterY = 0.0;
@@ -917,6 +918,7 @@ bool TLabel::setCanvasFromImage(const QString& path)
 
     mCanvasImage = std::move(loaded);
     mCanvasOverview = QImage();
+    mCanvasIsStaticImage = true;
     mHasCanvasView = false;
     mCanvasCenterX = 0.0;
     mCanvasCenterY = 0.0;
@@ -935,6 +937,7 @@ void TLabel::clearCanvas()
     }
     mCanvasImage = QImage();
     mCanvasOverview = QImage();
+    mCanvasIsStaticImage = false;
     mHasCanvasView = false;
     mCanvasCenterX = 0.0;
     mCanvasCenterY = 0.0;
