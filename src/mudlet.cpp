@@ -8949,8 +8949,13 @@ void mudlet::queueSystemAppearanceUpdate(Qt::ColorScheme scheme)
         return;
     }
 
+    // GNOME reports no preference, not light, when its dark style is switched off
+    if (scheme == Qt::ColorScheme::Unknown) {
+        scheme = Qt::ColorScheme::Light;
+    }
+
     mPendingSystemColorScheme = scheme;
-    if (mSystemAppearanceUpdateQueued || scheme == Qt::ColorScheme::Unknown || (scheme == Qt::ColorScheme::Dark) == MudletApp::darkMode()) {
+    if (mSystemAppearanceUpdateQueued || (scheme == Qt::ColorScheme::Dark) == MudletApp::darkMode()) {
         return;
     }
 

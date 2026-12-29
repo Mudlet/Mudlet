@@ -203,7 +203,6 @@ private slots:
         const QPointer<QStyle> pStyle = qApp->style();
         appearance.clear();
         reportScheme(Qt::ColorScheme::Dark);
-        reportScheme(Qt::ColorScheme::Unknown);
         reportScheme(Qt::ColorScheme::Dark);
         TestPixels::settle();
         QVERIFY(appearance.isEmpty());
@@ -237,35 +236,27 @@ private slots:
         QCOMPARE(shellPixel(preferences), shell);
     }
 
-    void test_unknownKeepsTheAppliedSchemeAndCancelsAQueuedChange()
+    void test_noPreferenceReturnsToLight()
     {
         QSignalSpy appearance(mudlet::self(), &mudlet::signal_appearanceChanged);
         reportScheme(Qt::ColorScheme::Dark);
         TestPixels::settle();
         verifySystemSignal(appearance);
         verifyAppearance(enums::systemSetting, true);
+
         appearance.clear();
-
-        const QPointer<QStyle> pStyle = qApp->style();
-        const QPalette palette = qApp->palette();
         reportScheme(Qt::ColorScheme::Unknown);
-        TestPixels::settle();
-        verifyAppearance(enums::systemSetting, true);
-        QVERIFY(appearance.isEmpty());
-        QCOMPARE(pStyle.data(), qApp->style());
-
-        reportScheme(Qt::ColorScheme::Light);
-        reportScheme(Qt::ColorScheme::Unknown);
-        TestPixels::settle();
-        verifyAppearance(enums::systemSetting, true);
-        QVERIFY(appearance.isEmpty());
-        QCOMPARE(pStyle.data(), qApp->style());
-        QCOMPARE(qApp->palette(), palette);
-
-        reportScheme(Qt::ColorScheme::Light);
         TestPixels::settle();
         verifySystemSignal(appearance);
         verifyAppearance(enums::systemSetting, false);
+
+        const QPointer<QStyle> pStyle = qApp->style();
+        appearance.clear();
+        reportScheme(Qt::ColorScheme::Light);
+        reportScheme(Qt::ColorScheme::Unknown);
+        TestPixels::settle();
+        QVERIFY(appearance.isEmpty());
+        QCOMPARE(pStyle.data(), qApp->style());
     }
 
     void test_pendingSystemUpdateCannotOverrideAnExplicitChoice()

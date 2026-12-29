@@ -281,6 +281,31 @@ private slots:
         QCOMPARE(loaded(name), available);
     }
 
+    void test_openScriptTurnsDarkWithNoDarkThemeSaved()
+    {
+        if (QGuiApplication::platformName() != qsl("offscreen")) {
+            QSKIP("This case delivers synthetic system notifications on offscreen");
+        }
+        useSystemAppearance(false);
+        saveThemeChoices(mLightTheme, {});
+        auto* pCode = openScript(mpHost);
+        auto* pEditor = HostDialogs::of(mpHost).mpEditorDialog.data();
+        QVERIFY(pEditor && pCode);
+        const auto closeEditor = qScopeGuard([pEditor]() {
+            delete pEditor;
+        });
+        QCOMPARE(pCode->textRenderer()->themeName(), mLightTheme.first);
+
+        systemScheme(true);
+        TestPixels::settle();
+        QCOMPARE(pCode->textRenderer()->themeName(), mDarkTheme.first);
+
+        systemScheme(false);
+        TestPixels::settle();
+        QCOMPARE(pCode->textRenderer()->themeName(), mLightTheme.first);
+        verifyThemeChoices(mLightTheme, {});
+    }
+
     // The legacy file name has to resolve too, or a value that skipped migrateBundledEditorTheme()
     // gets a path into a cache directory that has no such file
     void test_bothBundledThemesResolveToTheResourceFile()
