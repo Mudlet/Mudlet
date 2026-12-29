@@ -178,6 +178,7 @@ class dlgTriggerEditor : public QMainWindow, private Ui::trigger_editor
     friend class EditorTriggerOptionsStripTest;
     friend class EditorVariablesFormTest;
     friend class EditorVariablesTreeTest;
+    friend class ForceCloseTest;
     friend class FocusFrameContrastTest;
     friend class HostWidgetDecouplingTest;
     friend class ReadabilityAuditTest;
@@ -444,6 +445,7 @@ public:
     void hideSystemMessageArea();
     void showIDLabels(const bool);
     void setEditorFont(const QFont&);
+    void saveUnsavedEdits();
 
 signals:
     void editorClosing();
@@ -657,6 +659,7 @@ private:
     QString moveIntoModuleRefusal(const EditorViewType view, QTreeWidgetItem* pItem, QTreeWidgetItem* pNewParent) const;
     void offerToUninstallModule(const QString& moduleName);
     QTreeWidget* treeForView(const EditorViewType view) const;
+    QTreeWidgetItem* currentItemOf(const EditorViewType view) const;
     void selectItemInView(const EditorViewType view, QTreeWidgetItem* pItem);
     static QTreeWidgetItem* findItemById(QTreeWidget* pTree, const int id);
     static QString folderTreeItemKey(const EditorViewType view, const int id);

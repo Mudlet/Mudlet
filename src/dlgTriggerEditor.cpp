@@ -3115,7 +3115,8 @@ void dlgTriggerEditor::closeEvent(QCloseEvent* event)
         const bool saved = saveOpenChanges();
         QString problem;
         if (!saved) {
-            problem = systemMessage();
+            // An alias that would loop is refused with its error in mEditorCompileMessage
+            problem = systemMessage() + mEditorCompileMessage;
         } else if (const QString error = shownError(); error != errorShownBefore) {
             problem = error;
         }
@@ -7676,14 +7677,16 @@ bool dlgTriggerEditor::saveAlias()
 
     const int triggerID = pItem->data(0, Qt::UserRole).toInt();
     TAlias* pT = mpHost->getAliasUnit()->getAlias(triggerID);
-    name = aliasNameForPattern(pT, name, regex);
-    const QString substitution = mpAliasMainArea->lineEdit_alias_command->text();
-    //check if sub will trigger regex, ignore if there's nothing in regex - could be an alias group
-    if (TAlias::substitutionLoops(regex, substitution)) {
-        //we have a loop
-        showAliasLoopWarning(pItem, name);
-        return false;
+    QString substitution = mpAliasMainArea->lineEdit_alias_command->text();
+    const bool loops = TAlias::substitutionLoops(regex, substitution);
+    if (loops && pT) {
+        // Only the command is refused, or the pattern too when that is what makes the stored command loop
+        substitution = pT->getCommand();
+        if (TAlias::substitutionLoops(regex, substitution)) {
+            regex = pT->getRegexCode();
+        }
     }
+    name = aliasNameForPattern(pT, name, regex);
 
     const QString script = mpSourceEditorEdbeeDocument->text();
 
@@ -7710,7 +7713,8 @@ bool dlgTriggerEditor::saveAlias()
         if (pT->state()) {
             clearEditorNotification();
 
-            if (pT->checkIfNew()) {
+            // One whose command was refused is not finished, so it stays off
+            if (pT->checkIfNew() && !loops) {
                 if (pT->isFolder()) {
                     if (pT->shouldBeActive()) {
                         itemDescription = descActiveFolder;
@@ -7763,9 +7767,14 @@ bool dlgTriggerEditor::saveAlias()
                 mpTextUndoStack->clear();
             }
         }
-        mpUndoStack->finishAddingItem(EditorViewType::cmAliasView, triggerID);
+        if (!loops) {
+            mpUndoStack->finishAddingItem(EditorViewType::cmAliasView, triggerID);
+        }
     }
-    return true;
+    if (loops) {
+        showAliasLoopWarning(pItem, name);
+    }
+    return !loops;
 }
 
 // An unnamed alias, or one still being added whose name is its old pattern, is
@@ -7850,7 +7859,7 @@ void dlgTriggerEditor::showAliasError(QTreeWidgetItem* pItem, const QString& nam
 
 void dlgTriggerEditor::showAliasLoopWarning(QTreeWidgetItem* pItem, const QString& name)
 {
-    // The pattern in the field was never compiled, so an earlier verdict on it no longer holds
+    // A pattern that loops is a valid one, so an earlier verdict on the field no longer holds
     if (pItem == mpCurrentAliasItem) {
         markFieldError(mpAliasMainArea->lineEdit_alias_pattern, QString());
         if (mBannerShowsItemError) {
@@ -9973,7 +9982,13 @@ void dlgTriggerEditor::slot_variableSelected(QTreeWidgetItem* pItem)
 
     mpVarsMainArea->checkBox_variable_hidden->setChecked(vu->isHidden(var));
     mpVarsMainArea->lineEdit_var_name->setText(var->getName());
-    clearDocument(mpSourceEditorEdbee, lI->getValue(var));
+    const QString value = lI->getValue(var);
+    const bool writable = lI->writableByName(var);
+    if (writable && (varType == LUA_TSTRING || varType == LUA_TNUMBER || varType == LUA_TBOOLEAN)) {
+        // saveVar() compares the form with this: a script may have changed the variable since the tree was read
+        var->setValue(value);
+    }
+    clearDocument(mpSourceEditorEdbee, value);
     pItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDropEnabled | Qt::ItemIsDragEnabled | Qt::ItemIsAutoTristate | Qt::ItemIsUserCheckable);
     pItem->setToolTip(0, utils::richText(tr("Checked variables will be saved and loaded with your profile.")));
     if (!vu->shouldSave(var)) {
@@ -9988,7 +10003,7 @@ void dlgTriggerEditor::slot_variableSelected(QTreeWidgetItem* pItem)
     // Said on selection rather than when the user tries to save: getValue() goes
     // by this same name, so for most of what is refused here the value box filled
     // in above is empty, and without this it reads as a real value.
-    if (!lI->writableByName(var)) {
+    if (!writable) {
         //: Warning shown in the editor's Variables view for a variable it cannot write back to Lua. %1 is the name the variable is shown under.
         showWarning(tr("\"%1\" cannot be changed here: Mudlet cannot safely change it under the name it is shown with, so anything saved for it could go somewhere else. "
                        "Its value may show up blank for the same reason. A script can still change it.")
@@ -14785,16 +14800,21 @@ bool dlgTriggerEditor::openScriptUnchanged()
            && storedHandlers == mpChipRow_scriptEvents->items();
 }
 
+// Saving a script runs its body, so only when it was edited
+void dlgTriggerEditor::saveUnsavedEdits()
+{
+    if (!openScriptUnchanged()) {
+        saveOpenChanges();
+    }
+}
+
 void dlgTriggerEditor::resetTrees()
 {
     // A package or module change or a recompile of every script resets the editor without warning, so keep what was being typed;
-    // an item it removed is looked up by id and skipped. Saving a script runs its body, so only when it was edited.
-    QString saveError;
-    if (!openScriptUnchanged()) {
-        mEditorSaveErrorCaptured.clear();
-        saveOpenChanges();
-        saveError = mEditorSaveErrorCaptured;
-    }
+    // an item it removed is looked up by id and skipped
+    mEditorSaveErrorCaptured.clear();
+    saveUnsavedEdits();
+    const QString saveError = mEditorSaveErrorCaptured;
 
     // Clear all current item pointers before clearing the tree widgets
     // to prevent heap-use-after-free when the tree widgets are cleared
@@ -18782,6 +18802,9 @@ void dlgTriggerEditor::slot_itemsChanged(EditorViewType viewType, QList<int> aff
         default:
             break;
         }
+    } else if (QTreeWidgetItem* pOpenItem = currentItemOf(viewType); pOpenItem && !affectedItemIDs.contains(pOpenItem->data(0, Qt::UserRole).toInt())) {
+        // Changing the view saved the open item; staying in it reloads the form too
+        saveUnsavedEdits();
     }
 
     switch (viewType) {
@@ -19762,7 +19785,7 @@ void dlgTriggerEditor::slot_saveProperty_AliasPattern()
         return;
     }
 
-    // Mirror the explicit-save guard: refuse a pattern that would make the alias loop.
+    // Against the command in the field, which may not be saved yet
     const QString substitution = mpAliasMainArea->lineEdit_alias_command->text();
     if (TAlias::substitutionLoops(newPattern, substitution)) {
         showAliasLoopWarning(mpCurrentAliasItem, pT->getName());
@@ -20350,6 +20373,29 @@ QTreeWidget* dlgTriggerEditor::treeForView(const EditorViewType view) const
         return treeWidget_actions;
     case EditorViewType::cmVarsView:
         return treeWidget_variables;
+    case EditorViewType::cmUnknownView:
+        break;
+    }
+    return nullptr;
+}
+
+QTreeWidgetItem* dlgTriggerEditor::currentItemOf(const EditorViewType view) const
+{
+    switch (view) {
+    case EditorViewType::cmTriggerView:
+        return mpCurrentTriggerItem;
+    case EditorViewType::cmAliasView:
+        return mpCurrentAliasItem;
+    case EditorViewType::cmScriptView:
+        return mpCurrentScriptItem;
+    case EditorViewType::cmTimerView:
+        return mpCurrentTimerItem;
+    case EditorViewType::cmKeysView:
+        return mpCurrentKeyItem;
+    case EditorViewType::cmActionView:
+        return mpCurrentActionItem;
+    case EditorViewType::cmVarsView:
+        return mpCurrentVarItem;
     case EditorViewType::cmUnknownView:
         break;
     }
