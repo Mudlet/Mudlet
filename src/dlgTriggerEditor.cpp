@@ -7703,7 +7703,8 @@ bool dlgTriggerEditor::saveAlias()
         pT->setRegexCode(regex); // This could generate an error state if regex does not compile
         markFieldError(mpAliasMainArea->lineEdit_alias_pattern, pT->regexError());
         pT->setScript(script);
-        if (wasBroken && pT->state() && pT->shouldBeActive() && !mpHost->mEmergencyStop) {
+        const bool repaired = wasBroken && pT->state() && pT->shouldBeActive() && !(loops && pT->checkIfNew());
+        if (repaired && !mpHost->mEmergencyStop) {
             pT->setIsActive(true);
         }
 
@@ -7744,7 +7745,7 @@ bool dlgTriggerEditor::saveAlias()
             } else {
                 pItem->setText(0, name);
             }
-            if (wasBroken && pT->shouldBeActive()) {
+            if (repaired) {
                 showRepairedNotice(name, pT->ancestorsShownActive(mpHost->mEmergencyStop));
             }
         } else {
