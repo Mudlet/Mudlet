@@ -55,6 +55,14 @@
 #include <sys/stat.h>
 #endif
 
+#if defined(Q_OS_UNIX) && !defined(Q_OS_DARWIN) && !defined(Q_OS_ANDROID) && !defined(Q_OS_WASM)
+#define MUDLET_HAS_SECRET_SERVICE
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusMetaType>
+#include <QDBusObjectPath>
+#endif
+
 namespace {
 // A chosen root the keychain is open to, which only an Android app makes (the player's preference may still
 // keep its passwords in files): the KeyStore there is shared with every other root the app may name
@@ -73,6 +81,27 @@ QString keychainStoreFailure(const QKeychain::Job& job)
     }
     const QSettings store(job.service());
     return store.status() == QSettings::NoError ? QString() : qsl("the keychain's store %1 could not be opened").arg(store.fileName());
+}
+
+// libsecret answers the read of a locked entry whose unlock prompt was dismissed as if there were no such entry.
+// This search neither unlocks nor prompts.
+bool secretServiceHoldsLocked(const QKeychain::Job& job)
+{
+#if defined(MUDLET_HAS_SECRET_SERVICE)
+    constexpr int timeoutMs = 1000;
+    using Attributes = QMap<QString, QString>;
+    qDBusRegisterMetaType<Attributes>();
+    QDBusMessage search = QDBusMessage::createMethodCall(qsl("org.freedesktop.secrets"), qsl("/org/freedesktop/secrets"), qsl("org.freedesktop.Secret.Service"), qsl("SearchItems"));
+    search.setAutoStartService(false);
+    search << QVariant::fromValue(Attributes{{qsl("server"), job.service()}, {qsl("user"), job.key()}});
+    const QDBusMessage reply = QDBusConnection::sessionBus().call(search, QDBus::Block, timeoutMs);
+    const QVariantList found = reply.arguments();
+    // The unlocked entries come first, then the locked ones
+    return reply.type() == QDBusMessage::ReplyMessage && found.size() == 2 && !qdbus_cast<QList<QDBusObjectPath>>(found.at(1)).isEmpty();
+#else
+    Q_UNUSED(job)
+    return false;
+#endif
 }
 
 // Whether a delete job's result means the credential is not left behind, with why not in why. EntryNotFound
@@ -961,6 +990,9 @@ void CredentialManager::runLookupStage(const LookupPtr& lookup, std::size_t inde
             if (QString failure = keychainStoreFailure(*job); !failure.isEmpty()) {
                 error = QKeychain::OtherError;
                 errorString = std::move(failure);
+            } else if (secretServiceHoldsLocked(*job)) {
+                error = QKeychain::AccessDeniedByUser;
+                errorString = qsl("the entry is locked");
             }
         }
         if (lookup->answered) {

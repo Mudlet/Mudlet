@@ -4569,10 +4569,11 @@ void dlgProfilePreferences::refreshFromSettings()
     // With no query standing nothing is borrowed, so this only drops the index for the next query to rebuild
     invalidateSearch();
 
-    // initWithHost() hides both reconnect notices, right when a profile is read in, but here it writes the
+    // initWithHost() hides these notices, right when a profile is read in, but here it writes the
     // controls back after an instant apply - the very change the notice is about, so it must survive.
     const bool reconnectForDataProtocol = !need_reconnect_for_data_protocol->isHidden();
     const bool reconnectForSpecialOption = !need_reconnect_for_specialoption->isHidden();
+    const bool passwordMigration = !label_password_migration_notification->isHidden();
 
     // Unlike when the dialog is built, the write-through connections already exist. Written silently, or a
     // moved setting flows straight back out of its control, rounded where the control cannot hold it exactly
@@ -4594,6 +4595,7 @@ void dlgProfilePreferences::refreshFromSettings()
     mPopulating = false;
     need_reconnect_for_data_protocol->setVisible(reconnectForDataProtocol);
     need_reconnect_for_specialoption->setVisible(reconnectForSpecialOption);
+    label_password_migration_notification->setVisible(passwordMigration);
     // Released before the re-measuring below, which moves checkboxes between parents
     blockers.clear();
 

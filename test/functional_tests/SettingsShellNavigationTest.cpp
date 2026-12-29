@@ -1922,6 +1922,17 @@ private slots:
         QVERIFY2(pNote->isHidden(), "the note stayed up once the caret mode key was moved off the shortcut");
     }
 
+    void test_theNoticeAboutUnmovedPasswordsOutlivesTheChangeThatRaisedIt()
+    {
+        QLabel* pNotice = mpPreferences->label_password_migration_notification;
+        pNotice->show();
+        mpPreferences->refreshFromSettings();
+        QVERIFY2(!pNotice->isHidden(), "the notice was hidden before anybody could read it");
+        pNotice->hide();
+        mpPreferences->refreshFromSettings();
+        QVERIFY(pNotice->isHidden());
+    }
+
     // Read from the Shortcuts page as it is being edited, not as it was saved
     void test_theCaretKeyNoteFollowsTheShortcutsBeingEdited()
     {
