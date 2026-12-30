@@ -13140,8 +13140,12 @@ void dlgTriggerEditor::slot_sourceReplace()
             slot_sourceFindNext();
             return;
         }
+        // Has undo and redo restore the selection along with the text, so it is never left past the end of it
+        mpSourceEditorEdbee->textDocument()->beginChanges(controller);
         mpSourceEditorEdbee->textDocument()->replace(range.min(), range.length(), replaceText);
-        range.setLength(replaceText.length());
+        // Not through `range`: beginChanges() took a copy-on-write copy of the selection, which that would write into too
+        controller->textSelection()->range(i).setLength(replaceText.length());
+        mpSourceEditorEdbee->textDocument()->endChanges(edbee::CoalesceId_None);
     }
 }
 
