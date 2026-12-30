@@ -584,9 +584,8 @@ private slots:
 
         const QString longScript = qsl("local long = '%1'").arg(QString(300, QLatin1Char('x')));
         const QString shortScript = qsl("local x = 1");
-        mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("if exists('previewLong', 'trigger') == 0 then "
-                                                                 "permRegexTrigger('previewLong', '', {'^preview long$'}, [[%1]]) "
-                                                                 "permRegexTrigger('previewShort', '', {'^preview short$'}, [[%2]]) end")
+        mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("permRegexTrigger('previewLong', '', {'^preview long$'}, [[%1]]) "
+                                                                 "permRegexTrigger('previewShort', '', {'^preview short$'}, [[%2]])")
                                                                      .arg(longScript, shortScript));
         openPreferences();
         QComboBox* pPicker = mpPreferences->script_preview_combobox;
@@ -618,8 +617,6 @@ private slots:
         QVERIFY2(pController->textSelection()->range(0).caret() <= pDocument->length(), "undo put the caret past the end of the preview");
     }
 
-    // Any change of a setting re-reads the preview too, which must not move the
-    // caret of someone reading through it
     void test_reReadingTheSameScriptLeavesThePreviewsCaretAlone()
     {
         mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("permRegexTrigger('previewSame', '', {'^preview same$'}, [[local same = 1]])"));
