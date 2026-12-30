@@ -127,7 +127,7 @@ static constexpr char scmSettingsKey_viewModeMy[] = "connectionDialogViewModeMy"
 static constexpr char scmSettingsKey_viewModeAll[] = "connectionDialogViewModeAll";
 static constexpr char scmSettingsKey_pinnedProfiles[] = "connectionDialogPinnedProfiles";
 static constexpr char scmSettingsKey_groupByServer[] = "connectionDialogGroupByServer";
-static constexpr char scmSettingsKey_collapsedServers[] = "connectionDialogCollapsedServers";
+static constexpr char scmSettingsKey_expandedServers[] = "connectionDialogExpandedServers";
 static constexpr char scmSettingsKey_temporaryProfiles[] = "connectionDialogTemporaryProfiles";
 static constexpr char scmSettingsKey_showSelfTest[] = "connectionDialogShowSelfTest";
 static constexpr char scmSettingsKey_dialogGeometry[] = "connectionDialogGeometry";
@@ -135,7 +135,6 @@ static constexpr char scmSettingsKey_splitterState[] = "connectionDialogSplitter
 static constexpr char scmSettingsKey_archivedProfiles[] = "connectionDialogArchivedProfiles";
 static constexpr char scmSettingsKey_hiddenCatalogGames[] = "connectionDialogHiddenCatalogGames";
 static constexpr char scmSettingsKey_liveServerStatus[] = "connectionDialogLiveServerStatus";
-static constexpr char scmSettingsKey_keychainPasswordProfiles[] = "connectionDialogKeychainPasswordProfiles";
 static constexpr char scmSettingsGroup_lastPlayed[] = "connectionDialogLastPlayed";
 static constexpr char scmSettingsGroup_playCount[] = "connectionDialogPlayCount";
 
@@ -936,18 +935,50 @@ void ProfileChipDelegate::paint(QPainter* painter, const QStyleOptionViewItem& o
             x += grpBadge + 8;
         }
 
-        // Right-aligned count pill + optional blue dot if any alt inside is currently open
+        // Right-aligned count pill + optional live reachability pill + optional blue dot if any alt inside is currently open
         const QFont subFont = chipCaptionFont(option.font);
         QFont pillFont = subFont;
         pillFont.setPointSize(qMax(7, subFont.pointSize() - 1));
         pillFont.setWeight(QFont::DemiBold);
         const QFontMetrics pillFm(pillFont);
-        //: Badge on a collapsed/expanded server stack header showing how many profiles belong to that server
-        const QString countLabel = dlgConnectionProfiles::tr("%1 profiles").arg(groupCount);
+        QString countLabel;
+        if (groupCount == 1) {
+            //: Badge on a collapsed/expanded server stack header showing a single matching profile
+            countLabel = dlgConnectionProfiles::tr("1 profile");
+        } else {
+            //: Badge on a collapsed/expanded server stack header showing how many profiles belong to that server
+            countLabel = dlgConnectionProfiles::tr("%1 profiles").arg(groupCount);
+        }
         const int countW = pillFm.horizontalAdvance(countLabel) + 10;
         int rightX = option.rect.right() - 10;
         drawPillBadge(painter, rightX - countW, option.rect.center().y(), pillFont, countLabel, mpImpl->subtlePillBg, mpImpl->subtlePillInk, QColor(), rightX + 1);
         rightX -= (countW + 6);
+
+        const int liveReachState = index.data(dlgConnectionProfiles::csmLiveReachStateRole).toInt();
+        const int liveLatencyMs = index.data(dlgConnectionProfiles::csmLiveLatencyMsRole).toInt();
+        if (liveReachState == 1) {
+            QString reachLabel;
+            if (liveLatencyMs > 0) {
+                //: Live server reachability pill badge on a grouped server header showing latency in milliseconds; %1 is ms
+                reachLabel = dlgConnectionProfiles::tr("\u25cf %1ms").arg(liveLatencyMs);
+            } else {
+                //: Live server reachability pill badge on a grouped server header when reachable without measured latency
+                reachLabel = dlgConnectionProfiles::tr("\u25cf Online");
+            }
+            const int reachW = pillFm.horizontalAdvance(reachLabel) + 10;
+            if (rightX - reachW > x + 48) {
+                drawPillBadge(painter, rightX - reachW, option.rect.center().y(), pillFont, reachLabel, mpImpl->openPillBg, mpImpl->openPillInk, mpImpl->openPillInk, rightX + 1);
+                rightX -= (reachW + 6);
+            }
+        } else if (liveReachState < 0) {
+            //: Live server reachability pill badge on a grouped server header when the server did not respond
+            const QString reachLabel = dlgConnectionProfiles::tr("\u25cb Offline");
+            const int reachW = pillFm.horizontalAdvance(reachLabel) + 10;
+            if (rightX - reachW > x + 48) {
+                drawPillBadge(painter, rightX - reachW, option.rect.center().y(), pillFont, reachLabel, mpImpl->subtlePillBg, mpImpl->subtlePillInk, QColor(), rightX + 1);
+                rightX -= (reachW + 6);
+            }
+        }
 
         if (hasOpen) {
             constexpr int dotSize = 8;
@@ -1789,10 +1820,6 @@ struct dlgConnectionProfiles::RedesignState
     QLabel* pSearchCountLabel = nullptr;
     QToolButton* pOpenFilterChip = nullptr;
     bool filterOpenOnly = false;
-    QToolButton* pNotesFilterChip = nullptr;
-    bool filterHasNotes = false;
-    QToolButton* pPasswordFilterChip = nullptr;
-    bool filterHasPassword = false;
     QToolButton* pRecentWeekFilterChip = nullptr;
     bool filterPlayedThisWeek = false;
     QToolButton* pLiveStatusChip = nullptr;
@@ -1810,16 +1837,44 @@ struct dlgConnectionProfiles::RedesignState
         quint16 port = 0;
         bool tls = false;
     };
+    struct ActiveLiveProbe
+    {
+        QString cacheKey;
+        QPointer<QTcpSocket> socket;
+        QPointer<QTimer> timer;
+        QElapsedTimer elapsed;
+    };
     QHash<QString, LiveProbeCacheEntry> liveProbeCache;
     QList<LiveProbeTarget> liveProbeQueue;
-    QPointer<QTcpSocket> pLiveProbeSocket;
-    QPointer<QTimer> pLiveProbeTimer;
-    QElapsedTimer liveProbeElapsed;
-    bool liveProbeRunning = false;
-    std::function<void()> runNextLiveProbeFn;
+    QList<std::shared_ptr<ActiveLiveProbe>> activeLiveProbes;
+    quint64 liveProbeGeneration = 0;
+    std::function<void()> pumpLiveProbesFn;
     QToolButton* pGroupByServerChip = nullptr;
-    bool groupByServer = false;
-    QSet<QString> collapsedServerGroups;
+    bool groupByServer = true;
+    QSet<QString> expandedServerGroups;
+    QSet<QString> collapsedDuringFilter;
+    bool archivedCollapsedDuringFilter = false;
+    QString lastFilterSearchQuery;
+
+    bool expandServerGroupForItem(const QListWidgetItem* pItem)
+    {
+        if (!pItem || !pItem->data(dlgConnectionProfiles::csmIndentedChildRole).toBool()) {
+            return false;
+        }
+        const QString groupKey = pItem->data(dlgConnectionProfiles::csmGroupKeyRole).toString();
+        if (groupKey.isEmpty()) {
+            return false;
+        }
+        bool changed = collapsedDuringFilter.remove(groupKey);
+        if (!expandedServerGroups.contains(groupKey)) {
+            expandedServerGroups.insert(groupKey);
+            if (auto* pSettings = MudletApp::getQSettings()) {
+                pSettings->setValue(QLatin1String(scmSettingsKey_expandedServers), QStringList(expandedServerGroups.cbegin(), expandedServerGroups.cend()));
+            }
+            changed = true;
+        }
+        return changed;
+    }
     QWidget* pDiscoverFacetsBar = nullptr;
     QList<QPair<QString, QToolButton*>> languageFacetChips;
     QToolButton* pFacetOwnUiChip = nullptr;
@@ -1903,7 +1958,6 @@ struct dlgConnectionProfiles::RedesignState
     std::optional<bool> pendingLaunchAfterDraftSave;
     bool pendingDraftSaveInFlight = false;
     std::function<void(bool)> setDraftSaveLockedFn;
-    QSet<QString> knownKeychainPasswordProfiles;
     QScrollArea* pInspectorScroll = nullptr;
     QWidget* pInspectorContent = nullptr;
     QWidget* pInspectorHeader = nullptr;
@@ -2150,6 +2204,9 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
         if (!target.isEmpty()) {
             const auto items = findData(*listWidget_profiles, target, csmNameRole);
             if (!items.isEmpty()) {
+                if (mpState->expandServerGroupForItem(items.first())) {
+                    applyFilterVisibility();
+                }
                 listWidget_profiles->setCurrentItem(items.first());
                 listWidget_profiles->scrollToItem(items.first());
             }
@@ -2320,34 +2377,6 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
         applyFilterVisibility();
     });
 
-    mpState->pNotesFilterChip = new QToolButton(mpQuickFiltersBar);
-    mpState->pNotesFilterChip->setObjectName(qsl("connectionFilterNotesChip"));
-    mpState->pNotesFilterChip->setCheckable(true);
-    mpState->pNotesFilterChip->setProperty(scmProp_filterChip, true);
-    //: Quick filter chip above My profiles showing only profiles with personal notes
-    mpState->pNotesFilterChip->setText(tr("Has notes"));
-    //: Tooltip for the Has notes quick filter chip
-    mpState->pNotesFilterChip->setToolTip(utils::richText(tr("Show only profiles that have Personal notes saved.")));
-    pQuickFlow->addWidget(mpState->pNotesFilterChip);
-    connect(mpState->pNotesFilterChip, &QToolButton::toggled, this, [this](const bool checked) {
-        mpState->filterHasNotes = checked;
-        applyFilterVisibility();
-    });
-
-    mpState->pPasswordFilterChip = new QToolButton(mpQuickFiltersBar);
-    mpState->pPasswordFilterChip->setObjectName(qsl("connectionFilterPasswordChip"));
-    mpState->pPasswordFilterChip->setCheckable(true);
-    mpState->pPasswordFilterChip->setProperty(scmProp_filterChip, true);
-    //: Quick filter chip above My profiles showing only profiles with a saved password
-    mpState->pPasswordFilterChip->setText(tr("Saved password"));
-    //: Tooltip for the Saved password quick filter chip
-    mpState->pPasswordFilterChip->setToolTip(utils::richText(tr("Show only profiles with a saved character password.")));
-    pQuickFlow->addWidget(mpState->pPasswordFilterChip);
-    connect(mpState->pPasswordFilterChip, &QToolButton::toggled, this, [this](const bool checked) {
-        mpState->filterHasPassword = checked;
-        applyFilterVisibility();
-    });
-
     mpState->pRecentWeekFilterChip = new QToolButton(mpQuickFiltersBar);
     mpState->pRecentWeekFilterChip->setObjectName(qsl("connectionFilterRecentWeekChip"));
     mpState->pRecentWeekFilterChip->setCheckable(true);
@@ -2371,17 +2400,10 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     //: Tooltip for the Group by server toggle chip
     mpState->pGroupByServerChip->setToolTip(utils::richText(tr("Cluster multiple characters targeting the same MUD server into collapsible stacks.")));
     if (auto* pSettings = MudletApp::getQSettings()) {
-        mpState->groupByServer = pSettings->value(QLatin1String(scmSettingsKey_groupByServer), false).toBool();
+        mpState->groupByServer = pSettings->value(QLatin1String(scmSettingsKey_groupByServer), true).toBool();
         mpState->liveServerStatusEnabled = pSettings->value(QLatin1String(scmSettingsKey_liveServerStatus), false).toBool();
-        const QStringList savedCollapsed = pSettings->value(QLatin1String(scmSettingsKey_collapsedServers)).toStringList();
-        mpState->collapsedServerGroups = QSet<QString>(savedCollapsed.cbegin(), savedCollapsed.cend());
-        const QStringList savedKeychainProfiles = pSettings->value(QLatin1String(scmSettingsKey_keychainPasswordProfiles)).toStringList();
-        for (const QString& prof : savedKeychainProfiles) {
-            const QString key = removalKey(prof);
-            if (!key.isEmpty()) {
-                mpState->knownKeychainPasswordProfiles.insert(key);
-            }
-        }
+        const QStringList savedExpanded = pSettings->value(QLatin1String(scmSettingsKey_expandedServers)).toStringList();
+        mpState->expandedServerGroups = QSet<QString>(savedExpanded.cbegin(), savedExpanded.cend());
     }
     mpState->pGroupByServerChip->setChecked(mpState->groupByServer);
     pQuickFlow->addWidget(mpState->pGroupByServerChip);
@@ -4048,28 +4070,19 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     // still needs to reveal the connection details on a fresh install
     connect(listWidget_profiles, &QListWidget::itemClicked, this, [this](QListWidgetItem* pItem) {
         if (pItem && static_cast<RowKind>(pItem->data(csmRowKindRole).toInt()) == RowKind::ArchivedHeader) {
-            mpState->archivedSectionCollapsed = !mpState->archivedSectionCollapsed;
-            pItem->setData(csmGroupCollapsedRole, mpState->archivedSectionCollapsed);
+            const bool nowCollapsed = !pItem->data(csmGroupCollapsedRole).toBool();
+            if (hasActiveFilters()) {
+                mpState->archivedCollapsedDuringFilter = nowCollapsed;
+            } else {
+                mpState->archivedSectionCollapsed = nowCollapsed;
+            }
+            pItem->setData(csmGroupCollapsedRole, nowCollapsed);
             applyFilterVisibility();
             listWidget_profiles->viewport()->update();
             return;
         }
         if (pItem && static_cast<RowKind>(pItem->data(csmRowKindRole).toInt()) == RowKind::ServerGroupHeader) {
-            const QString key = pItem->data(csmGroupKeyRole).toString();
-            if (!key.isEmpty()) {
-                const bool nowCollapsed = !mpState->collapsedServerGroups.contains(key);
-                if (nowCollapsed) {
-                    mpState->collapsedServerGroups.insert(key);
-                } else {
-                    mpState->collapsedServerGroups.remove(key);
-                }
-                if (auto* pSettings = MudletApp::getQSettings()) {
-                    pSettings->setValue(QLatin1String(scmSettingsKey_collapsedServers), QStringList(mpState->collapsedServerGroups.cbegin(), mpState->collapsedServerGroups.cend()));
-                }
-                pItem->setData(csmGroupCollapsedRole, nowCollapsed);
-                applyFilterVisibility();
-                listWidget_profiles->viewport()->update();
-            }
+            toggleServerGroup(pItem->data(csmGroupKeyRole).toString());
             return;
         }
         revealConnectionDetails();
@@ -4565,6 +4578,7 @@ dlgConnectionProfiles::~dlgConnectionProfiles()
     if (mpState && mpState->cancelServerCheckFn) {
         mpState->cancelServerCheckFn(false);
     }
+    cancelLiveServerStatusProbes();
 
     if (mPasswordSaveTimer) {
         mPasswordSaveTimer->stop();
@@ -4858,10 +4872,7 @@ void dlgConnectionProfiles::slot_updateDescription()
 
     QListWidgetItem* pItem = listWidget_profiles->currentItem();
     if (pItem) {
-        const QString profileName = pItem->data(csmNameRole).toString();
-        if (writeProfileData(profileName, qsl("description"), description).first) {
-            refreshProfileFilterFlags(profileName);
-        }
+        writeProfileData(pItem->data(csmNameRole).toString(), qsl("description"), description);
 
         // don't display custom profile descriptions as a tooltip, as passwords could be stored in there
     }
@@ -4923,13 +4934,9 @@ void dlgConnectionProfiles::slot_updatePassword(const QString& pass)
     } else {
         // Recorded process-wide, so an earlier failure is cleared before this save is asked about
         SecureStringUtils::takeUnprotectedSecretPath();
-        const bool saved = saveProfileDetail(profileName, qsl("password"), pass).first;
-        if (saved) {
-            if (!SecureStringUtils::takeUnprotectedSecretPath().isEmpty()) {
-                //: Shown in the connection dialog when a password was saved but its file could not be made unreadable to other users of the computer. %1 is a profile name.
-                showNotification(tr("The password for '%1' was saved, but other accounts on this computer can still read it.").arg(profileName), notificationAreaIconLabelWarning);
-            }
-            refreshProfileFilterFlags(profileName);
+        if (saveProfileDetail(profileName, qsl("password"), pass).first && !SecureStringUtils::takeUnprotectedSecretPath().isEmpty()) {
+            //: Shown in the connection dialog when a password was saved but its file could not be made unreadable to other users of the computer. %1 is a profile name.
+            showNotification(tr("The password for '%1' was saved, but other accounts on this computer can still read it.").arg(profileName), notificationAreaIconLabelWarning);
         }
     }
 }
@@ -4949,9 +4956,6 @@ void dlgConnectionProfiles::writeSecurePassword(const QString& profile, const QS
     credManager->storePassword(profile, "character", pass, [credManager, profile, safeThis](bool success, const QString& errorMessage) {
         if (success) {
             qDebug() << "dlgConnectionProfiles: Successfully stored password for profile" << profile;
-            if (safeThis) {
-                safeThis->setKnownKeychainPassword(profile, true);
-            }
             // The store reports success even if other accounts can still read the file, so check separately,
             // asking the manager that did this store so the answer is about this password.
             const QString unprotectedPath = credManager->unprotectedSecretPath();
@@ -4982,14 +4986,10 @@ void dlgConnectionProfiles::deleteSecurePassword(const QString& profile)
 {
     // Use async API for QtKeychain integration with file fallback
     auto* credManager = new CredentialManager(this);
-    QPointer<dlgConnectionProfiles> safeThis = this;
 
-    credManager->removePassword(profile, "character", [credManager, profile, safeThis](bool success, const QString& errorMessage) {
+    credManager->removePassword(profile, "character", [credManager, profile](bool success, const QString& errorMessage) {
         if (success) {
             qDebug() << "dlgConnectionProfiles: Successfully removed password for profile" << profile;
-            if (safeThis) {
-                safeThis->setKnownKeychainPassword(profile, false);
-            }
         } else {
             qWarning() << "dlgConnectionProfiles: Failed to remove password for profile" << profile << ":" << errorMessage;
         }
@@ -5469,9 +5469,6 @@ void dlgConnectionProfiles::continueProfileSave(QListWidgetItem* pItem, const QS
             archived.replace(archIdx, newProfileName);
             pinSettings.setValue(QLatin1String(scmSettingsKey_archivedProfiles), archived);
         }
-        if (mpState && mpState->knownKeychainPasswordProfiles.remove(removalKey(currentProfileEditName))) {
-            setKnownKeychainPassword(newProfileName, true);
-        }
     }
 
     // if this was a previously deleted profile, restore it
@@ -5583,6 +5580,7 @@ void dlgConnectionProfiles::slot_activeTabChanged(const int index)
         mpState->applyDensityToView(listWidget_profiles, mpProfileChipDelegate, savedDensity);
     }
     if (!showingOnlyMyProfiles()) {
+        cancelLiveServerStatusProbes();
         if (mFilterPinnedOnly && mpPinnedFilterChip) {
             const QSignalBlocker blocker(mpPinnedFilterChip);
             mpPinnedFilterChip->setChecked(false);
@@ -5815,7 +5813,6 @@ bool dlgConnectionProfiles::profileRemovable(const QString& profile) const
 
 void dlgConnectionProfiles::reallyDeleteProfile(const QString& profile)
 {
-    setKnownKeychainPassword(profile, false);
     const QString profilesPath = MudletApp::getMudletPath(enums::profilesPath);
     const QString profileFolder = profileFolderPath(profilesPath, profile);
     if (profileFolder.isEmpty()) {
@@ -6651,8 +6648,15 @@ void dlgConnectionProfiles::fillout_form()
 
     for (int i = 0; i < listWidget_profiles->count(); i++) {
         const auto profile = listWidget_profiles->item(i);
-        if (profile->isHidden()) {
+        const auto kind = static_cast<RowKind>(profile->data(csmRowKindRole).toInt());
+        if (kind != RowKind::Profile) {
             continue;
+        }
+        if (profile->isHidden()) {
+            // Profiles folded inside a collapsed ServerGroupHeader are still active candidates for initial selection
+            if (profile->data(csmArchivedRole).toBool() || !profile->data(csmIndentedChildRole).toBool()) {
+                continue;
+            }
         }
         const auto profileName = profile->data(csmNameRole).toString();
         if (profileName == scmSelfTestProfile) {
@@ -6957,12 +6961,198 @@ QString dlgConnectionProfiles::selectedProfileName() const
     return pItem ? pItem->data(csmNameRole).toString() : QString();
 }
 
+void dlgConnectionProfiles::toggleServerGroup(const QString& groupKey)
+{
+    if (!mpState || !listWidget_profiles || groupKey.isEmpty()) {
+        return;
+    }
+    QListWidgetItem* pGroupHeader = nullptr;
+    for (int i = 0, total = listWidget_profiles->count(); i < total; ++i) {
+        auto* pItem = listWidget_profiles->item(i);
+        if (pItem && static_cast<RowKind>(pItem->data(csmRowKindRole).toInt()) == RowKind::ServerGroupHeader && pItem->data(csmGroupKeyRole).toString() == groupKey) {
+            pGroupHeader = pItem;
+            break;
+        }
+    }
+    if (!pGroupHeader) {
+        return;
+    }
+    const bool nowExpanded = pGroupHeader->data(csmGroupCollapsedRole).toBool();
+    if (hasActiveFilters()) {
+        if (nowExpanded) {
+            mpState->collapsedDuringFilter.remove(groupKey);
+        } else {
+            mpState->collapsedDuringFilter.insert(groupKey);
+        }
+    } else {
+        if (nowExpanded) {
+            mpState->expandedServerGroups.insert(groupKey);
+        } else {
+            mpState->expandedServerGroups.remove(groupKey);
+        }
+        if (auto* pSettings = MudletApp::getQSettings()) {
+            pSettings->setValue(QLatin1String(scmSettingsKey_expandedServers), QStringList(mpState->expandedServerGroups.cbegin(), mpState->expandedServerGroups.cend()));
+        }
+    }
+    pGroupHeader->setData(csmGroupCollapsedRole, !nowExpanded);
+    applyFilterVisibility();
+    if (nowExpanded) {
+        listWidget_profiles->scrollToItem(pGroupHeader);
+    }
+    listWidget_profiles->viewport()->update();
+}
+
+void dlgConnectionProfiles::setAllServerGroupsExpanded(const bool expanded)
+{
+    if (!mpState || !listWidget_profiles) {
+        return;
+    }
+    if (hasActiveFilters()) {
+        mpState->collapsedDuringFilter.clear();
+        if (!expanded) {
+            for (int i = 0, total = listWidget_profiles->count(); i < total; ++i) {
+                const auto* pItem = listWidget_profiles->item(i);
+                if (pItem && static_cast<RowKind>(pItem->data(csmRowKindRole).toInt()) == RowKind::ServerGroupHeader) {
+                    const QString key = pItem->data(csmGroupKeyRole).toString();
+                    if (!key.isEmpty()) {
+                        mpState->collapsedDuringFilter.insert(key);
+                    }
+                }
+            }
+        }
+    } else {
+        mpState->expandedServerGroups.clear();
+        if (expanded) {
+            for (int i = 0, total = listWidget_profiles->count(); i < total; ++i) {
+                const auto* pItem = listWidget_profiles->item(i);
+                if (pItem && static_cast<RowKind>(pItem->data(csmRowKindRole).toInt()) == RowKind::ServerGroupHeader) {
+                    const QString key = pItem->data(csmGroupKeyRole).toString();
+                    if (!key.isEmpty()) {
+                        mpState->expandedServerGroups.insert(key);
+                    }
+                }
+            }
+        }
+        if (auto* pSettings = MudletApp::getQSettings()) {
+            pSettings->setValue(QLatin1String(scmSettingsKey_expandedServers), QStringList(mpState->expandedServerGroups.cbegin(), mpState->expandedServerGroups.cend()));
+        }
+    }
+    applyFilterVisibility();
+    listWidget_profiles->viewport()->update();
+}
+
+void dlgConnectionProfiles::populateServerGroupContextMenu(QMenu& menu, QListWidgetItem* pGroupHeader)
+{
+    if (!pGroupHeader || !listWidget_profiles) {
+        return;
+    }
+    const QString groupKey = pGroupHeader->data(csmGroupKeyRole).toString();
+    const bool collapsed = pGroupHeader->data(csmGroupCollapsedRole).toBool();
+
+    QString primaryProfile;
+    bool anyCollapsedGroup = false;
+    bool anyExpandedGroup = false;
+    const int headerRow = listWidget_profiles->row(pGroupHeader);
+    for (int i = 0, total = listWidget_profiles->count(); i < total; ++i) {
+        const auto* pItem = listWidget_profiles->item(i);
+        if (!pItem || pItem->isHidden()) {
+            continue;
+        }
+        if (static_cast<RowKind>(pItem->data(csmRowKindRole).toInt()) == RowKind::ServerGroupHeader) {
+            if (pItem->data(csmGroupCollapsedRole).toBool()) {
+                anyCollapsedGroup = true;
+            } else {
+                anyExpandedGroup = true;
+            }
+        }
+    }
+    if (headerRow >= 0) {
+        for (int j = headerRow + 1, total = listWidget_profiles->count(); j < total; ++j) {
+            const auto* pChild = listWidget_profiles->item(j);
+            if (!pChild || static_cast<RowKind>(pChild->data(csmRowKindRole).toInt()) != RowKind::Profile || pChild->data(csmGroupKeyRole).toString() != groupKey) {
+                break;
+            }
+            const QString childName = pChild->data(csmNameRole).toString();
+            if (!childName.isEmpty()) {
+                if (primaryProfile.isEmpty() || !pChild->isHidden()) {
+                    primaryProfile = childName;
+                    if (!pChild->isHidden()) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    QString toggleLabel;
+    if (collapsed) {
+        //: Context menu action on a collapsed server group header to show its character profiles
+        toggleLabel = tr("Expand group");
+    } else {
+        //: Context menu action on an expanded server group header to hide its character profiles
+        toggleLabel = tr("Collapse group");
+    }
+    auto* pToggleAct = menu.addAction(toggleLabel, this, [this, groupKey]() {
+        toggleServerGroup(groupKey);
+    });
+    pToggleAct->setObjectName(qsl("connectionGroupMenuToggle"));
+
+    //: Context menu action on a server group header to expand every grouped server stack
+    auto* pExpandAllAct = menu.addAction(tr("Expand all groups"), this, [this]() {
+        setAllServerGroupsExpanded(true);
+    });
+    pExpandAllAct->setObjectName(qsl("connectionGroupMenuExpandAll"));
+    pExpandAllAct->setEnabled(anyCollapsedGroup);
+
+    //: Context menu action on a server group header to collapse every grouped server stack
+    auto* pCollapseAllAct = menu.addAction(tr("Collapse all groups"), this, [this]() {
+        setAllServerGroupsExpanded(false);
+    });
+    pCollapseAllAct->setObjectName(qsl("connectionGroupMenuCollapseAll"));
+    pCollapseAllAct->setEnabled(anyExpandedGroup);
+
+    if (!primaryProfile.isEmpty()) {
+        menu.addSeparator();
+        //: Context menu action on a server group header to create a new character or alt profile on that server
+        auto* pAddAltAct = menu.addAction(tr("Add character / alt\u2026"), this, [this, primaryProfile]() {
+            showAddCharacterAltDialog(primaryProfile);
+        });
+        pAddAltAct->setObjectName(qsl("connectionGroupMenuAddAlt"));
+    }
+
+    menu.addSeparator();
+    if (liveServerStatusEnabled()) {
+        //: Context menu action on a server group header to re-probe all saved servers for fresh online status and ping
+        auto* pLiveAct = menu.addAction(tr("Refresh live status"), this, [this]() {
+            startLiveServerStatusProbes(true);
+        });
+        pLiveAct->setObjectName(qsl("connectionGroupMenuLiveStatus"));
+    } else {
+        //: Context menu action on a server group header to enable live server status and ping badges
+        auto* pLiveAct = menu.addAction(tr("Show live status"), this, [this]() {
+            setLiveServerStatusEnabled(true);
+        });
+        pLiveAct->setObjectName(qsl("connectionGroupMenuLiveStatus"));
+    }
+}
+
 void dlgConnectionProfiles::slot_profileContextMenu(QPoint pos)
 {
-    // If the player right-clicked a specific list row, select a real profile row first and ignore section headers.
+    // If the player right-clicked a specific list row, handle server group headers directly,
+    // select real profile rows, and ignore non-interactive section headers.
     // Right-clicking blank viewport space keeps acting on the currently selected profile (if any).
     if (QListWidgetItem* pClicked = listWidget_profiles->itemAt(pos)) {
-        if (static_cast<RowKind>(pClicked->data(csmRowKindRole).toInt()) != RowKind::Profile) {
+        const auto kind = static_cast<RowKind>(pClicked->data(csmRowKindRole).toInt());
+        if (kind == RowKind::ServerGroupHeader) {
+            QMenu menu;
+            menu.setObjectName(qsl("connectionGroupContextMenu"));
+            populateServerGroupContextMenu(menu, pClicked);
+            menu.setStyleSheet(uiDesign::menuStyleSheet(uiDesign::themeTokens()));
+            uiDesign::letPopupsTakeTheFieldsCorner(&menu);
+            menu.exec(listWidget_profiles->mapToGlobal(pos));
+            return;
+        }
+        if (kind != RowKind::Profile) {
             return;
         }
         if (listWidget_profiles->currentItem() != pClicked) {
@@ -7311,6 +7501,9 @@ void dlgConnectionProfiles::slot_copyProfile()
         }
         if (!pCopiedItems.isEmpty()) {
             auto* pCopiedItem = pCopiedItems.first();
+            if (mpState && mpState->expandServerGroupForItem(pCopiedItem)) {
+                applyFilterVisibility();
+            }
             // A quick copy refills within slot_itemClicked()'s double-click guard of its first pick
             const QScopedValueRollback programmaticSelection(mProgrammaticProfileSelection, true);
             if (listWidget_profiles->currentItem() == pCopiedItem) {
@@ -7402,6 +7595,9 @@ void dlgConnectionProfiles::saveDefaultProfileCopy(const QString& profileName, c
     }
     const auto pCopiedItems = findData(*listWidget_profiles, profileName, csmNameRole);
     if (!pCopiedItems.isEmpty()) {
+        if (mpState && mpState->expandServerGroupForItem(pCopiedItems.first())) {
+            applyFilterVisibility();
+        }
         listWidget_profiles->setCurrentItem(pCopiedItems.first());
     }
 
@@ -7549,6 +7745,9 @@ void dlgConnectionProfiles::finishImport(const MudletWebImport::Result& result)
     fillout_form();
     const auto imported = findData(*listWidget_profiles, result.profiles.constFirst(), csmNameRole);
     if (!imported.isEmpty()) {
+        if (mpState && mpState->expandServerGroupForItem(imported.constFirst())) {
+            applyFilterVisibility();
+        }
         if (listWidget_profiles->currentItem() == imported.constFirst()) {
             slot_itemClicked(imported.constFirst());
         } else {
@@ -8747,10 +8946,6 @@ void dlgConnectionProfiles::populateItemMetadata(QListWidgetItem* pItem, const Q
     pItem->setData(csmLoginRole, login);
     pItem->setData(csmTagsRole, hasFolder ? readProfileTags(profileName) : QStringList());
     pItem->setData(csmArchivedRole, hasFolder && isProfileArchivedOnDisk(profileName));
-    const bool hasNotes = hasFolder && !readProfileData(profileName, qsl("description")).trimmed().isEmpty();
-    const bool hasPassword = hasFolder && profileHasKnownPassword(profileName);
-    pItem->setData(csmHasNotesRole, hasNotes);
-    pItem->setData(csmHasPasswordRole, hasPassword);
     if (mpState && mpState->liveServerStatusEnabled && hasFolder && !host.isEmpty() && !port.isEmpty()) {
         const QString cacheKey = qsl("%1:%2:%3").arg(host.toLower(), port, tls ? qsl("1") : qsl("0"));
         if (const auto it = mpState->liveProbeCache.constFind(cacheKey); it != mpState->liveProbeCache.constEnd() && it->checkedUtc.secsTo(QDateTime::currentDateTimeUtc()) < 300) {
@@ -8995,31 +9190,212 @@ void dlgConnectionProfiles::sortProfileListItems()
             return pHeader;
         };
 
-        auto resolveServerGroup = [](const QString& host, const QString& port, QString& canonicalTitle, QString& displayEndpoint, QString& canonicalIcon) -> QString {
-            const QString h = host.trimmed().toLower();
-            const QString p = port.trimmed();
-            if (h.isEmpty()) {
-                //: Server stack title for saved profiles with no server address configured
-                canonicalTitle = tr("Offline profiles");
-                displayEndpoint.clear();
-                canonicalIcon.clear();
-                return qsl("__offline__");
+        auto normalizedServerHost = [](const QString& rawHost) -> QString {
+            QString h = rawHost.trimmed().toLower();
+            while (h.endsWith(QLatin1Char('.'))) {
+                h.chop(1);
             }
-            for (const auto& game : TGameDetails::scmDefaultGames) {
-                const QString gameHost = game.hostUrl.trimmed().toLower();
-                const bool hostMatches = (h == gameHost) || game.alternateHostUrls.contains(h, Qt::CaseInsensitive);
-                if (hostMatches) {
-                    canonicalTitle = game.name;
-                    const QString usePort = p.isEmpty() ? QString::number(game.port) : p;
-                    displayEndpoint = (usePort.isEmpty() || usePort == qsl("0")) ? game.hostUrl : qsl("%1:%2").arg(game.hostUrl, usePort);
-                    canonicalIcon = game.icon;
-                    return qsl("%1:%2").arg(gameHost, usePort);
+            if (h.startsWith(QLatin1Char('[')) && h.endsWith(QLatin1Char(']')) && h.size() > 2) {
+                h = h.mid(1, h.size() - 2);
+            }
+            return h;
+        };
+
+        auto isLoopbackHost = [](const QString& normalizedHost) -> bool {
+            return normalizedHost == qsl("localhost") || normalizedHost == qsl("127.0.0.1") || normalizedHost == qsl("::1");
+        };
+
+        auto alphanumericFold = [](const QString& text) -> QString {
+            QString out;
+            out.reserve(text.size());
+            for (const QChar ch : text) {
+                if (ch.isLetterOrNumber()) {
+                    out.append(ch.toLower());
                 }
             }
-            canonicalTitle = host.trimmed();
-            displayEndpoint = (p.isEmpty() || p == qsl("0")) ? host.trimmed() : qsl("%1:%2").arg(host.trimmed(), p);
+            return out;
+        };
+
+        auto stripTrailingDigits = [](const QString& text) -> QString {
+            QString s = text.trimmed();
+            while (!s.isEmpty() && s.back().isDigit()) {
+                s.chop(1);
+            }
+            return s.trimmed();
+        };
+
+        auto extractHostStem = [&alphanumericFold](const QString& normalizedHost) -> QString {
+            QStringList parts = normalizedHost.split(QLatin1Char('.'), Qt::SkipEmptyParts);
+            if (parts.isEmpty() || normalizedHost.contains(QLatin1Char(':'))) {
+                return {};
+            }
+            bool allNumeric = true;
+            for (const QString& part : parts) {
+                bool ok = false;
+                part.toInt(&ok);
+                if (!ok) {
+                    allNumeric = false;
+                    break;
+                }
+            }
+            if (allNumeric) {
+                return {};
+            }
+            static const QStringList genericPrefixes{
+                    qsl("www"), qsl("mud"), qsl("play"), qsl("game"), qsl("games"), qsl("login"), qsl("login1"), qsl("server"), qsl("connect"), qsl("mush"), qsl("moo")};
+            while (parts.size() >= 3 && genericPrefixes.contains(parts.first())) {
+                parts.removeFirst();
+            }
+            if (parts.size() >= 2) {
+                return alphanumericFold(parts.at(parts.size() - 2));
+            }
+            return alphanumericFold(parts.first());
+        };
+
+        auto inferMasterGroupTitle =
+                [&alphanumericFold, &stripTrailingDigits, &extractHostStem](const QString& displayHost, const QString& normalizedHost, const QList<QListWidgetItem*>& members) -> QString {
+            QStringList names;
+            names.reserve(members.size());
+            for (const auto* pMember : members) {
+                const QString name = pMember->data(csmNameRole).toString().trimmed();
+                if (!name.isEmpty()) {
+                    names.append(name);
+                }
+            }
+            if (names.isEmpty()) {
+                return displayHost;
+            }
+
+            const QString stem = extractHostStem(normalizedHost);
+            if (!stem.isEmpty()) {
+                QString bestStemMatch;
+                for (const QString& name : names) {
+                    if (name.contains(QLatin1Char('.'))) {
+                        continue;
+                    }
+                    if (alphanumericFold(name) == stem) {
+                        return name;
+                    }
+                    const QString base = stripTrailingDigits(name);
+                    if (bestStemMatch.isEmpty() && !base.isEmpty() && alphanumericFold(base) == stem) {
+                        bestStemMatch = base;
+                    }
+                }
+                if (!bestStemMatch.isEmpty()) {
+                    return bestStemMatch;
+                }
+            }
+
+            QStringList candidateNames;
+            for (const QString& name : names) {
+                if (!name.contains(QLatin1Char('.'))) {
+                    candidateNames.append(name);
+                }
+            }
+            if (candidateNames.size() == 1) {
+                return candidateNames.first();
+            }
+            if (candidateNames.size() >= 2) {
+                QHash<QString, int> baseCounts;
+                QHash<QString, QString> baseSpelling;
+                for (const QString& name : candidateNames) {
+                    const QString base = stripTrailingDigits(name);
+                    if (base.size() < 3) {
+                        continue;
+                    }
+                    const QString key = base.toLower();
+                    ++baseCounts[key];
+                    if (!baseSpelling.contains(key) || name == base) {
+                        baseSpelling.insert(key, base);
+                    }
+                }
+                QString bestBase;
+                int bestBaseCount = 1;
+                for (auto it = baseCounts.cbegin(); it != baseCounts.cend(); ++it) {
+                    if (it.value() < 2) {
+                        continue;
+                    }
+                    const QString& candidate = baseSpelling.value(it.key());
+                    if (it.value() > bestBaseCount || (it.value() == bestBaseCount && candidate.size() > bestBase.size())) {
+                        bestBaseCount = it.value();
+                        bestBase = candidate;
+                    }
+                }
+                if (!bestBase.isEmpty()) {
+                    return bestBase;
+                }
+
+                QHash<QString, int> prefixCounts;
+                QHash<QString, QString> prefixSpelling;
+                for (const QString& name : candidateNames) {
+                    const QStringList words = name.trimmed().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+                    QString running;
+                    for (int w = 0; w < words.size(); ++w) {
+                        running = w == 0 ? words.at(w) : qsl("%1 %2").arg(running, words.at(w));
+                        if (running.size() < 3) {
+                            continue;
+                        }
+                        const QString key = running.toLower();
+                        ++prefixCounts[key];
+                        if (!prefixSpelling.contains(key)) {
+                            prefixSpelling.insert(key, running);
+                        }
+                    }
+                }
+                QString bestPrefix;
+                int bestScore = 0;
+                const int minSupport = qMax(2, static_cast<int>((candidateNames.size() + 1) / 2));
+                for (auto it = prefixCounts.cbegin(); it != prefixCounts.cend(); ++it) {
+                    if (it.value() < minSupport) {
+                        continue;
+                    }
+                    const QString& candidate = prefixSpelling.value(it.key());
+                    const int score = it.value() * 100 + static_cast<int>(candidate.size());
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestPrefix = candidate;
+                    }
+                }
+                if (!bestPrefix.isEmpty()) {
+                    return bestPrefix;
+                }
+            }
+
+            return displayHost;
+        };
+
+        auto resolveServerGroup = [&normalizedServerHost, &isLoopbackHost](
+                                          const QString& host, const QString& port, QString& canonicalTitle, QString& displayHost, QString& normalizedHost, QString& canonicalIcon) -> QString {
+            normalizedHost = normalizedServerHost(host);
+            const QString p = port.trimmed();
+            if (normalizedHost.isEmpty()) {
+                canonicalTitle.clear();
+                displayHost.clear();
+                canonicalIcon.clear();
+                return {};
+            }
+            const bool loopback = isLoopbackHost(normalizedHost);
+            for (const auto& game : TGameDetails::scmDefaultGames) {
+                const QString gameHost = normalizedServerHost(game.hostUrl);
+                if (gameHost.isEmpty()) {
+                    continue;
+                }
+                const bool hostMatches = (normalizedHost == gameHost) || game.alternateHostUrls.contains(normalizedHost, Qt::CaseInsensitive);
+                if (!hostMatches) {
+                    continue;
+                }
+                if (loopback && p != QString::number(game.port)) {
+                    continue;
+                }
+                canonicalTitle = game.name;
+                displayHost = game.hostUrl;
+                canonicalIcon = game.icon;
+                return loopback ? qsl("%1:%2").arg(gameHost, p) : gameHost;
+            }
+            canonicalTitle.clear();
+            displayHost = host.trimmed();
             canonicalIcon.clear();
-            return qsl("%1:%2").arg(h, p);
+            return loopback ? qsl("%1:%2").arg(normalizedHost, p) : normalizedHost;
         };
 
         for (auto* pItem : items) {
@@ -9082,6 +9458,8 @@ void dlgConnectionProfiles::sortProfileListItems()
             {
                 QString key;
                 QString title;
+                QString displayHost;
+                QString normalizedHost;
                 QString endpoint;
                 QString iconPath;
                 QList<QListWidgetItem*> members;
@@ -9090,17 +9468,68 @@ void dlgConnectionProfiles::sortProfileListItems()
             QHash<QString, int> groupIndexByKey;
 
             for (auto* pItem : unpinnedItems) {
+                const QString itemName = pItem->data(csmNameRole).toString();
+                if (itemName == scmSelfTestProfile || pItem->data(scmDraftProfileRole).toBool()) {
+                    groups.append({QString(), itemName, QString(), QString(), QString(), QString(), {pItem}});
+                    continue;
+                }
                 QString canonicalTitle;
-                QString displayEndpoint;
+                QString displayHost;
+                QString normalizedHost;
                 QString canonicalIcon;
-                const QString key = resolveServerGroup(pItem->data(csmHostRole).toString(), pItem->data(csmPortRole).toString(), canonicalTitle, displayEndpoint, canonicalIcon);
+                const QString key = resolveServerGroup(pItem->data(csmHostRole).toString(), pItem->data(csmPortRole).toString(), canonicalTitle, displayHost, normalizedHost, canonicalIcon);
+                if (key.isEmpty()) {
+                    // Profiles without a server address stay standalone rather than merging unrelated offline games
+                    groups.append({QString(), itemName, QString(), QString(), QString(), QString(), {pItem}});
+                    continue;
+                }
                 auto it = groupIndexByKey.constFind(key);
                 if (it == groupIndexByKey.constEnd()) {
                     groupIndexByKey.insert(key, static_cast<int>(groups.size()));
-                    groups.append({key, canonicalTitle, displayEndpoint, canonicalIcon, {pItem}});
+                    groups.append({key, canonicalTitle, displayHost, normalizedHost, QString(), canonicalIcon, {pItem}});
                 } else {
                     groups[*it].members.append(pItem);
                 }
+            }
+
+            for (auto& grp : groups) {
+                if (grp.members.size() < 2) {
+                    continue;
+                }
+                if (grp.title.isEmpty()) {
+                    grp.title = inferMasterGroupTitle(grp.displayHost, grp.normalizedHost, grp.members);
+                }
+                if (grp.iconPath.isEmpty()) {
+                    for (const auto* pChild : grp.members) {
+                        const QString childIcon = pChild->data(csmIconPathRole).toString();
+                        if (!childIcon.isEmpty()) {
+                            grp.iconPath = childIcon;
+                            break;
+                        }
+                    }
+                }
+                QSet<QString> distinctPorts;
+                for (const auto* pChild : grp.members) {
+                    const QString p = pChild->data(csmPortRole).toString().trimmed();
+                    if (!p.isEmpty() && p != qsl("0")) {
+                        distinctPorts.insert(p);
+                    }
+                }
+                grp.endpoint = (distinctPorts.size() == 1) ? qsl("%1:%2").arg(grp.displayHost, *distinctPorts.constBegin()) : grp.displayHost;
+            }
+
+            if (static_cast<MySortMode>(sortMode) == MySortMode::NameAsc) {
+                std::stable_sort(groups.begin(), groups.end(), [&collator](const ServerGroup& a, const ServerGroup& b) {
+                    const QString na = (a.members.size() >= 2) ? a.title : a.members.first()->data(csmNameRole).toString();
+                    const QString nb = (b.members.size() >= 2) ? b.title : b.members.first()->data(csmNameRole).toString();
+                    const bool aSelfTest = (a.members.size() == 1 && na == scmSelfTestProfile);
+                    const bool bSelfTest = (b.members.size() == 1 && nb == scmSelfTestProfile);
+                    if (aSelfTest != bSelfTest) {
+                        return !aSelfTest;
+                    }
+                    const int cmp = collator.compare(na, nb);
+                    return cmp != 0 ? cmp < 0 : na < nb;
+                });
             }
 
             for (const auto& grp : groups) {
@@ -9118,7 +9547,7 @@ void dlgConnectionProfiles::sortProfileListItems()
                     pGroupHeader->setData(csmGroupKeyRole, grp.key);
                     pGroupHeader->setData(csmGroupCountRole, static_cast<int>(grp.members.size()));
                     pGroupHeader->setData(csmGroupHasOpenRole, anyOpen);
-                    pGroupHeader->setData(csmGroupCollapsedRole, mpState->collapsedServerGroups.contains(grp.key));
+                    pGroupHeader->setData(csmGroupCollapsedRole, !mpState->expandedServerGroups.contains(grp.key));
                     pGroupHeader->setData(csmHostRole, grp.endpoint);
                     pGroupHeader->setData(csmIconPathRole, grp.iconPath);
                     pGroupHeader->setFlags(Qt::ItemIsEnabled);
@@ -9151,84 +9580,8 @@ void dlgConnectionProfiles::sortProfileListItems()
             }
         }
     }
-}
 
-bool dlgConnectionProfiles::profileHasKnownPassword(const QString& profileName) const
-{
-    if (profileName.isEmpty()) {
-        return false;
-    }
-    if (!readProfileData(profileName, qsl("password")).isEmpty()) {
-        return true;
-    }
-    if (QFileInfo::exists(qsl("%1/profiles/%2/passwords/character").arg(MudletApp::credentialFilesRoot(), profileName))) {
-        return true;
-    }
-    if (auto* pSettings = MudletApp::getQSettings()) {
-        if (!pSettings->value(qsl("profiles/%1/password").arg(profileName)).toString().isEmpty()) {
-            return true;
-        }
-    }
-    return mpState && mpState->knownKeychainPasswordProfiles.contains(removalKey(profileName));
-}
-
-void dlgConnectionProfiles::setKnownKeychainPassword(const QString& profileName, const bool hasPassword)
-{
-    if (!mpState || profileName.isEmpty()) {
-        return;
-    }
-    const QString key = removalKey(profileName);
-    const bool changed = hasPassword ? !mpState->knownKeychainPasswordProfiles.contains(key) : mpState->knownKeychainPasswordProfiles.contains(key);
-    if (changed) {
-        if (hasPassword) {
-            mpState->knownKeychainPasswordProfiles.insert(key);
-        } else {
-            mpState->knownKeychainPasswordProfiles.remove(key);
-        }
-        if (auto* pSettings = MudletApp::getQSettings()) {
-            QStringList persisted(mpState->knownKeychainPasswordProfiles.cbegin(), mpState->knownKeychainPasswordProfiles.cend());
-            persisted.sort();
-            if (persisted.isEmpty()) {
-                pSettings->remove(QLatin1String(scmSettingsKey_keychainPasswordProfiles));
-            } else {
-                pSettings->setValue(QLatin1String(scmSettingsKey_keychainPasswordProfiles), persisted);
-            }
-        }
-    }
-    refreshProfileFilterFlags(profileName);
-}
-
-void dlgConnectionProfiles::refreshProfileFilterFlags(const QString& profileName)
-{
-    if (profileName.isEmpty() || !listWidget_profiles) {
-        return;
-    }
-    const auto pItems = findData(*listWidget_profiles, profileName, csmNameRole);
-    if (pItems.isEmpty()) {
-        return;
-    }
-    const QString folder = profileFolderPath(MudletApp::getMudletPath(enums::profilesPath), profileName);
-    const bool hasFolder = !folder.isEmpty() && QDir(folder).exists();
-    const bool hasNotes = hasFolder && !readProfileData(profileName, qsl("description")).trimmed().isEmpty();
-    const bool hasPassword = hasFolder && profileHasKnownPassword(profileName);
-    bool changed = false;
-    for (QListWidgetItem* pItem : pItems) {
-        if (static_cast<RowKind>(pItem->data(csmRowKindRole).toInt()) != RowKind::Profile) {
-            continue;
-        }
-        if (pItem->data(csmHasNotesRole).toBool() != hasNotes) {
-            pItem->setData(csmHasNotesRole, hasNotes);
-            changed = true;
-        }
-        if (pItem->data(csmHasPasswordRole).toBool() != hasPassword) {
-            pItem->setData(csmHasPasswordRole, hasPassword);
-            changed = true;
-        }
-    }
-    if (changed) {
-        updateQuickFiltersVisibility();
-        applyFilterVisibility();
-    }
+    updateGroupHeaderLiveStatus();
 }
 
 void dlgConnectionProfiles::updateQuickFiltersVisibility()
@@ -9240,8 +9593,6 @@ void dlgConnectionProfiles::updateQuickFiltersVisibility()
     int pinnedCount = 0;
     int openCount = 0;
     int savedProfilesCount = 0;
-    int notesCount = 0;
-    int passwordCount = 0;
     int recentWeekCount = 0;
     const QDateTime nowDt = QDateTime::currentDateTime();
     if (showingOnlyMyProfiles()) {
@@ -9258,12 +9609,6 @@ void dlgConnectionProfiles::updateQuickFiltersVisibility()
             }
             if (pItem->data(csmIsOpenRole).toBool()) {
                 ++openCount;
-            }
-            if (pItem->data(csmHasNotesRole).toBool()) {
-                ++notesCount;
-            }
-            if (pItem->data(csmHasPasswordRole).toBool()) {
-                ++passwordCount;
             }
             if (const QDateTime played = pItem->data(csmLastPlayedRole).toDateTime(); played.isValid() && played.daysTo(nowDt) <= 7) {
                 ++recentWeekCount;
@@ -9303,26 +9648,6 @@ void dlgConnectionProfiles::updateQuickFiltersVisibility()
         }
     }
 
-    const bool showNotesChip = showingOnlyMyProfiles() && (notesCount > 0 || mpState->filterHasNotes);
-    if (mpState->pNotesFilterChip) {
-        mpState->pNotesFilterChip->setVisible(showNotesChip);
-        if (!showNotesChip && mpState->filterHasNotes) {
-            const QSignalBlocker blocker(mpState->pNotesFilterChip);
-            mpState->pNotesFilterChip->setChecked(false);
-            mpState->filterHasNotes = false;
-        }
-    }
-
-    const bool showPasswordChip = showingOnlyMyProfiles() && (passwordCount > 0 || mpState->filterHasPassword);
-    if (mpState->pPasswordFilterChip) {
-        mpState->pPasswordFilterChip->setVisible(showPasswordChip);
-        if (!showPasswordChip && mpState->filterHasPassword) {
-            const QSignalBlocker blocker(mpState->pPasswordFilterChip);
-            mpState->pPasswordFilterChip->setChecked(false);
-            mpState->filterHasPassword = false;
-        }
-    }
-
     const bool showRecentWeekChip = showingOnlyMyProfiles() && (recentWeekCount > 0 || mpState->filterPlayedThisWeek);
     if (mpState->pRecentWeekFilterChip) {
         mpState->pRecentWeekFilterChip->setVisible(showRecentWeekChip);
@@ -9344,7 +9669,7 @@ void dlgConnectionProfiles::updateQuickFiltersVisibility()
     }
 
     const bool showCount = mpState->pSearchCountLabel && hasActiveFilters();
-    mpQuickFiltersBar->setVisible(showPinnedChip || showOpenChip || showNotesChip || showPasswordChip || showRecentWeekChip || showGroupChip || showLiveChip || showCount);
+    mpQuickFiltersBar->setVisible(showPinnedChip || showOpenChip || showRecentWeekChip || showGroupChip || showLiveChip || showCount);
 
     // Auto-surface clickable #Tag (N) filter chips above My profiles only when personal tags are in use
     if (mpState->pMyTagsFilterBar && mpState->pMyTagsFilterLayout) {
@@ -9824,6 +10149,9 @@ bool dlgConnectionProfiles::createCharacterAltProfile(const QString& sourceProfi
 
     const auto items = findData(*listWidget_profiles, trimmedName, csmNameRole);
     if (!items.isEmpty()) {
+        if (mpState && mpState->expandServerGroupForItem(items.first())) {
+            applyFilterVisibility();
+        }
         listWidget_profiles->setCurrentItem(items.first());
         slot_itemClicked(items.first());
     }
@@ -10294,6 +10622,93 @@ void dlgConnectionProfiles::showRestoreBackupSnapshotDialog(const QString& profi
     }
 }
 
+void dlgConnectionProfiles::cancelLiveServerStatusProbes()
+{
+    if (!mpState) {
+        return;
+    }
+    ++mpState->liveProbeGeneration;
+    mpState->liveProbeQueue.clear();
+    auto active = std::move(mpState->activeLiveProbes);
+    mpState->activeLiveProbes.clear();
+    for (const auto& probe : active) {
+        if (probe->timer) {
+            probe->timer->stop();
+            probe->timer->deleteLater();
+            probe->timer = nullptr;
+        }
+        if (probe->socket) {
+            probe->socket->disconnect(this);
+            probe->socket->abort();
+            probe->socket->deleteLater();
+            probe->socket = nullptr;
+        }
+    }
+}
+
+void dlgConnectionProfiles::updateGroupHeaderLiveStatus()
+{
+    if (!listWidget_profiles) {
+        return;
+    }
+    const bool enabled = mpState && mpState->liveServerStatusEnabled;
+    for (int i = 0, total = listWidget_profiles->count(); i < total; ++i) {
+        auto* pGroupHeader = listWidget_profiles->item(i);
+        if (!pGroupHeader || static_cast<RowKind>(pGroupHeader->data(csmRowKindRole).toInt()) != RowKind::ServerGroupHeader) {
+            continue;
+        }
+        if (!enabled) {
+            pGroupHeader->setData(csmLiveReachStateRole, 0);
+            pGroupHeader->setData(csmLiveLatencyMsRole, 0);
+            continue;
+        }
+        const QString key = pGroupHeader->data(csmGroupKeyRole).toString();
+        bool anyOnline = false;
+        bool anyOffline = false;
+        bool anyPendingProbe = false;
+        bool anyOpen = false;
+        int bestLatencyMs = 0;
+
+        for (int j = i + 1; j < total; ++j) {
+            const auto* pChild = listWidget_profiles->item(j);
+            if (!pChild || static_cast<RowKind>(pChild->data(csmRowKindRole).toInt()) != RowKind::Profile || pChild->data(csmGroupKeyRole).toString() != key) {
+                break;
+            }
+            if (pChild->data(csmIsOpenRole).toBool()) {
+                anyOpen = true;
+            }
+            const int childState = pChild->data(csmLiveReachStateRole).toInt();
+            const int childLatency = pChild->data(csmLiveLatencyMsRole).toInt();
+            if (childState == 1) {
+                anyOnline = true;
+                if (childLatency > 0 && (bestLatencyMs == 0 || childLatency < bestLatencyMs)) {
+                    bestLatencyMs = childLatency;
+                }
+            } else if (childState < 0) {
+                anyOffline = true;
+            } else if (pChild->data(csmHasSavedFolderRole).toBool() && !pChild->data(csmIsOpenRole).toBool()) {
+                const QString host = pChild->data(csmHostRole).toString().trimmed();
+                bool portOk = false;
+                const int portInt = pChild->data(csmPortRole).toString().trimmed().toInt(&portOk);
+                if (!host.isEmpty() && portOk && portInt > 0 && portInt <= 65535) {
+                    anyPendingProbe = true;
+                }
+            }
+        }
+
+        if (anyOnline) {
+            pGroupHeader->setData(csmLiveReachStateRole, 1);
+            pGroupHeader->setData(csmLiveLatencyMsRole, bestLatencyMs);
+        } else if (anyOffline && !anyPendingProbe && !anyOpen) {
+            pGroupHeader->setData(csmLiveReachStateRole, -1);
+            pGroupHeader->setData(csmLiveLatencyMsRole, 0);
+        } else {
+            pGroupHeader->setData(csmLiveReachStateRole, 0);
+            pGroupHeader->setData(csmLiveLatencyMsRole, 0);
+        }
+    }
+}
+
 void dlgConnectionProfiles::setLiveServerStatusEnabled(const bool enabled)
 {
     if (!mpState) {
@@ -10308,16 +10723,7 @@ void dlgConnectionProfiles::setLiveServerStatusEnabled(const bool enabled)
         pSettings->setValue(QLatin1String(scmSettingsKey_liveServerStatus), enabled);
     }
     if (!enabled) {
-        mpState->liveProbeQueue.clear();
-        if (mpState->pLiveProbeTimer) {
-            mpState->pLiveProbeTimer->stop();
-        }
-        if (mpState->pLiveProbeSocket) {
-            mpState->pLiveProbeSocket->abort();
-            mpState->pLiveProbeSocket->deleteLater();
-            mpState->pLiveProbeSocket = nullptr;
-        }
-        mpState->liveProbeRunning = false;
+        cancelLiveServerStatusProbes();
         for (int i = 0, total = listWidget_profiles->count(); i < total; ++i) {
             if (auto* pItem = listWidget_profiles->item(i)) {
                 pItem->setData(csmLiveReachStateRole, 0);
@@ -10340,8 +10746,15 @@ void dlgConnectionProfiles::startLiveServerStatusProbes(const bool forceRefresh)
     if (!mpState || !mpState->liveServerStatusEnabled || !showingOnlyMyProfiles()) {
         return;
     }
+    if (forceRefresh) {
+        cancelLiveServerStatusProbes();
+    }
+
     const QDateTime nowUtc = QDateTime::currentDateTimeUtc();
     QSet<QString> queuedKeys;
+    for (const auto& active : mpState->activeLiveProbes) {
+        queuedKeys.insert(active->cacheKey);
+    }
     mpState->liveProbeQueue.clear();
 
     for (int i = 0, total = listWidget_profiles->count(); i < total; ++i) {
@@ -10369,114 +10782,119 @@ void dlgConnectionProfiles::startLiveServerStatusProbes(const bool forceRefresh)
             mpState->liveProbeQueue.append({cacheKey, host, static_cast<quint16>(portInt), tls});
         }
     }
+    updateGroupHeaderLiveStatus();
     listWidget_profiles->viewport()->update();
 
-    if (mpState->liveProbeQueue.isEmpty() || mpState->liveProbeRunning) {
+    if (mpState->liveProbeQueue.isEmpty()) {
         return;
     }
 
-    mpState->runNextLiveProbeFn = [this]() {
-        if (!mpState || !mpState->liveServerStatusEnabled || mpState->liveProbeQueue.isEmpty()) {
-            if (mpState) {
-                mpState->liveProbeRunning = false;
-            }
-            return;
-        }
-        mpState->liveProbeRunning = true;
-        const auto target = mpState->liveProbeQueue.takeFirst();
-        if (mpState->pLiveProbeSocket) {
-            mpState->pLiveProbeSocket->abort();
-            mpState->pLiveProbeSocket->deleteLater();
-            mpState->pLiveProbeSocket = nullptr;
-        }
-        if (!mpState->pLiveProbeTimer) {
-            mpState->pLiveProbeTimer = new QTimer(this);
-            mpState->pLiveProbeTimer->setSingleShot(true);
-        }
-        mpState->pLiveProbeTimer->disconnect(this);
+    constexpr int scmMaxConcurrentLiveProbes = 6;
+    mpState->pumpLiveProbesFn = [this]() {
+        while (mpState && mpState->liveServerStatusEnabled && !mpState->liveProbeQueue.isEmpty() && mpState->activeLiveProbes.size() < scmMaxConcurrentLiveProbes) {
+            const auto target = mpState->liveProbeQueue.takeFirst();
+            const quint64 generation = mpState->liveProbeGeneration;
+            auto probe = std::make_shared<RedesignState::ActiveLiveProbe>();
+            probe->cacheKey = target.cacheKey;
+            probe->timer = new QTimer(this);
+            probe->timer->setSingleShot(true);
+            mpState->activeLiveProbes.append(probe);
 
-        auto finishTarget = [this, key = target.cacheKey](const int state, const int ms) {
-            if (!mpState) {
-                return;
-            }
-            if (mpState->pLiveProbeTimer) {
-                mpState->pLiveProbeTimer->stop();
-            }
-            if (mpState->pLiveProbeSocket) {
-                mpState->pLiveProbeSocket->disconnect(this);
-                mpState->pLiveProbeSocket->abort();
-                mpState->pLiveProbeSocket->deleteLater();
-                mpState->pLiveProbeSocket = nullptr;
-            }
-            mpState->liveProbeCache.insert(key, {state, ms, QDateTime::currentDateTimeUtc()});
-            for (int i = 0, total = listWidget_profiles->count(); i < total; ++i) {
-                auto* pItem = listWidget_profiles->item(i);
-                if (!pItem || static_cast<RowKind>(pItem->data(csmRowKindRole).toInt()) != RowKind::Profile) {
-                    continue;
+            auto finished = std::make_shared<bool>(false);
+            auto finishTarget = [this, probe, finished, generation](const int state, const int ms) {
+                if (*finished) {
+                    return;
                 }
-                const QString itemKey =
-                        qsl("%1:%2:%3")
-                                .arg(pItem->data(csmHostRole).toString().trimmed().toLower(), pItem->data(csmPortRole).toString().trimmed(), pItem->data(csmTlsRole).toBool() ? qsl("1") : qsl("0"));
-                if (itemKey == key) {
-                    pItem->setData(csmLiveReachStateRole, state);
-                    pItem->setData(csmLiveLatencyMsRole, ms);
+                *finished = true;
+                if (probe->timer) {
+                    probe->timer->stop();
+                    probe->timer->deleteLater();
+                    probe->timer = nullptr;
                 }
-            }
-            listWidget_profiles->viewport()->update();
-            QTimer::singleShot(40, this, [this]() {
-                if (mpState && mpState->runNextLiveProbeFn) {
-                    mpState->runNextLiveProbeFn();
+                if (probe->socket) {
+                    probe->socket->disconnect(this);
+                    probe->socket->abort();
+                    probe->socket->deleteLater();
+                    probe->socket = nullptr;
                 }
+                if (!mpState || mpState->liveProbeGeneration != generation) {
+                    return;
+                }
+                mpState->activeLiveProbes.removeOne(probe);
+                mpState->liveProbeCache.insert(probe->cacheKey, {state, ms, QDateTime::currentDateTimeUtc()});
+                for (int i = 0, total = listWidget_profiles->count(); i < total; ++i) {
+                    auto* pItem = listWidget_profiles->item(i);
+                    if (!pItem || static_cast<RowKind>(pItem->data(csmRowKindRole).toInt()) != RowKind::Profile) {
+                        continue;
+                    }
+                    bool itemPortOk = false;
+                    const int itemPortInt = pItem->data(csmPortRole).toString().trimmed().toInt(&itemPortOk);
+                    if (!itemPortOk || itemPortInt <= 0 || itemPortInt > 65535) {
+                        continue;
+                    }
+                    const QString itemKey = qsl("%1:%2:%3").arg(pItem->data(csmHostRole).toString().trimmed().toLower()).arg(itemPortInt).arg(pItem->data(csmTlsRole).toBool() ? qsl("1") : qsl("0"));
+                    if (itemKey == probe->cacheKey) {
+                        pItem->setData(csmLiveReachStateRole, state);
+                        pItem->setData(csmLiveLatencyMsRole, ms);
+                    }
+                }
+                updateGroupHeaderLiveStatus();
+                listWidget_profiles->viewport()->update();
+                QTimer::singleShot(10, this, [this, generation]() {
+                    if (mpState && mpState->liveProbeGeneration == generation && mpState->pumpLiveProbesFn) {
+                        mpState->pumpLiveProbesFn();
+                    }
+                });
+            };
+
+            probe->elapsed.restart();
+            connect(probe->timer, &QTimer::timeout, this, [finishTarget]() {
+                finishTarget(-1, 0);
             });
-        };
+            probe->timer->start(2500);
 
-        mpState->liveProbeElapsed.restart();
-        connect(mpState->pLiveProbeTimer, &QTimer::timeout, this, [finishTarget]() {
-            finishTarget(-1, 0);
-        });
-        mpState->pLiveProbeTimer->start(2500);
-
-        if (target.tls) {
+            if (target.tls) {
 #if !defined(QT_NO_SSL)
-            if (QSslSocket::supportsSsl()) {
-                auto* pSsl = new QSslSocket(this);
-                mpState->pLiveProbeSocket = pSsl;
-                connect(pSsl, &QSslSocket::encrypted, this, [this, finishTarget]() {
-                    const int ms = qMax(1, static_cast<int>(mpState ? mpState->liveProbeElapsed.elapsed() : 1));
+                if (QSslSocket::supportsSsl()) {
+                    auto* pSsl = new QSslSocket(this);
+                    probe->socket = pSsl;
+                    connect(pSsl, &QSslSocket::encrypted, this, [probe, finishTarget]() {
+                        const int ms = qMax(1, static_cast<int>(probe->elapsed.elapsed()));
+                        finishTarget(1, ms);
+                    });
+                    connect(pSsl, &QSslSocket::sslErrors, this, [pSsl](const QList<QSslError>&) {
+                        pSsl->ignoreSslErrors();
+                    });
+                    connect(pSsl, &QAbstractSocket::errorOccurred, this, [finishTarget](QAbstractSocket::SocketError) {
+                        finishTarget(-1, 0);
+                    });
+                    pSsl->connectToHostEncrypted(target.host, target.port);
+                } else {
+                    finishTarget(-1, 0);
+                }
+#else
+                finishTarget(-1, 0);
+#endif
+            } else {
+                auto* pTcp = new QTcpSocket(this);
+                probe->socket = pTcp;
+                connect(pTcp, &QTcpSocket::connected, this, [probe, finishTarget]() {
+                    const int ms = qMax(1, static_cast<int>(probe->elapsed.elapsed()));
                     finishTarget(1, ms);
                 });
-                connect(pSsl, &QSslSocket::sslErrors, this, [pSsl](const QList<QSslError>&) {
-                    pSsl->ignoreSslErrors();
-                });
-                connect(pSsl, &QAbstractSocket::errorOccurred, this, [finishTarget](QAbstractSocket::SocketError) {
+                connect(pTcp, &QAbstractSocket::errorOccurred, this, [finishTarget](QAbstractSocket::SocketError) {
                     finishTarget(-1, 0);
                 });
-                pSsl->connectToHostEncrypted(target.host, target.port);
-            } else {
-                finishTarget(-1, 0);
+                pTcp->connectToHost(target.host, target.port);
             }
-#else
-            finishTarget(-1, 0);
-#endif
-        } else {
-            auto* pTcp = new QTcpSocket(this);
-            mpState->pLiveProbeSocket = pTcp;
-            connect(pTcp, &QTcpSocket::connected, this, [this, finishTarget]() {
-                const int ms = qMax(1, static_cast<int>(mpState ? mpState->liveProbeElapsed.elapsed() : 1));
-                finishTarget(1, ms);
-            });
-            connect(pTcp, &QAbstractSocket::errorOccurred, this, [finishTarget](QAbstractSocket::SocketError) {
-                finishTarget(-1, 0);
-            });
-            pTcp->connectToHost(target.host, target.port);
         }
     };
-    mpState->runNextLiveProbeFn();
+    mpState->pumpLiveProbesFn();
 }
 
 bool dlgConnectionProfiles::hasActiveFilters() const
 {
-    return !searchQuery().isEmpty() || mFilterPinnedOnly || (mpState && (mpState->filterOpenOnly || mpState->filterHasNotes || mpState->filterHasPassword || mpState->filterPlayedThisWeek))
+    return !searchQuery().isEmpty() || mFilterPinnedOnly || (mpState && (mpState->filterOpenOnly || mpState->filterPlayedThisWeek))
            || (showingOnlyMyProfiles() && mpState && !mpState->activeMyTags.isEmpty()) || (!showingOnlyMyProfiles() && mpState && mpState->hasDiscoverFacets());
 }
 
@@ -10498,15 +10916,13 @@ void dlgConnectionProfiles::clearAllFilters()
     }
     mFilterPinnedOnly = false;
     if (mpState) {
-        for (QToolButton* pChip : {mpState->pOpenFilterChip, mpState->pNotesFilterChip, mpState->pPasswordFilterChip, mpState->pRecentWeekFilterChip}) {
+        for (QToolButton* pChip : {mpState->pOpenFilterChip, mpState->pRecentWeekFilterChip}) {
             if (pChip) {
                 const QSignalBlocker blocker(pChip);
                 pChip->setChecked(false);
             }
         }
         mpState->filterOpenOnly = false;
-        mpState->filterHasNotes = false;
-        mpState->filterHasPassword = false;
         mpState->filterPlayedThisWeek = false;
         mpState->activeMyTags.clear();
         for (const auto& entry : mpState->myTagFilterChips) {
@@ -10723,12 +11139,6 @@ void dlgConnectionProfiles::applyFilterVisibility()
         if (visible && mpState->filterOpenOnly && !pItem->data(csmIsOpenRole).toBool()) {
             visible = false;
         }
-        if (visible && mpState->filterHasNotes && !pItem->data(csmHasNotesRole).toBool()) {
-            visible = false;
-        }
-        if (visible && mpState->filterHasPassword && !pItem->data(csmHasPasswordRole).toBool()) {
-            visible = false;
-        }
         if (visible && mpState->filterPlayedThisWeek) {
             const QDateTime played = pItem->data(csmLastPlayedRole).toDateTime();
             if (!played.isValid() || played.daysTo(QDateTime::currentDateTime()) > 7) {
@@ -10802,9 +11212,19 @@ void dlgConnectionProfiles::applyFilterVisibility()
     }
 
     const bool cardsMode = mpState && mpState->currentDensity == 2;
+    if (!filtering) {
+        mpState->collapsedDuringFilter.clear();
+        mpState->archivedCollapsedDuringFilter = false;
+        mpState->lastFilterSearchQuery.clear();
+    } else if (foldedQuery != mpState->lastFilterSearchQuery) {
+        mpState->collapsedDuringFilter.clear();
+        mpState->archivedCollapsedDuringFilter = false;
+        mpState->lastFilterSearchQuery = foldedQuery;
+    }
 
-    // Handle collapsible server groups: hide empty groups, respect persisted collapse when unfiltered,
-    // and auto-expand collapsed groups whenever a child matches the active search/filter.
+    // Handle collapsible server groups: hide empty groups, collapse by default unless persisted expanded,
+    // and auto-expand collapsed groups whenever a child or the master group title matches search/filter
+    // while still letting the user collapse/expand individual groups during an active filter.
     // In Visual Cards mode, flatten group headers so the card grid flows uniformly.
     for (int i = 0, total = listWidget_profiles->count(); i < total; ++i) {
         auto* pGroupHeader = listWidget_profiles->item(i);
@@ -10812,18 +11232,45 @@ void dlgConnectionProfiles::applyFilterVisibility()
             continue;
         }
         const QString key = pGroupHeader->data(csmGroupKeyRole).toString();
+        const bool headerMatchesSearch =
+                !foldedQuery.isEmpty() && (pGroupHeader->text().contains(foldedQuery, Qt::CaseInsensitive) || uiDesign::foldForSearch(pGroupHeader->text()).contains(foldedQuery, Qt::CaseInsensitive));
+        int totalChildren = 0;
         int matchingChildren = 0;
         for (int j = i + 1; j < total; ++j) {
             auto* pChild = listWidget_profiles->item(j);
             if (static_cast<RowKind>(pChild->data(csmRowKindRole).toInt()) != RowKind::Profile || pChild->data(csmGroupKeyRole).toString() != key) {
                 break;
             }
+            ++totalChildren;
+            if (pChild->isHidden() && headerMatchesSearch) {
+                bool passesNonSearchFilters = (!mFilterPinnedOnly || pChild->data(csmPinnedRole).toBool()) && (!mpState->filterOpenOnly || pChild->data(csmIsOpenRole).toBool());
+                if (passesNonSearchFilters && mpState->filterPlayedThisWeek) {
+                    const QDateTime played = pChild->data(csmLastPlayedRole).toDateTime();
+                    if (!played.isValid() || played.daysTo(QDateTime::currentDateTime()) > 7) {
+                        passesNonSearchFilters = false;
+                    }
+                }
+                if (passesNonSearchFilters && showingOnlyMyProfiles() && !mpState->activeMyTags.isEmpty()) {
+                    const QStringList itemTags = pChild->data(csmTagsRole).toStringList();
+                    for (const QString& reqTag : mpState->activeMyTags) {
+                        if (!itemTags.contains(reqTag, Qt::CaseInsensitive)) {
+                            passesNonSearchFilters = false;
+                            break;
+                        }
+                    }
+                }
+                if (passesNonSearchFilters) {
+                    pChild->setHidden(false);
+                    ++visibleProfiles;
+                }
+            }
             if (!pChild->isHidden()) {
                 ++matchingChildren;
             }
         }
+        pGroupHeader->setData(csmGroupCountRole, filtering ? matchingChildren : totalChildren);
         pGroupHeader->setHidden(cardsMode || matchingChildren == 0);
-        const bool effectiveCollapsed = !cardsMode && !filtering && mpState->collapsedServerGroups.contains(key);
+        const bool effectiveCollapsed = !cardsMode && (filtering ? mpState->collapsedDuringFilter.contains(key) : !mpState->expandedServerGroups.contains(key));
         pGroupHeader->setData(csmGroupCollapsedRole, effectiveCollapsed);
         if (effectiveCollapsed) {
             for (int j = i + 1; j < total; ++j) {
@@ -10854,7 +11301,7 @@ void dlgConnectionProfiles::applyFilterVisibility()
             }
         }
         pArchHeader->setHidden(cardsMode || matchingArchived == 0);
-        const bool effectiveCollapsed = !filtering && mpState->archivedSectionCollapsed;
+        const bool effectiveCollapsed = filtering ? mpState->archivedCollapsedDuringFilter : mpState->archivedSectionCollapsed;
         pArchHeader->setData(csmGroupCollapsedRole, effectiveCollapsed);
         if (effectiveCollapsed) {
             for (int j = i + 1; j < total; ++j) {
@@ -10960,7 +11407,9 @@ void dlgConnectionProfiles::applyFilterVisibility()
     }
 
     auto* pCurrent = listWidget_profiles->currentItem();
-    if (firstVisibleRow >= 0 && ((pCurrent && pCurrent->isHidden()) || (filtering && !pCurrent))) {
+    const bool foldedInsideGroup = pCurrent && pCurrent->data(csmIndentedChildRole).toBool() && !pCurrent->data(csmArchivedRole).toBool()
+                                   && (!filtering || mpState->collapsedDuringFilter.contains(pCurrent->data(csmGroupKeyRole).toString()));
+    if (firstVisibleRow >= 0 && ((pCurrent && pCurrent->isHidden() && !foldedInsideGroup) || (filtering && !pCurrent))) {
         listWidget_profiles->setCurrentRow(firstVisibleRow);
     }
 }
@@ -11277,9 +11726,6 @@ void dlgConnectionProfiles::slot_loadPasswordAsync()
                     // only the missing keychain service it reports on every read
                     readFailed = readFailed || outcome == CredentialManager::ReadOutcome::Unavailable;
 #endif
-                    if (outcome == CredentialManager::ReadOutcome::NothingStored) {
-                        setKnownKeychainPassword(profile_name, false);
-                    }
                     passwordRetrieved(profile_name, success, retrievedPassword, errorMessage, readFailed);
 
                     credManager->deleteLater();
@@ -11302,9 +11748,6 @@ void dlgConnectionProfiles::slot_loadPasswordAsync()
 
 void dlgConnectionProfiles::passwordRetrieved(const QString& profileName, bool success, const QString& password, const QString& errorMessage, bool readFailed)
 {
-    if (success) {
-        setKnownKeychainPassword(profileName, !password.isEmpty());
-    }
     const bool profileStillSelected = listWidget_profiles->currentItem() && listWidget_profiles->currentItem()->data(csmNameRole).toString() == profileName;
     bool passwordUnreadable = false;
 
@@ -11390,9 +11833,6 @@ void dlgConnectionProfiles::passwordArrivedLate(const QString& profileName, bool
     // encrypted file's copy answered at the deadline, which a keychain write leaves older
     const bool profileStillSelected = listWidget_profiles->currentItem() && listWidget_profiles->currentItem()->data(csmNameRole).toString() == profileName;
     const bool typedInMeantime = character_password_entry->isModified() && !character_password_entry->text().isEmpty();
-    if (!password.isEmpty()) {
-        setKnownKeychainPassword(profileName, true);
-    }
     if (!password.isEmpty() && profileStillSelected && !typedInMeantime) {
         const QSignalBlocker blocker(character_password_entry);
         character_password_entry->setText(password);
