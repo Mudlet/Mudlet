@@ -384,7 +384,7 @@ jobs:
 
     - name: Build Mudlet
       id: build
-      uses: lukka/run-cmake@v10.9
+      uses: lukka/run-cmake@v10.10
       with:
         configurePreset: ${{ runner.os == 'macOS' && 'ci-macos' || 'ci-linux' }}
         buildPreset: ${{ runner.os == 'macOS' && 'ci-macos' || 'ci-linux' }}

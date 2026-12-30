@@ -1051,6 +1051,57 @@ private slots:
         QCOMPARE(mpEditor->mpSourceEditorEdbeeDocument->text(), qsl("alpha delta gamma delta\n"));
     }
 
+    // edbee reads the character before the caret when moving by word, so a caret
+    // left past the end of the text crashes it
+    void test_undoOfAScriptReplaceReselectsTheMatch_data()
+    {
+        QTest::addColumn<QString>("commandBeforeUndo");
+
+        QTest::newRow("straight after replacing") << QString();
+        QTest::newRow("after moving to the end") << qsl("goto_eof");
+    }
+
+    void test_undoOfAScriptReplaceReselectsTheMatch()
+    {
+        QFETCH(QString, commandBeforeUndo);
+
+        const QString script = mpEditor->mpSourceEditorEdbeeDocument->text();
+        auto restore = qScopeGuard([this, script]() {
+            mpEditor->mpSourceEditorEdbeeDocument->setText(script);
+            mpEditor->mpSourceEditorFindArea->lineEdit_findText->clear();
+            mpEditor->mpSourceEditorFindArea->lineEdit_replaceText->clear();
+        });
+
+        const QString before = qsl("local a = foo");
+        const QString replacement = qsl("foooooooooooooooooooooo");
+        const QString after = qsl("local a = ") + replacement;
+        mpEditor->mpSourceEditorEdbeeDocument->setText(before);
+        mpEditor->mpSourceEditorFindArea->lineEdit_findText->setText(qsl("foo"));
+        mpEditor->mpSourceEditorFindArea->lineEdit_replaceText->setText(replacement);
+        auto* controller = mpEditor->mpSourceEditorEdbee->controller();
+        edbee::TextRangeSet* selection = controller->textSelection();
+        selection->clear();
+        selection->addRange(10, 13);
+
+        mpEditor->slot_sourceReplace();
+        QCOMPARE(mpEditor->mpSourceEditorEdbeeDocument->text(), after);
+        QCOMPARE(selection->range(0).min(), size_t{10});
+        QCOMPARE(selection->range(0).max(), size_t{10} + replacement.size());
+
+        if (!commandBeforeUndo.isEmpty()) {
+            controller->executeCommand(commandBeforeUndo);
+        }
+        controller->undo();
+        QCOMPARE(mpEditor->mpSourceEditorEdbeeDocument->text(), before);
+        QCOMPARE(selection->range(0).min(), size_t{10});
+        QCOMPARE(selection->range(0).max(), size_t{13});
+
+        controller->redo();
+        QCOMPARE(mpEditor->mpSourceEditorEdbeeDocument->text(), after);
+        QCOMPARE(selection->range(0).min(), size_t{10});
+        QCOMPARE(selection->range(0).max(), size_t{10} + replacement.size());
+    }
+
     void test_aSearchThatLeftVariablesOutOffersToSearchThemToo()
     {
         mpEditor->slot_showScripts();

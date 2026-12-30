@@ -2509,6 +2509,39 @@ describe("Tests Other.lua functions", function()
       end
     end)
 
+    it("reads and changes the alpha of the map's see-through colours, leaving the colours alone", function()
+      local names = { "mapBackground", "mapGrid", "mapLowerLevel", "mapUpperLevel", "mapPlayerRoomOuter", "mapPlayerRoomInner" }
+      for index, name in ipairs(names) do
+        local alphaKey, colorKey = name .. "Alpha", name .. "Color"
+        snapshot(alphaKey)
+        snapshot(colorKey)
+        assert.is_true(setConfig(colorKey, "#12ab34"))
+        for _, alpha in ipairs({ 0, 255, 50 + index }) do
+          assert.is_true(setConfig(alphaKey, alpha))
+          assert.equals(alpha, getConfig(alphaKey))
+        end
+        assert.equals("#12ab34", getConfig(colorKey))
+        assert.is_true(setConfig(colorKey, "#56cd78"))
+        assert.equals(50 + index, getConfig(alphaKey))
+        for _, bad in ipairs({ -1, 256 }) do
+          local ok, message = setConfig(alphaKey, bad)
+          assert.is_nil(ok)
+          assert.truthy(message:find("0-255", 1, true))
+        end
+        assert.equals(50 + index, getConfig(alphaKey))
+      end
+      -- each key reached its own colour, and the older function reads the same alpha
+      for index, name in ipairs(names) do
+        assert.equals(50 + index, getConfig(name .. "Alpha"))
+      end
+      assert.equals(51, select(4, getMapBackgroundColor()))
+      assert.is_number(getConfig().mapUpperLevelAlpha)
+      for _, name in ipairs(names) do
+        restore(name .. "Alpha")
+        restore(name .. "Color")
+      end
+    end)
+
     it("reads and changes the map's border size, area exit arrows and player room marker", function()
       local keys = { "mapRoomBorderSize", "mapLargeAreaExitArrows", "mapPlayerRoomStyle", "mapPlayerRoomOuterDiameter", "mapPlayerRoomInnerDiameter" }
       for _, key in ipairs(keys) do

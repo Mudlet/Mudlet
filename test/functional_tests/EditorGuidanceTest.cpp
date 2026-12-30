@@ -170,7 +170,7 @@ private slots:
         QVERIFY(!mpHost->getKeyUnit()->findItems(qsl("my jump key"), true, true).empty());
         const std::vector<int> aliases = mpHost->getAliasUnit()->findItems(qsl("My greetings"), true, true);
         QCOMPARE(aliases.size(), 1);
-        QCOMPARE(mpHost->getAliasUnit()->getAlias(aliases.front())->getRegexCode(), qsl("hi"));
+        QCOMPARE(mpHost->getAliasUnit()->getAlias(aliases.front())->getRegexCode(), qsl("^hi$"));
         const std::vector<int> triggers = mpHost->getTriggerUnit()->findItems(qsl("My drink trigger"));
         QCOMPARE(triggers.size(), 1);
         QCOMPARE(mpHost->getTriggerUnit()->getTrigger(triggers.front())->getPatternsList(), QStringList{qsl("You are thirsty.")});

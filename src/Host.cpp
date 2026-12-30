@@ -1904,6 +1904,8 @@ void Host::resetProfile_phase2()
     // nothing re-registers is called on it by every later map redraw. The
     // scripts that registered them put them back against the new state.
     mpMap->mMapInfoContributorManager->removeLuaContributors();
+    // Map labels outlive the swap too, so the callbacks scripts gave them go the same way
+    mpMap->dropLabelScripts();
     mEventHandlerMap.clear();
     mAnonymousEventHandlerFunctions.clear();
     mEventMap.clear();
@@ -3567,6 +3569,18 @@ void Host::printToMainConsole(const QString& msg, QColor fgColor, QColor bgColor
 {
     mpMainConsoleModel->print(msg, fgColor, bgColor);
     consoleFrontend()->showNewLines();
+}
+
+void Host::addUnreadError()
+{
+    emit signal_unreadErrorsChanged(++mUnreadErrorCount);
+}
+
+void Host::markErrorsRead()
+{
+    if (std::exchange(mUnreadErrorCount, 0)) {
+        emit signal_unreadErrorsChanged(0);
+    }
 }
 
 void Host::printSystemMessage(const QString& msg)

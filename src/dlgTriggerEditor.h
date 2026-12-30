@@ -134,6 +134,7 @@ class dlgTriggerEditor : public QMainWindow, private Ui::trigger_editor
     friend class dlgTriggerEditorUndoRedoTest;
     friend class EditorActivateActionTest;
     friend class EditorAddItemTest;
+    friend class EditorAliasAnchorNoticeTest;
     friend class EditorSaveActivationTest;
     friend class EditorBannerViewSwitchTest;
     friend class EditorCaretReadingTest;
@@ -459,6 +460,7 @@ public slots:
     void slot_toggleVariableKept(Qt::CheckState keptWhenPressed);
     void slot_showVariables();
     void slot_viewErrorsAction();
+    void showUnreadErrors(const int count);
     void slot_setupPatternControls(const int);
     void slot_soundTrigger();
     void slot_colorizeTriggerSetBgColor();
@@ -682,6 +684,10 @@ private:
     void showAliasLoopWarning(QTreeWidgetItem* pItem, const QString& name);
     void applyAliasState(QTreeWidgetItem* pItem, TAlias* pT, bool touchNotification = true, bool respectNewState = true);
     QString aliasNameForPattern(const TAlias* pT, const QString& typedName, const QString& pattern) const;
+    static bool aliasPatternIsPlainText(const QString& pattern);
+    const TAlias* currentAliasForNotice() const;
+    void showUnanchoredAliasNotice();
+    void anchorAliasPattern(int aliasID);
     void saveTimer();
     void saveKey();
     void saveScript();
@@ -751,6 +757,7 @@ private:
     void placePastedItems(EditorViewType itemType, const QList<int>& itemIDs);
 
     void clearDocument(edbee::TextEditorWidget* pEditorWidget, const QString& initialText = QString());
+    void replaceEditorText(const QString& text);
     void followTextUndoStack(edbee::TextDocument* pDocument);
     void setSearchMarksAsideForUndo();
     void putSearchMarksBackAfterUndo();
@@ -1008,6 +1015,7 @@ private:
     // Also what the Ctrl+1 to Ctrl+0 shortcuts are on, which a key grab takes off
     QList<QAction*> mEditorViewActions;
     QListWidgetItem* mpSidebarItem_folders = nullptr;
+    QListWidgetItem* mpSidebarItem_errors = nullptr;
     // The Folders row's owner while the Folders view is unavailable and the row is out of the list
     std::unique_ptr<QListWidgetItem> mpSidebarItem_foldersOutOfList;
     int mEditorSidebarFoldersRow = -1;

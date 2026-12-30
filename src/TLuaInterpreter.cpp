@@ -2432,11 +2432,9 @@ int TLuaInterpreter::errorc(lua_State* L)
     } else {
         luaFunctionInfo = qsl(" <no debug data available> ");
     }
+    printToErrorConsole(host, luaFunctionInfo, QString::fromUtf8(lua_tostring(L, 1)));
     luaFunctionInfo.append(QChar::LineFeed);
     luaErrorText.append(QChar::LineFeed);
-    emit host.signal_errorConsolePrint(QLatin1String("[ERROR:] "), QColor(Qt::blue), QColor(Qt::black));
-    emit host.signal_errorConsolePrint(luaFunctionInfo, QColor(Qt::green), QColor(Qt::black));
-    emit host.signal_errorConsolePrint(qsl("         %1").arg(luaErrorText), QColor(Qt::red), QColor(Qt::black));
     emit host.signal_errorConsoleEntry(QString(), n == 2 ? QString(lua_tostring(L, 2)) : QString(), QString(), QString(lua_tostring(L, 1)), false);
 
     if (host.mEchoLuaErrors) {
@@ -2473,7 +2471,7 @@ int TLuaInterpreter::debug(lua_State* L)
     }
     luaDebugText.append(QChar::LineFeed);
 
-    emit host.signal_errorConsolePrint(QLatin1String("[DEBUG:]"), QColor(Qt::blue), QColor(Qt::black));
+    emit host.signal_errorConsolePrint(QLatin1String("[DEBUG:]"), QColor(130, 170, 255), QColor(Qt::black));
     emit host.signal_errorConsolePrint(luaDebugText, QColor(Qt::green), QColor(Qt::black));
     emit host.signal_errorConsoleEntry(QString(), QString(), QString(), luaDebugText.trimmed(), true);
 
@@ -3119,6 +3117,11 @@ void TLuaInterpreter::pushMapLabelPropertiesToLua(lua_State* L, const TMapLabel&
     lua_pushstring(L, "Temporary");
     lua_pushboolean(L, label.temporary);
     lua_settable(L, -3);
+    if (!label.name.isEmpty()) {
+        lua_pushstring(L, "Name");
+        lua_pushstring(L, label.name.toUtf8().constData());
+        lua_settable(L, -3);
+    }
 
     lua_pushstring(L, "FgColor");
     {
@@ -6495,22 +6498,56 @@ std::pair<bool, bool> TLuaInterpreter::callReturnBool(const QString& function, c
     return {!error, returnValue};
 }
 
+// The error console is black in every theme; each ink reads at better than 7:1 on it
+void TLuaInterpreter::printToErrorConsole(Host& host, const QString& source, const QString& message)
+{
+    emit host.signal_errorConsolePrint(qsl("[%1:]").arg(tr("ERROR")), QColor(255, 107, 107), QColor(Qt::black));
+    emit host.signal_errorConsolePrint(qsl(" %1\n").arg(source.trimmed()), QColor(185, 185, 185), QColor(Qt::black));
+    emit host.signal_errorConsolePrint(qsl("        <%1>\n").arg(message), QColor(235, 235, 235), QColor(Qt::black));
+    host.addUnreadError();
+}
+
+// An item's script is compiled into a function named for its type and id, which the player never sees
+QString TLuaInterpreter::errorSource(const QString& name, const QString& function)
+{
+    static const QRegularExpression itemFunction(qsl("^(Trigger|Alias|Timer|Key|Action)(\\d+)$"));
+    if (const auto match = itemFunction.match(function); match.hasMatch() && !name.isEmpty()) {
+        const QString type = match.captured(1);
+        // Names need not be unique, so the id tells same-named items apart
+        const QString id = match.captured(2);
+        if (type == QLatin1String("Trigger")) {
+            //: Where a Lua error happened, in the editor's error console; %1 is the name the player gave the trigger, %2 its ID number
+            return tr("trigger \"%1\" (ID %2)").arg(name, id);
+        }
+        if (type == QLatin1String("Alias")) {
+            //: Where a Lua error happened, in the editor's error console; %1 is the name the player gave the alias, %2 its ID number
+            return tr("alias \"%1\" (ID %2)").arg(name, id);
+        }
+        if (type == QLatin1String("Timer")) {
+            //: Where a Lua error happened, in the editor's error console; %1 is the name the player gave the timer, %2 its ID number
+            return tr("timer \"%1\" (ID %2)").arg(name, id);
+        }
+        if (type == QLatin1String("Key")) {
+            //: Where a Lua error happened, in the editor's error console; %1 is the name the player gave the key binding, %2 its ID number
+            return tr("key \"%1\" (ID %2)").arg(name, id);
+        }
+        //: Where a Lua error happened, in the editor's error console; %1 is the name the player gave the button, %2 its ID number
+        return tr("button \"%1\" (ID %2)").arg(name, id);
+    }
+    return qsl("%1:<%2> %3:<%4>")
+            .arg(
+                    //: object is the Mudlet alias/trigger/script, used in this sample message: object:<Alias1> function:<cure_me>
+                    tr("object"),
+                    name,
+                    //: function is the Lua function, used in this sample message: object:<Alias1> function:<cure_me>
+                    tr("function"),
+                    function);
+}
+
 // No documentation available in wiki - internal function
 void TLuaInterpreter::logError(std::string& e, const QString& name, const QString& function)
 {
-    // Log error to Editor's Errors TConsole:
-    emit mpHost->signal_errorConsolePrint(qsl("[%1:]").arg(tr("ERROR")), QColor(Qt::blue), QColor(Qt::black));
-    emit mpHost->signal_errorConsolePrint(qsl(" %1:<%2> %3:<%4>\n")
-                                                  .arg(
-                                                          //: object is the Mudlet alias/trigger/script, used in this sample message: object:<Alias1> function:<cure_me>
-                                                          tr("object"),
-                                                          name,
-                                                          //: function is the Lua function, used in this sample message: object:<Alias1> function:<cure_me>
-                                                          tr("function"),
-                                                          function),
-                                          QColor(Qt::green),
-                                          QColor(Qt::black));
-    emit mpHost->signal_errorConsolePrint(qsl("        <%1>\n").arg(e.c_str()), QColor(Qt::red), QColor(Qt::black));
+    printToErrorConsole(*mpHost, errorSource(name, function), QString::fromStdString(e));
     emit mpHost->signal_errorConsoleEntry(name, function, QString(), QString::fromStdString(e), false);
 
     // Log error to Profile's Main TConsole:
@@ -6537,10 +6574,8 @@ void TLuaInterpreter::logError(std::string& e, const QString& name, const QStrin
 // No documentation available in wiki - internal function
 void TLuaInterpreter::logEventError(const QString& event, const QString& error)
 {
-    // Log error to Editor's Errors TConsole:
-    emit mpHost->signal_errorConsolePrint(qsl("[%1:]").arg(tr("ERROR")), QColor(Qt::blue), QColor(Qt::black));
-    emit mpHost->signal_errorConsolePrint(qsl(" event handler for %1:\n").arg(event), QColor(Qt::green), QColor(Qt::black));
-    emit mpHost->signal_errorConsolePrint(qsl("        <%1>\n").arg(error), QColor(Qt::red), QColor(Qt::black));
+    //: Where a Lua error happened, in the editor's error console; %1 is the name of the event, such as sysDataSendRequest
+    printToErrorConsole(*mpHost, tr("event handler for %1").arg(event), error);
     emit mpHost->signal_errorConsoleEntry(QString(), QString(), event, error, false);
 
     // Log error to Profile's Main TConsole:
@@ -8120,6 +8155,16 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "setModuleInfo", TLuaInterpreter::setModuleInfo);
     lua_register(pGlobalLua, "setPackageInfo", TLuaInterpreter::setPackageInfo);
     lua_register(pGlobalLua, "createMapImageLabel", TLuaInterpreter::createMapImageLabel);
+    lua_register(pGlobalLua, "setMapLabelClickCallback", TLuaInterpreter::setMapLabelClickCallback);
+    lua_register(pGlobalLua, "setMapLabelDoubleClickCallback", TLuaInterpreter::setMapLabelDoubleClickCallback);
+    lua_register(pGlobalLua, "setMapLabelOnEnter", TLuaInterpreter::setMapLabelOnEnter);
+    lua_register(pGlobalLua, "setMapLabelOnLeave", TLuaInterpreter::setMapLabelOnLeave);
+    lua_register(pGlobalLua, "setMapLabelToolTip", TLuaInterpreter::setMapLabelToolTip);
+    lua_register(pGlobalLua, "setMapLabelCursor", TLuaInterpreter::setMapLabelCursor);
+    lua_register(pGlobalLua, "setMapLabelMenu", TLuaInterpreter::setMapLabelMenu);
+    lua_register(pGlobalLua, "setMapLabelHoverImage", TLuaInterpreter::setMapLabelHoverImage);
+    lua_register(pGlobalLua, "setMapLabelName", TLuaInterpreter::setMapLabelName);
+    lua_register(pGlobalLua, "getMapLabelId", TLuaInterpreter::getMapLabelId);
     lua_register(pGlobalLua, "setMapZoom", TLuaInterpreter::setMapZoom);
     lua_register(pGlobalLua, "getMapZoom", TLuaInterpreter::getMapZoom);
     lua_register(pGlobalLua, "uninstallPackage", TLuaInterpreter::uninstallPackage);
@@ -10358,6 +10403,23 @@ static QColor Host::* mapColorMember(QStringView key)
     return nullptr;
 }
 
+// The 2D map's colours the preferences give an opacity box, by the key of their alpha
+static QColor Host::* mapAlphaMember(QStringView key)
+{
+    static const std::array<std::pair<QStringView, QColor Host::*>, 4> members{{
+            {u"mapBackgroundAlpha", &Host::mBgColor_2},
+            {u"mapLowerLevelAlpha", &Host::mLowerLevelColor},
+            {u"mapUpperLevelAlpha", &Host::mUpperLevelColor},
+            {u"mapGridAlpha", &Host::mMapGridColor},
+    }};
+    for (const auto& [name, member] : members) {
+        if (name == key) {
+            return member;
+        }
+    }
+    return nullptr;
+}
+
 // The player room marker's styles, by the index the preferences' list and the profile keep them at
 static const QStringList& playerRoomStyles()
 {
@@ -10561,6 +10623,18 @@ int TLuaInterpreter::setConfig(lua_State* L)
             host.mpMap->requestMapRepaint();
             return success();
         }
+        if (QColor Host::* member = mapAlphaMember(QString::fromUtf8(lua_tostring(L, 1)))) {
+            const int alpha = getVerifiedInt(L, __func__, 2, "value");
+            if (alpha < 0 || alpha > 255) {
+                return warnArgumentValue(L, __func__, csmInvalidAlphaValue.arg(alpha));
+            }
+            (host.*member).setAlpha(alpha);
+            if (member == &Host::mBgColor_2) {
+                host.mpMap->announceMapperSettingChanged(TMap::MapperSetting::BackgroundColor);
+            }
+            host.mpMap->requestMapRepaint();
+            return success();
+        }
         if (key.startsWith(QLatin1StringView("mapPlayerRoom"))) {
             PlayerRoomMarker marker = playerRoomMarker(host);
             if (key == qsl("mapPlayerRoomStyle")) {
@@ -10594,6 +10668,15 @@ int TLuaInterpreter::setConfig(lua_State* L)
                     return warnArgumentValue(L, __func__, qsl("%1 takes a colour as #rrggbb, got '%2'").arg(QString::fromUtf8(lua_tostring(L, 1)), name));
                 }
                 replaced = color;
+                setPlayerRoomMarker(host, marker);
+                return success();
+            }
+            if (key == qsl("mapPlayerRoomOuterAlpha") || key == qsl("mapPlayerRoomInnerAlpha")) {
+                const int alpha = getVerifiedInt(L, __func__, 2, "value");
+                if (alpha < 0 || alpha > 255) {
+                    return warnArgumentValue(L, __func__, csmInvalidAlphaValue.arg(alpha));
+                }
+                (key == qsl("mapPlayerRoomOuterAlpha") ? marker.outerColor : marker.innerColor).setAlpha(alpha);
                 setPlayerRoomMarker(host, marker);
                 return success();
             }
@@ -11399,6 +11482,14 @@ int TLuaInterpreter::getConfig(lua_State* L)
              [&]() {
                  lua_pushstring(L, playerRoomMarker(host).innerColor.name().toUtf8().constData());
              }},
+            {qsl("mapPlayerRoomOuterAlpha"),
+             [&]() {
+                 lua_pushnumber(L, playerRoomMarker(host).outerColor.alpha());
+             }},
+            {qsl("mapPlayerRoomInnerAlpha"),
+             [&]() {
+                 lua_pushnumber(L, playerRoomMarker(host).innerColor.alpha());
+             }},
             {qsl("mapShowSpecialExitMarkers"),
              [&]() {
                  lua_pushboolean(L, host.mMapperShowSpecialExitMarkers);
@@ -11812,6 +11903,10 @@ int TLuaInterpreter::getConfig(lua_State* L)
     }
     if (QColor Host::* member = mapColorMember(key)) {
         lua_pushstring(L, (host.*member).name().toUtf8().constData());
+        return 1;
+    }
+    if (QColor Host::* member = mapAlphaMember(key)) {
+        lua_pushnumber(L, (host.*member).alpha());
         return 1;
     }
 

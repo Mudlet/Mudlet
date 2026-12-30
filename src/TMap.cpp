@@ -30,6 +30,7 @@
 #include "TArea.h"
 #include "TAreaGraph.h"
 #include "TEvent.h"
+#include "TLabelModel.h"
 #include "TMapLabel.h"
 #include "TMapViewFrontend.h"
 #include "TMapViewsFrontend.h"
@@ -42,6 +43,7 @@
 #include <QBuffer>
 #include <QDataStream>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QFileInfo>
 #include <QFontMetrics>
 #include <QImageWriter>
@@ -245,6 +247,28 @@ void TMap::restoreLabelOutlineColorFromUserData(TMapLabel& label, int labelId, Q
     }
 }
 
+// The SVG a label is drawn from is stored as user data, to avoid binary format version changes, and base64-encoded, as it
+// may be in any text encoding. Its name is user data too. Older versions pass both on unread, also once the label they were for is deleted and
+// its id is another's, so they count only for a label with the picture they were saved with.
+void TMap::restoreLabelSvgFromUserData(TMapLabel& label, int labelId, QMap<QString, QString>& userData)
+{
+    const QByteArray svg = QByteArray::fromBase64(userData.take(qsl("system.labelSvg_%1").arg(labelId)).toLatin1());
+    const QString name = userData.take(qsl("system.labelName_%1").arg(labelId));
+    const QString fingerprint = userData.take(qsl("system.labelPicture_%1").arg(labelId));
+    if ((svg.isEmpty() && name.isEmpty()) || fingerprint != label.pictureFingerprint()) {
+        return;
+    }
+    label.name = name;
+    if (svg.isEmpty()) {
+        return;
+    }
+    if (TMapLabel::usableSvg(svg)) {
+        label.svg = svg;
+    } else {
+        qWarning("TMap: Cannot use the SVG of label %d, it keeps the picture saved with it", labelId);
+    }
+}
+
 TMapViewsFrontend* TMap::mapViewsFrontend() const
 {
     if (mpViewsFrontend) {
@@ -382,6 +406,7 @@ void TMap::logError(const QString& msg)
     /*: Used to print a map error in the Errors console in the Editor, %1 is the
  message text and a line-feed is also appended.*/
     emit mpHost->signal_errorConsolePrint(tr("[MAP ERROR:] %1").arg(msg).append(QChar::LineFeed), QColor(255, 128, 0), QColor(Qt::black));
+    mpHost->addUnreadError();
 }
 
 // Not used:
@@ -1623,6 +1648,15 @@ bool TMap::serialize(QDataStream& ofs, int saveVersion)
                 const QString fontValue = qsl("%1|%2|%3|%4").arg(label.font.family()).arg(label.font.pointSize()).arg(label.font.weight()).arg(label.font.italic() ? 1 : 0);
                 userData.insert(fontKey, fontValue);
             }
+            if (!label.svg.isEmpty()) {
+                userData.insert(qsl("system.labelSvg_%1").arg(labelID), QString::fromLatin1(label.svg.toBase64()));
+            }
+            if (!label.name.isEmpty()) {
+                userData.insert(qsl("system.labelName_%1").arg(labelID), label.name);
+            }
+            if (!label.svg.isEmpty() || !label.name.isEmpty()) {
+                userData.insert(qsl("system.labelPicture_%1").arg(labelID), label.pictureFingerprint());
+            }
             const QString outlineColorKey = qsl("system.labelOutlineColor_%1").arg(labelID);
             const QString outlineColorValue = qsl("%1|%2|%3|%4").arg(label.outlineColor.red()).arg(label.outlineColor.green()).arg(label.outlineColor.blue()).arg(label.outlineColor.alpha());
             userData.insert(outlineColorKey, outlineColorValue);
@@ -2262,6 +2296,7 @@ bool TMap::restore(QString location)
                         ifs >> label.showOnTop;
                         restoreLabelFontFromUserData(label, labelId, pA->mUserData);
                         restoreLabelOutlineColorFromUserData(label, labelId, pA->mUserData);
+                        restoreLabelSvgFromUserData(label, labelId, pA->mUserData);
                         pA->mMapLabels.insert(labelId, label);
                     }
                 }
@@ -2332,6 +2367,7 @@ bool TMap::restore(QString location)
                     if (pA) {
                         restoreLabelFontFromUserData(label, labelID, pA->mUserData);
                         restoreLabelOutlineColorFromUserData(label, labelID, pA->mUserData);
+                        restoreLabelSvgFromUserData(label, labelID, pA->mUserData);
                         pA->mMapLabels.insert(labelID, label);
                     }
                     ++areaLabelCounter;
@@ -2811,16 +2847,29 @@ int TMap::createMapImageLabel(int area, QString imagePath, float x, float y, flo
     if (qIsFinite(pixels) && pixels > cMaxImageLabelPixels) {
         pixSize *= std::sqrt(cMaxImageLabelPixels / pixels);
     }
-    const QPixmap imagePixmap = QPixmap(imagePath);
-    if (imagePixmap.isNull()) {
-        return scmUnreadableImageLabel;
+    if (TLabelModel::svgCandidate(imagePath)) {
+        if (QFile file(imagePath); file.open(QIODevice::ReadOnly)) {
+            const QByteArray svg = file.readAll();
+            if (TMapLabel::usableSvg(svg)) {
+                label.pix = TMapLabel::renderSvg(svg, pixSize.toSize());
+            }
+            if (!label.pix.isNull()) {
+                label.svg = svg;
+            }
+        }
     }
-    QPixmap pix = QPixmap(pixSize.toSize());
-    pix.fill(Qt::transparent);
-    QPainter lp(&pix);
-    lp.drawPixmap(QPoint(0, 0), imagePixmap.scaled(pixSize.toSize()));
+    if (label.svg.isEmpty()) {
+        const QPixmap imagePixmap = QPixmap(imagePath);
+        if (imagePixmap.isNull()) {
+            return scmUnreadableImageLabel;
+        }
+        QPixmap pix = QPixmap(pixSize.toSize());
+        pix.fill(Qt::transparent);
+        QPainter lp(&pix);
+        lp.drawPixmap(QPoint(0, 0), imagePixmap.scaled(pixSize.toSize()));
+        label.pix = pix;
+    }
     label.size = QSizeF(width, height);
-    label.pix = pix;
 
     const int labelId = pA->createLabelId();
     if (Q_LIKELY(labelId >= 0)) {
@@ -2845,6 +2894,27 @@ void TMap::deleteMapLabel(int area, int labelId)
         setUnsaved(__func__);
     }
     emit signal_mapLabelsChanged();
+}
+
+void TMap::dropLabelScripts()
+{
+    emit signal_labelScriptsDropped();
+    for (TArea* pArea : mpRoomDB->getAreaPtrList()) {
+        for (auto it = pArea->mMapLabels.begin(); it != pArea->mMapLabels.end(); ++it) {
+            it->script.reset();
+        }
+    }
+    mLabelMenus.clear();
+}
+
+bool TMap::hasLabelWithMenu(const QString& menu) const
+{
+    const QList<TArea*> areas = mpRoomDB->getAreaPtrList();
+    return std::any_of(areas.cbegin(), areas.cend(), [&menu](const TArea* pArea) {
+        return std::any_of(pArea->mMapLabels.cbegin(), pArea->mMapLabels.cend(), [&menu](const TMapLabel& label) {
+            return label.script && label.script->menu == menu;
+        });
+    });
 }
 
 void TMap::postMessage(const QString text)

@@ -282,6 +282,7 @@ set(mudlet_app_SRCS
     HostDialogs.cpp
     LabelInteractionHandler.cpp
     MapColourPreview.cpp
+    MapLabelScriptHandler.cpp
     MiddleMousePanHandler.cpp
     mudlet.cpp
     MudletInstanceCoordinator.cpp
@@ -654,6 +655,7 @@ set(mudlet_app_HDRS
     MacArrowKey.h
     MacMenuImageVisibility.h
     MapColourPreview.h
+    MapLabelScriptHandler.h
     MiddleMousePanHandler.h
     mudlet.h
     MudletInstanceCoordinator.h

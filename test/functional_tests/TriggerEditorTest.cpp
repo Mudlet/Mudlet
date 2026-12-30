@@ -61,6 +61,10 @@
 #include "TelnetServerStub.h"
 #include "dlgConnectionProfiles.h"
 #include "mudlet.h"
+#include "SidebarItemDelegate.h"
+#include "uiDesign.h"
+
+#include <QListWidget>
 
 #include "GroupedTest.h"
 
@@ -1027,6 +1031,8 @@ private slots:
     dlgTriggerEditor *pEditor = HostDialogs::of(mpHost).mpEditorDialog;
     QVERIFY2(pEditor, "the editor dialog was not created");
     TLuaInterpreter *pLua = mpHost->getLuaInterpreter();
+    pEditor->mpErrorConsole->hide();
+    mpHost->markErrorsRead();
 
     QVERIFY(pLua->compileAndExecuteScript(
         qsl("debugc(\"qaDebugProbe\")\n"
@@ -1037,6 +1043,9 @@ private slots:
         qsl("printError(\"qaPrint\" .. \"ErrorProbe\")")));
     QVERIFY(!pLua->compileAndExecuteScript(qsl("error(\"qaLogErrorProbe\")")));
     mpHost->mpMap->logError(qsl("qaMapProbe"));
+    // Every one but the debug line
+    QCOMPARE(mpHost->unreadErrorCount(), 4);
+    pEditor->mpErrorConsole->show();
 
     const TBuffer &buffer = pEditor->mpErrorConsole->model().buffer;
     auto colourOf = [&buffer](const QString &probe) {
@@ -1048,11 +1057,196 @@ private slots:
       return QColor();
     };
     QCOMPARE(colourOf(qsl("qaDebugProbe")), QColor(Qt::green));
-    QCOMPARE(colourOf(qsl("qaPrintErrorProbe")), QColor(Qt::red));
-    QCOMPARE(colourOf(qsl("qaEventProbe")), QColor(Qt::green));
-    QCOMPARE(colourOf(qsl("qaHandlerProbe")), QColor(Qt::red));
-    QCOMPARE(colourOf(qsl("qaLogErrorProbe")), QColor(Qt::red));
+    QCOMPARE(colourOf(qsl("qaPrintErrorProbe")), QColor(235, 235, 235));
+    QCOMPARE(colourOf(qsl("qaEventProbe")), QColor(185, 185, 185));
+    QCOMPARE(colourOf(qsl("qaHandlerProbe")), QColor(235, 235, 235));
+    QCOMPARE(colourOf(qsl("qaLogErrorProbe")), QColor(235, 235, 235));
     QCOMPARE(colourOf(qsl("qaMapProbe")), QColor(255, 128, 0));
+  }
+
+  // The console is black in both themes, so every ink must clear the text contrast minimum on it
+  void test_errorConsoleInksReadOnTheConsole() {
+    mudlet::self()->slot_showScriptDialog();
+    QTest::qWait(100ms);
+    dlgTriggerEditor *pEditor = HostDialogs::of(mpHost).mpEditorDialog;
+    QVERIFY2(pEditor, "the editor dialog was not created");
+    QVERIFY(!mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("error(\"qaInkProbe\")")));
+    QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("debugc(\"qaDebugInkProbe\")")));
+
+    const TBuffer &buffer = pEditor->mpErrorConsole->model().buffer;
+    int checked = 0;
+    for (int line = 0; line < buffer.lineBuffer.size(); ++line) {
+      const QString &text = buffer.lineBuffer.at(line);
+      const bool probeLine = text.contains(qsl("qaInkProbe")) || text.contains(qsl("qaDebugInkProbe"));
+      const bool labelLine = text.startsWith(qsl("[ERROR:]")) || text.startsWith(qsl("[DEBUG:]"));
+      if (!probeLine && !labelLine) {
+        continue;
+      }
+      for (int column = 0; column < text.size(); ++column) {
+        if (text.at(column).isSpace()) {
+          continue;
+        }
+        const TChar &character = buffer.buffer.at(line).at(column);
+        const qreal ratio = uiDesign::contrastRatio(character.foreground(), character.background());
+        QVERIFY2(ratio >= uiDesign::scmTextMinimumRatio,
+                 qPrintable(qsl("\"%1\" at column %2 reads at %3:1").arg(text).arg(column).arg(ratio)));
+        ++checked;
+      }
+    }
+    QVERIFY(checked > 0);
+  }
+
+  // The function an item's script is compiled into is called after its id, which the player never sees
+  void test_errorConsoleNamesTheItemThatFailed() {
+    mudlet::self()->slot_showScriptDialog();
+    QTest::qWait(100ms);
+    dlgTriggerEditor *pEditor = HostDialogs::of(mpHost).mpEditorDialog;
+    QVERIFY2(pEditor, "the editor dialog was not created");
+    TLuaInterpreter *pLua = mpHost->getLuaInterpreter();
+    QVERIFY(pLua->compileAndExecuteScript(
+        qsl("qaNamedAliasId = permAlias(\"qaNamedFailure\", \"\", \"^qaNamedFailure$\", [[qaNoSuchFunction()]])")));
+    QVERIFY(pLua->compileAndExecuteScript(qsl("expandAlias(\"qaNamedFailure\", false)")));
+
+    const TBuffer &buffer = pEditor->mpErrorConsole->model().buffer;
+    int named = -1;
+    for (int line = 0; line < buffer.lineBuffer.size(); ++line) {
+      if (buffer.lineBuffer.at(line).contains(qsl("alias \"qaNamedFailure\""))) {
+        named = line;
+      }
+    }
+    QVERIFY2(named >= 0, "the error console does not name the alias");
+    static const QRegularExpression withId(qsl("^\\[ERROR:\\] alias \"qaNamedFailure\" \\(ID \\d+\\)$"));
+    QVERIFY2(withId.match(buffer.lineBuffer.at(named)).hasMatch(), qPrintable(buffer.lineBuffer.at(named)));
+    // The message may wrap, at whatever width the console has been given
+    QString message;
+    for (int line = named + 1; line < buffer.lineBuffer.size() && !buffer.lineBuffer.at(line).startsWith(qsl("[ERROR:]")); ++line) {
+      message += buffer.lineBuffer.at(line);
+    }
+    QVERIFY2(message.contains(qsl("qaNoSuchFunction")), qPrintable(message));
+    QVERIFY(pLua->compileAndExecuteScript(qsl("killAlias(qaNamedAliasId)")));
+  }
+
+  // By default nothing on the main screen says a script failed, so the way to the console has to
+  void test_unreadErrorsAreCountedUntilTheConsoleIsShown() {
+    mudlet::self()->slot_showScriptDialog();
+    QTest::qWait(100ms);
+    dlgTriggerEditor *pEditor = HostDialogs::of(mpHost).mpEditorDialog;
+    QVERIFY2(pEditor, "the editor dialog was not created");
+    pEditor->mpErrorConsole->hide();
+    mpHost->markErrorsRead();
+    const QString showErrors = mudlet::self()->dactionShowErrors->text();
+    QVERIFY(!showErrors.contains(QLatin1Char('(')));
+
+    auto *pSidebar = pEditor->findChild<QListWidget *>(qsl("editorSidebar"));
+    QVERIFY(pSidebar);
+    QListWidgetItem *pErrorsRow = nullptr;
+    for (int row = 0; row < pSidebar->count(); ++row) {
+      if (pSidebar->item(row)->text() == qsl("Errors")) {
+        pErrorsRow = pSidebar->item(row);
+      }
+    }
+    QVERIFY(pErrorsRow);
+    const QRect rowRect = pSidebar->visualItemRect(pErrorsRow);
+    const QImage unbadged = pSidebar->viewport()->grab(rowRect).toImage();
+
+    TLuaInterpreter *pLua = mpHost->getLuaInterpreter();
+    QVERIFY(!pLua->compileAndExecuteScript(qsl("error(\"qaUnreadProbe\")")));
+    QVERIFY(!pLua->compileAndExecuteScript(qsl("error(\"qaUnreadProbe\")")));
+    QCOMPARE(mpHost->unreadErrorCount(), 2);
+    QCOMPARE(pErrorsRow->data(uiDesign::scmRole_sidebarBadgeCount).toInt(), 2);
+    QVERIFY2(pErrorsRow->data(Qt::AccessibleTextRole).toString().contains(QLatin1Char('2')), qPrintable(pErrorsRow->data(Qt::AccessibleTextRole).toString()));
+    QCOMPARE(mudlet::self()->dactionShowErrors->text(), qsl("%1 (2 new)").arg(showErrors));
+    QVERIFY2(pSidebar->viewport()->grab(rowRect).toImage() != unbadged, "the Errors row looks the same with errors waiting");
+
+    mudlet::self()->dactionShowErrors->trigger();
+    QTRY_COMPARE(mpHost->unreadErrorCount(), 0);
+    QCOMPARE(pErrorsRow->data(uiDesign::scmRole_sidebarBadgeCount).toInt(), 0);
+    QCOMPARE(mudlet::self()->dactionShowErrors->text(), showErrors);
+
+    // Read as it arrives while the console is on screen
+    // Set directly: the offscreen platform does not always pass activateWindow() on
+    const auto activate = [](QWidget *pWindow) {
+      QT_WARNING_PUSH
+      QT_WARNING_DISABLE_DEPRECATED
+      QApplication::setActiveWindow(pWindow);
+      QT_WARNING_POP
+    };
+    activate(pEditor);
+    QTRY_VERIFY(pEditor->isActiveWindow());
+    QVERIFY(!pLua->compileAndExecuteScript(qsl("error(\"qaSeenProbe\")")));
+    QCOMPARE(mpHost->unreadErrorCount(), 0);
+
+    // But not while the editor is behind the main window, until it comes back to the front
+    activate(mudlet::self());
+    QTRY_VERIFY(mudlet::self()->isActiveWindow());
+    QVERIFY(pEditor->mpErrorConsole->isVisible());
+    QVERIFY(!pLua->compileAndExecuteScript(qsl("error(\"qaBehindProbe\")")));
+    QCOMPARE(mpHost->unreadErrorCount(), 1);
+    QCOMPARE(pErrorsRow->data(uiDesign::scmRole_sidebarBadgeCount).toInt(), 1);
+    activate(pEditor);
+    QTRY_VERIFY(pEditor->isActiveWindow());
+    QTRY_COMPARE(mpHost->unreadErrorCount(), 0);
+  }
+
+  // Errors wrap to the console's width, including ones logged before it was first shown
+  void test_errorConsoleWrapsToItsWidth() {
+    mudlet::self()->slot_showScriptDialog();
+    QTest::qWait(100ms);
+    dlgTriggerEditor *pEditor = HostDialogs::of(mpHost).mpEditorDialog;
+    QVERIFY2(pEditor, "the editor dialog was not created");
+    TConsole *pConsole = pEditor->mpErrorConsole;
+    TLuaInterpreter *pLua = mpHost->getLuaInterpreter();
+    const TBuffer &buffer = pConsole->model().buffer;
+    const auto checkWrapped = [&](const QString &probe) {
+      int first = -1;
+      for (int line = 0; line < buffer.lineBuffer.size(); ++line) {
+        if (buffer.lineBuffer.at(line).contains(probe)) {
+          first = line;
+          break;
+        }
+      }
+      QVERIFY(first >= 0);
+      for (int line = first; line < buffer.lineBuffer.size(); ++line) {
+        QVERIFY2(buffer.lineBuffer.at(line).size() <= pConsole->getWrapAt(), qPrintable(buffer.lineBuffer.at(line)));
+      }
+    };
+
+    // As an error logged before the console was first shown
+    pConsole->hide();
+    pConsole->setWrapAt(TBuffer::csmNoWrap);
+    QVERIFY(!pLua->compileAndExecuteScript(qsl("error(\"qaEarlyWrapProbe \" .. string.rep(\"word \", 35))")));
+    pConsole->show();
+    // Wide enough that the error pane beside the item tree is past the 40 columns the wrap is held to
+    pEditor->resize(1500, pEditor->height());
+    QTest::qWait(200ms);
+    const int columns = pConsole->mUpperPane->getColumnCount();
+    QVERIFY2(columns > 60, qPrintable(QString::number(columns)));
+    // The timestamp gutter is drawn outside the wrapped text
+    QTRY_VERIFY(pConsole->getWrapAt() <= columns - TBuffer::smTimeStampFormat.size() - 1);
+    checkWrapped(qsl("qaEarlyWrapProbe"));
+    const auto linesFrom = [&buffer](const QString &probe, const int count) {
+      QStringList lines;
+      for (int line = 0; line < buffer.lineBuffer.size() && lines.size() < count; ++line) {
+        if (!lines.isEmpty() || buffer.lineBuffer.at(line).contains(probe)) {
+          lines << buffer.lineBuffer.at(line);
+        }
+      }
+      return lines;
+    };
+    const QStringList early = linesFrom(qsl("qaEarlyWrapProbe"), buffer.lineBuffer.size());
+    QVERIFY(early.size() > 2);
+    // Every line of it but the last is filled to the width, short of a word
+    for (int line = 0; line < early.size() - 2; ++line) {
+      QVERIFY2(early.at(line).size() >= pConsole->getWrapAt() - 5, qPrintable(early.at(line)));
+    }
+
+    // A later, narrower width wraps what comes next and leaves what was already wrapped as it was
+    const int firstWrap = pConsole->getWrapAt();
+    pEditor->resize(1200, pEditor->height());
+    QTRY_VERIFY(pConsole->getWrapAt() < firstWrap);
+    QCOMPARE(linesFrom(qsl("qaEarlyWrapProbe"), early.size()), early);
+    QVERIFY(!pLua->compileAndExecuteScript(qsl("error(\"qaWrapProbe \" .. string.rep(\"word \", 60))")));
+    checkWrapped(qsl("qaWrapProbe"));
   }
 
   // Errors are read by scrolling back through the console, so clearing it

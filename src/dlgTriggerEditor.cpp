@@ -347,9 +347,9 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
         tr("Aliases react on user input."), {
         //: Name of a selectable option for the Alias intro
         {qsl("alias1"), tr("How to add a new alias now"),
-        //: Help contents of a selectable option for the Alias intro
+        //: Help contents of a selectable option for the Alias intro. Keep ^ and $ in <code>^hi$</code>, they are regular expression anchors; 'this' and 'ship' must be words that contain your translation of 'hi'
             tr("<ol><li>Click on 'Add Alias' in the toolbar above.</li>"
-               "<li>Define an input <strong>pattern</strong> either literally or with a Perl regular expression.</li>"
+               "<li>Define an input <strong>pattern</strong> as a Perl regular expression: <code>^hi$</code> runs the alias only for the command 'hi', while <code>hi</code> also runs it for 'this' or 'ship'.</li>"
                "<li>Define a 'substitution' <strong>command</strong> to send to the game in clear text <strong>instead of the alias pattern</strong>, or write a script for more complicated needs.</li>"
                "<li><strong>Activate</strong> the alias.</li></ol>")},
         //: Name of a selectable option for the Alias intro
@@ -363,7 +363,7 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
                     //: Part of the Alias intro, code example for an alias - This is the name of the alias which reacts on the player typing "hi" by saying "Greetings, traveller!" in game.
                     tr("My greetings"),
                     //: Part of the Alias intro, code example for an alias - This is the text input from the player which will be reacted on by saying "Greetings, traveller!" in game.
-                    tr("hi"),
+                    qsl("^%1$").arg(tr("hi")),
                     //: Part of the Alias intro, code example for an alias - This is the command that Mudlet will send to the game after the player typed "hi".
                     tr("say Greetings, traveller!"),
                     //: Part of the Alias intro, code example for an alias - This is the confirmation text shown to the player after they typed "hi" and we said "Greetings, traveller!" in game.
@@ -797,6 +797,8 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     mpErrorConsole->setMinimumHeight(100);
     mpErrorConsole->setFont(mpHost->getEditorFont());
     mpErrorConsole->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
+    // Shown is read: by the sidebar row, the Toolbox menu or the editor being reopened with the pane open
+    mpErrorConsole->installEventFilter(this);
     splitter_right->addWidget(mpErrorConsole);
 
     // Spare height goes to the code alone, the one pane with no natural height; sharing it out stretched
@@ -1389,7 +1391,9 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     mEditorSidebarFoldersRow = mpListWidget_editorSidebar->row(mpSidebarItem_folders);
     setEditorSidebarFoldersRowShown(mpViewFoldersAction->isVisible());
     addEditorSidebarSeparator();
-    addEditorSidebarRow(viewErrorsAction, EditorViewType::cmUnknownView, qsl(":/icons/editor-errors.svg"));
+    mpSidebarItem_errors = addEditorSidebarRow(viewErrorsAction, EditorViewType::cmUnknownView, qsl(":/icons/editor-errors.svg"));
+    connect(mpHost, &Host::signal_unreadErrorsChanged, this, &dlgTriggerEditor::showUnreadErrors);
+    showUnreadErrors(mpHost->unreadErrorCount());
     addEditorSidebarRow(viewStatsAction, EditorViewType::cmUnknownView, qsl(":/icons/editor-statistics.svg"));
     addEditorSidebarRow(showDebugAreaAction, EditorViewType::cmUnknownView, qsl(":/icons/editor-debug.svg"));
 
@@ -2092,7 +2096,8 @@ std::unique_ptr<TConsoleModel> dlgTriggerEditor::newErrorConsoleModel(Host* pHos
 {
     auto model = std::make_unique<TConsoleModel>(pHost);
     model->mConsoleName = qsl("errors_%1").arg(pHost->getName());
-    model->setWrapAt(100);
+    // Whole until the console has a width to wrap them to
+    model->setWrapAt(TBuffer::csmNoWrap);
     model->mShowTimeStamps = true;
     model->print(qsl("%1\n").arg(tr("*** starting new session ***")));
     return model;
@@ -2120,6 +2125,8 @@ void dlgTriggerEditor::slot_clickedMessageBox(const QString& URL)
 {
     if (URL.startsWith(qsl("mudlet-error-line:"))) {
         jumpToErrorLine(URL.mid(qsl("mudlet-error-line:").size()).toInt());
+    } else if (URL.startsWith(qsl("mudlet-anchor-alias:"))) {
+        anchorAliasPattern(URL.mid(qsl("mudlet-anchor-alias:").size()).toInt());
     } else if (URL.startsWith("http")) {
         QDesktopServices::openUrl(URL);
     } else { // internal links used by expanding info text navigation
@@ -3043,6 +3050,26 @@ void dlgTriggerEditor::slot_viewStatsAction()
 void dlgTriggerEditor::slot_viewErrorsAction()
 {
     mpErrorConsole->setVisible(!mpErrorConsole->isVisible());
+}
+
+void dlgTriggerEditor::showUnreadErrors(const int count)
+{
+    // Visible is not seen: an open editor is often left behind the main window
+    if (count > 0 && mpErrorConsole->isVisible() && isActiveWindow()) {
+        mpHost->markErrorsRead();
+        return;
+    }
+    if (!mpSidebarItem_errors) {
+        return;
+    }
+    mpSidebarItem_errors->setData(uiDesign::scmRole_sidebarBadgeCount, count);
+    const QString name = mpSidebarItem_errors->text();
+    //: Read out by a screen reader for the Errors row of the editor's sidebar when scripts have had errors since the error console was last open; %1 is the row's name, "Errors"
+    mpSidebarItem_errors->setData(Qt::AccessibleTextRole, count > 0 ? tr("%1, %n new", nullptr, count).arg(name) : name);
+    auto* pAction = qvariant_cast<QAction*>(mpSidebarItem_errors->data(scmRole_editorSidebarAction));
+    const QString toolTip = pAction ? pAction->toolTip() : QString();
+    //: Tooltip line under "Show/Hide errors console" on the editor's Errors sidebar row, while scripts have had errors the player has not yet seen
+    mpSidebarItem_errors->setToolTip(count > 0 ? qsl("%1\n%2").arg(toolTip, tr("%n new error(s) since you last looked", nullptr, count)) : toolTip);
 }
 
 
@@ -7793,6 +7820,65 @@ QString dlgTriggerEditor::aliasNameForPattern(const TAlias* pT, const QString& t
     return typedName;
 }
 
+// Text with no regex metacharacters matches anywhere in a command, so "gg" also runs for "eggs"
+bool dlgTriggerEditor::aliasPatternIsPlainText(const QString& pattern)
+{
+    static const QRegularExpression metacharacters(qsl(R"([\\^$.|?*+()\[\]{}])"));
+    return !pattern.isEmpty() && pattern == pattern.trimmed() && !pattern.contains(metacharacters);
+}
+
+// Only on a save the player asked for: saveAlias() also runs on leaving an item, where the notice would be read out for nothing
+void dlgTriggerEditor::showUnanchoredAliasNotice()
+{
+    const TAlias* pT = currentAliasForNotice();
+    if (!pT) {
+        return;
+    }
+    const QString pattern = pT->getRegexCode();
+    const QString escapedPattern = pattern.toHtmlEscaped();
+    //: Example of a longer command that contains an alias pattern, shown in the alias editor's notice about unanchored patterns. %1 is the pattern
+    const QString example = tr("say %1").arg(pattern).toHtmlEscaped();
+    //: Notice in the alias editor after saving an alias whose pattern is plain text, so it also runs for longer commands containing it. %1 is the pattern (used twice), %2 an example command containing it, %3 an internal link target. Keep the <a> tag, href='%3' and its style exactly as they are, around the words that fix it
+    showWarning(tr("Any command containing '%1' runs this alias, such as '%2'. <a href='%3' style='color: inherit; text-decoration: underline;'>Match only '%1'</a>")
+                        .arg(escapedPattern, example, qsl("mudlet-anchor-alias:%1").arg(pT->getID())));
+}
+
+// The open alias, if it is saved with a plain pattern the form still shows unedited
+const TAlias* dlgTriggerEditor::currentAliasForNotice() const
+{
+    if (!mpCurrentAliasItem) {
+        return nullptr;
+    }
+    const TAlias* pT = mpHost->getAliasUnit()->getAlias(mpCurrentAliasItem->data(0, Qt::UserRole).toInt());
+    if (!pT || pT->isFolder() || !pT->state() || !aliasPatternIsPlainText(pT->getRegexCode())) {
+        return nullptr;
+    }
+    QString shownPattern = mpAliasMainArea->lineEdit_alias_pattern->text();
+    unmarkQString(&shownPattern);
+    return shownPattern == pT->getRegexCode() ? pT : nullptr;
+}
+
+// Wraps a plain pattern in ^...$; nothing in it needs escaping, as aliasPatternIsPlainText() let it through
+void dlgTriggerEditor::anchorAliasPattern(const int aliasID)
+{
+    hideSystemMessageArea();
+    const TAlias* pT = currentAliasForNotice();
+    if (!pT || pT->getID() != aliasID) {
+        //: Spoken when the player follows the link in the alias editor's notice after opening another alias or editing the pattern
+        mudlet::self()->announce(tr("The pattern was not changed, as the alias has changed since that notice."), QString(), true);
+        return;
+    }
+    const QString anchored = qsl("^%1$").arg(pT->getRegexCode());
+    mpAliasMainArea->lineEdit_alias_pattern->setText(anchored);
+    slot_saveEdits();
+    // A refused command that would loop has already said why, whether or not the pattern was kept
+    if (pT->getRegexCode() != anchored || TAlias::substitutionLoops(anchored, mpAliasMainArea->lineEdit_alias_command->text())) {
+        return;
+    }
+    //: Spoken after the player follows the link in the alias editor's notice. %1 is the new pattern
+    mudlet::self()->announce(tr("The alias pattern is now %1, so it runs only for that exact command.").arg(anchored), QString(), true);
+}
+
 // The delegate paints a row's state off its unit, so only the description is set here.
 // True when it changed, which is also when the row repaints: setData() with an equal value emits nothing.
 static bool setRowDescription(QTreeWidgetItem* pItem, const QString& description)
@@ -8119,11 +8205,7 @@ void dlgTriggerEditor::writeScript(int id)
         return;
     }
 
-    const QString scriptCode = pT->getScript();
-
-    disconnect(mpSourceEditorEdbeeDocument, &edbee::TextDocument::textChanged, this, &dlgTriggerEditor::slot_itemEdited);
-    mpSourceEditorEdbeeDocument->setText(scriptCode);
-    connect(mpSourceEditorEdbeeDocument, &edbee::TextDocument::textChanged, this, &dlgTriggerEditor::slot_itemEdited);
+    replaceEditorText(pT->getScript());
     // The heading, the margin and the row describe the code shown, which this has just replaced
     paintScriptItem(pItem, pT, false);
     if (pT->state()) {
@@ -12846,7 +12928,9 @@ void dlgTriggerEditor::slot_saveEdits()
         saveTimer();
         break;
     case EditorViewType::cmAliasView:
-        saveAlias();
+        if (saveAlias()) {
+            showUnanchoredAliasNotice();
+        }
         break;
     case EditorViewType::cmScriptView:
         saveScript();
@@ -13052,8 +13136,13 @@ void dlgTriggerEditor::slot_sourceReplace()
             slot_sourceFindNext();
             return;
         }
-        mpSourceEditorEdbee->textDocument()->replace(range.min(), range.length(), replaceText);
-        range.setLength(replaceText.length());
+        // Grouped so that undo and redo restore the selection too, never leaving it past the end of the text
+        auto* document = mpSourceEditorEdbee->textDocument();
+        document->beginChanges(controller);
+        document->replace(range.min(), range.length(), replaceText);
+        // Fetched again: writing through `range` would change the copy beginChanges() saved for undo
+        controller->textSelection()->range(i).setLength(replaceText.length());
+        document->endChanges(edbee::CoalesceId_None);
     }
 }
 
@@ -13226,7 +13315,9 @@ void dlgTriggerEditor::slot_saveSelectedItem()
         saveTimer();
         break;
     case EditorViewType::cmAliasView:
-        saveAlias();
+        if (saveAlias()) {
+            showUnanchoredAliasNotice();
+        }
         break;
     case EditorViewType::cmScriptView:
         saveScript();
@@ -14928,6 +15019,11 @@ void dlgTriggerEditor::slot_profileSaveAsAction()
 
 bool dlgTriggerEditor::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == mpErrorConsole && event->type() == QEvent::Show) {
+        mpHost->markErrorsRead();
+        return false;
+    }
+
     // Before the key grab below, which swallows every event that is not a key while a key is grabbed
     if (watched == toolBar && event->type() == QEvent::Resize) {
         fitEditorToolBarToItsLength();
@@ -15097,6 +15193,9 @@ bool dlgTriggerEditor::eventFilter(QObject* watched, QEvent* event)
 
 bool dlgTriggerEditor::event(QEvent* event)
 {
+    if (event->type() == QEvent::WindowActivate && mpErrorConsole && mpErrorConsole->isVisible()) {
+        mpHost->markErrorsRead();
+    }
     if (mIsGrabKey) {
         if (event->type() == QEvent::KeyPress) {
             auto* ke = static_cast<QKeyEvent*>(event);
@@ -15544,6 +15643,27 @@ void dlgTriggerEditor::slot_changeEditorTextOptions(QTextOption::Flags state)
     config->endChanges();
 }
 
+// One undo step that does not count as the user editing the item
+void dlgTriggerEditor::replaceEditorText(const QString& text)
+{
+    auto* pController = mpSourceEditorEdbee->controller();
+    auto* pSelection = pController->textSelection();
+
+    // Unlike beginUndoGroup(), this has undo and redo restore the selection along with the text
+    mpSourceEditorEdbeeDocument->beginChanges(pController);
+    disconnect(mpSourceEditorEdbeeDocument, &edbee::TextDocument::textChanged, this, &dlgTriggerEditor::slot_itemEdited);
+    mpSourceEditorEdbeeDocument->setText(text);
+    connect(mpSourceEditorEdbeeDocument, &edbee::TextDocument::textChanged, this, &dlgTriggerEditor::slot_itemEdited);
+
+    // setText() leaves the carets where they were, which can be past the end of the new text
+    pSelection->beginChanges();
+    for (size_t i = 0; i < pSelection->rangeCount(); ++i) {
+        pSelection->range(i).forceBounds(mpSourceEditorEdbeeDocument);
+    }
+    pSelection->endChanges();
+    mpSourceEditorEdbeeDocument->endChanges(edbee::CoalesceId_None);
+}
+
 // clearDocument( edbee::TextEditorWidget* pEditorWidget)
 //
 // A temporary measure for dealing with the undo spanning over multiple documents bug,
@@ -15859,16 +15979,8 @@ void dlgTriggerEditor::slot_editorContextMenu()
         formatAction->setIcon(QIcon::fromTheme(qsl("run-build-clean"), QIcon::fromTheme(qsl("run-build-clean"))));
     }
 
-    connect(formatAction, &QAction::triggered, this, [=, this]() {
-        auto formattedText = mpHost->mLuaInterpreter.formatLuaCode(mpSourceEditorEdbeeDocument->text());
-        // workaround for crash if undo is used, see https://github.com/edbee/edbee-lib/issues/66
-        controller->beginUndoGroup();
-        disconnect(mpSourceEditorEdbeeDocument, &edbee::TextDocument::textChanged, this, &dlgTriggerEditor::slot_itemEdited);
-        mpSourceEditorEdbeeDocument->setText(formattedText);
-        connect(mpSourceEditorEdbeeDocument, &edbee::TextDocument::textChanged, this, &dlgTriggerEditor::slot_itemEdited);
-        // don't coalesce the format text action - not that it matters for us since we we only change
-        // the text once during the undo group
-        controller->endUndoGroup(edbee::CoalesceId_None, false);
+    connect(formatAction, &QAction::triggered, this, [this]() {
+        replaceEditorText(mpHost->mLuaInterpreter.formatLuaCode(mpSourceEditorEdbeeDocument->text()));
     });
 
     menu->addAction(formatAction);
