@@ -273,6 +273,10 @@ public:
     int gameCommandsNotWritten() const { return mGameCommandsNotWritten; }
     void reportTypedCommandNotSent();
     std::tuple<QString, int, bool> getConnectionInfo() const;
+    // connectToServer() or a game's link can have dialled another game than the profile's, even one on the same host
+    bool dialledProfilesGame() const;
+    // A profile without an address leaves connecting to its scripts, so its login is for wherever they go
+    bool savedLoginIsForThisGame() const;
     void setPostingTimeout(const int);
     int getPostingTimeout() const { return mTimeOut; }
     void loopbackTest(QByteArray& data);
@@ -335,6 +339,18 @@ public:
     QString mServerPackage;
     // recorded as Host::mServerGUI_Package_version only once the download installs
     QString mServerPackageVersion;
+    struct GUIPackageOffer
+    {
+        QString packageName;
+        QString fileName;
+        QString url;
+        QString version;
+        bool upgradeDeclined = false;
+    };
+    // offers made while another package was downloading or waiting to install, so they install in the order offered
+    QList<GUIPackageOffer> mWaitingGUIPackages;
+    // downloaded, but held back by a running profile save
+    bool mGUIPackageAwaitsInstall = false;
     QString mProfileName;
 
 
@@ -563,7 +579,9 @@ private:
     QString parseGUIUrlFromJSON(const QJsonObject& json);
     bool parseGUIBaseUiDeclinedFromJSON(const QJsonObject& json);
     bool parseGUIUpgradeDeclinedFromJSON(const QJsonObject& json);
-    void downloadAndInstallGUIPackage(const QString& packageName, const QString& fileName, const QString& url);
+    void handleGUIPackageOffer(const GUIPackageOffer& offer);
+    void downloadAndInstallGUIPackage(const GUIPackageOffer& offer);
+    void startNextGUIPackageDownload();
     void installDownloadedGUIPackage(const QString& packagePath, const QString& packageVersion);
     void handleGUIPackageInstallationAndUpgrade(QJsonDocument document);
 

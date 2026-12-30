@@ -30,7 +30,9 @@
 #include "PortableModeTestHelper.h"
 #include "ProfileTestHelper.h"
 #include "HostManager.h"
+#include "LoopbackTlsCertificate.h"
 #include "MudletInstanceCoordinator.h"
+#include "TAppFrontend.h"
 #include "TLuaInterpreter.h"
 #include "TMainConsole.h"
 #include "TelnetServerStub.h"
@@ -51,10 +53,41 @@
 #include <QTcpSocket>
 #include <QTimer>
 #include <QRegularExpression>
+#if !defined(QT_NO_SSL)
+#include <QSslCertificate>
+#include <QSslKey>
+#include <QSslSocket>
+#endif
 
 #include "GroupedTest.h"
 
 using namespace std::chrono_literals;
+
+#if !defined(QT_NO_SSL)
+namespace {
+// A secure port that completes the handshake and then holds the connection open, so the
+// only disconnection after an accepted offer is that of the connection being replaced
+class SecureGameStub : public QTcpServer
+{
+public:
+    using QTcpServer::QTcpServer;
+
+protected:
+    void incomingConnection(qintptr socketDescriptor) override
+    {
+        auto* socket = new QSslSocket(this);
+        if (!socket->setSocketDescriptor(socketDescriptor)) {
+            delete socket;
+            return;
+        }
+        socket->setLocalCertificate(QSslCertificate(QByteArray(csmLoopbackCertificatePem)));
+        socket->setPrivateKey(QSslKey(QByteArray(csmLoopbackPrivateKeyPem), QSsl::Rsa));
+        socket->startServerEncryption();
+        addPendingConnection(socket);
+    }
+};
+} // namespace
+#endif
 
 // Exercises the widget-free seam introduced when cTelnet was de-widgeted: when
 // MSSP advertises a secure (TLS) port on an unencrypted connection, cTelnet must
@@ -367,6 +400,52 @@ private slots:
 
         // Stop talking to the local stub before it is destroyed at scope exit.
         host->mTelnet.disconnectIt();
+#endif
+    }
+
+    void test_answeringTheTlsOfferGivesNoReconnectHint_data()
+    {
+        QTest::addColumn<bool>("accepted");
+        QTest::newRow("Yes") << true;
+        QTest::newRow("No") << false;
+    }
+
+    // Either answer has Mudlet connect again by itself, so the hint to reconnect would only mislead
+    void test_answeringTheTlsOfferGivesNoReconnectHint()
+    {
+#if defined(QT_NO_SSL)
+        QSKIP("Built without SSL support - the TLS upgrade prompt does not exist.");
+#else
+        QFETCH(bool, accepted);
+        startProfile(mHostname, mLocalhost, mPort);
+        auto host = mudlet::self()->getActiveHost();
+        QVERIFY2(host, "No active host available for the test.");
+        disconnect(&host->mTelnet, &cTelnet::signal_promptTlsAvailable, nullptr, nullptr);
+        const QString hint = TAppFrontend::instance()->reconnectHint();
+        QVERIFY2(!hint.isEmpty(), "This frontend gives no reconnect hint, so its absence would prove nothing.");
+        host->mSslIgnoreAll = true;
+
+        SecureGameStub secureStub;
+        QVERIFY2(secureStub.listen(QHostAddress::LocalHost, 0), "Could not start the stand-in secure server.");
+        QByteArray advertise = msspTlsPayload(QByteArray::number(secureStub.serverPort()));
+        host->mTelnet.loopbackTest(advertise);
+
+        const int hintsBefore = countLines(host, hint);
+        const int endingsBefore = countLines(host, qsl("Connection time:"));
+        QSignalSpy connectedSpy(&host->mTelnet, &cTelnet::signal_connected);
+        host->mTelnet.slot_tlsUpgradeResponse(accepted);
+        if (connectedSpy.isEmpty()) {
+            QVERIFY2(connectedSpy.wait(10s), "Answering the TLS offer did not connect again.");
+        }
+        QVERIFY2(countLines(host, qsl("Connection time:")) > endingsBefore, "The connection being replaced was not reported as ending, so this proves nothing.");
+        QCOMPARE(host->mTelnet.currentlySecure(), accepted);
+        QVERIFY2(countLines(host, hint) == hintsBefore, "The player was told how to reconnect while Mudlet already was.");
+
+        // The control: a Disconnect the player asks for still says how to connect again
+        const int endingsBeforeDisconnect = countLines(host, qsl("Connection time:"));
+        host->mTelnet.disconnectIt();
+        QTRY_VERIFY2_WITH_TIMEOUT(countLines(host, qsl("Connection time:")) > endingsBeforeDisconnect, "The player's own Disconnect was never reported.", 5s);
+        QVERIFY2(countLines(host, hint) == hintsBefore + 1, "A Disconnect the player asked for did not say how to connect again.");
 #endif
     }
 
@@ -729,13 +808,13 @@ private slots:
         const QString url = qsl("http://localhost:%1/game-ui.mpackage").arg(hangingServer.serverPort());
 
         // First server-initiated download: starts reply #1 and progress dialog #1.
-        host->mTelnet.downloadAndInstallGUIPackage(qsl("game-ui"), qsl("game-ui.mpackage"), url);
+        host->mTelnet.downloadAndInstallGUIPackage({qsl("game-ui"), qsl("game-ui.mpackage"), url, qsl("1")});
         QVERIFY2(host->mTelnet.mpPackageDownloadReply, "The first GUI download did not start a network reply.");
         QCOMPARE(console->findChildren<QProgressDialog*>().count(), 1);
 
         // Second download supersedes the first; reply #2 must take over and stay
         // live rather than being cancelled the instant its dialog replaces #1.
-        host->mTelnet.downloadAndInstallGUIPackage(qsl("game-ui"), qsl("game-ui.mpackage"), url);
+        host->mTelnet.downloadAndInstallGUIPackage({qsl("game-ui"), qsl("game-ui.mpackage"), url, qsl("1")});
 
         QPointer<QNetworkReply> newReply = host->mTelnet.mpPackageDownloadReply;
         QVERIFY2(newReply, "The superseding GUI download left no active network reply.");
@@ -768,7 +847,7 @@ private slots:
         const QString url = startPackageServer();
         QVERIFY2(!url.isEmpty(), "Could not start the stand-in package server.");
 
-        host->mTelnet.downloadAndInstallGUIPackage(qsl("game-ui"), qsl("game-ui.mpackage"), url);
+        host->mTelnet.downloadAndInstallGUIPackage({qsl("game-ui"), qsl("game-ui.mpackage"), url, qsl("1")});
         QVERIFY2(host->mTelnet.mpPackageDownloadReply, "The GUI download did not start a network reply.");
         QPointer<QProgressDialog> dialog = console->findChild<QProgressDialog*>();
         QVERIFY2(dialog, "The GUI download did not raise a progress dialog.");
@@ -804,7 +883,7 @@ private slots:
         const QString url = startPackageServer();
         QVERIFY2(!url.isEmpty(), "Could not start the stand-in package server.");
 
-        host->mTelnet.downloadAndInstallGUIPackage(qsl("game-ui"), qsl("game-ui.mpackage"), url);
+        host->mTelnet.downloadAndInstallGUIPackage({qsl("game-ui"), qsl("game-ui.mpackage"), url, qsl("1")});
         QPointer<QNetworkReply> reply = host->mTelnet.mpPackageDownloadReply;
         QVERIFY2(reply, "The GUI download did not start a network reply.");
         // The reply is deleteLater()ed the moment it finishes, so how it ended
@@ -914,6 +993,18 @@ private:
             }
         }
         return nullptr;
+    }
+
+    static int countLines(Host* host, const QString& text)
+    {
+        int found = 0;
+        TBuffer& buffer = host->mainConsoleView()->buffer;
+        for (int i = 0; i <= buffer.getLastLineNumber(); ++i) {
+            if (buffer.line(i).contains(text)) {
+                ++found;
+            }
+        }
+        return found;
     }
 
     // The frontend delivers the TLS offer queued and then blocks in

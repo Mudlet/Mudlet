@@ -73,15 +73,16 @@ before the connection is made, so what they send the game may be lost. Send it f
 
 When standard output is a terminal, the runner gives its size to the profile as the main console's
 size, as the GUI gives the main window's: the game is told it if the profile has NAWS on and the
-game asks, no wider than the profile's wrap width, and scripts see it as the main window's size.
-A resize (`SIGWINCH`) is passed on as a resize of the main window is, with a
-`sysWindowResizeEvent`. A script's `setMainWindowSize()` answers `true` but cannot resize the
-terminal, so the runner then gives the terminal's size again, with another `sysWindowResizeEvent`,
-and the game is told no other. A script that asks again from that event, to keep to its size, is
-answered `true` and nothing changes, as in the GUI when the window manager holds the window, until
-the terminal is resized or a script asks for another size. Output to a file or a pipe has no size
-to give, so it starts at the default of 90 by 25 and a script's `setMainWindowSize()` sets the size,
-which the game is told, as in the GUI. Every run on Windows is like that.
+game asks, no wider than the profile's wrap width, and scripts see it as the main window's size
+from their first line, with no `sysWindowResizeEvent` for it. A resize (`SIGWINCH`) is passed on
+as a resize of the main window is, with a `sysWindowResizeEvent`, once the profile has loaded. A
+script's `setMainWindowSize()` answers `true` but cannot resize the terminal, so the runner then
+gives the terminal's size again, with another `sysWindowResizeEvent`, and the game is told no
+other. A script that asks again from that event, to keep to its size, is answered `true` and
+nothing changes, as in the GUI when the window manager holds the window, until the terminal is
+resized or a script asks for another size. Output to a file or a pipe has no size to give, so it
+starts at the default of 90 by 25 and a script's `setMainWindowSize()` sets the size, which the
+game is told, as in the GUI. Every run on Windows is like that.
 
 ### Stopping it and what is saved
 
@@ -487,6 +488,8 @@ when `shutdown()` or a later `start()` lets the profile go, gets its end there.
 `pressKey()` is a key pressed on the GUI's input line: it offers the key to the profile's key bindings
 where that line would, and its `KeyResult` says what came of it. The binding's script runs before the
 call returns, as an alias does for `submit()`, so the session's signals may be sent meanwhile.
+Bindings match the supplied Qt key and modifiers exactly. Headless input has no native key code, so
+it does not apply the macOS GUI's fallback for standard arrow events missing `Qt::KeypadModifier`.
 
 - `bindingRan`: a binding took the key, and the app does nothing more with it.
 - `noBinding`: no binding took it, so the app does what the GUI's line does then. That is to type the

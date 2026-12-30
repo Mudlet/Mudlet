@@ -38,6 +38,7 @@
 #include <QtTest/QtTest>
 
 #include <QCheckBox>
+#include <QComboBox>
 #include <QFrame>
 #include <QLineEdit>
 #include <QMenu>
@@ -60,6 +61,10 @@
 #include "TMap.h"
 #include "TelnetServerStub.h"
 #include "dlgProfilePreferences.h"
+#include "edbee/models/textdocument.h"
+#include "edbee/texteditorcontroller.h"
+#include "edbee/texteditorwidget.h"
+#include "edbee/views/textselection.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
@@ -561,6 +566,72 @@ private slots:
         QVERIFY2(TestSettings::waitForApply(applySpy), "the debounce never wrote the settings back");
 
         QCOMPARE(removals.count(), 0);
+    }
+
+    // edbee reads the character before the caret when moving by word, so a caret
+    // left past the end of the preview by a shorter text crashes it
+    void test_theScriptPreviewKeepsItsCaretInTheText_data()
+    {
+        QTest::addColumn<bool>("pickAnotherScript");
+
+        QTest::newRow("another script is picked") << true;
+        QTest::newRow("typing is dropped on returning to the dialog") << false;
+    }
+
+    void test_theScriptPreviewKeepsItsCaretInTheText()
+    {
+        QFETCH(bool, pickAnotherScript);
+
+        const QString longScript = qsl("local long = '%1'").arg(QString(300, QLatin1Char('x')));
+        const QString shortScript = qsl("local x = 1");
+        mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("permRegexTrigger('previewLong', '', {'^preview long$'}, [[%1]]) "
+                                                                 "permRegexTrigger('previewShort', '', {'^preview short$'}, [[%2]])")
+                                                                     .arg(longScript, shortScript));
+        openPreferences();
+        QComboBox* pPicker = mpPreferences->script_preview_combobox;
+        edbee::TextEditorController* pController = mpPreferences->edbeePreviewWidget->controller();
+        edbee::TextDocument* pDocument = mpPreferences->edbeePreviewWidget->textDocument();
+        const int shortIndex = pPicker->findText(qsl("previewShort (trigger)"));
+        const int longIndex = pPicker->findText(qsl("previewLong (trigger)"));
+        QVERIFY(shortIndex >= 0 && longIndex >= 0);
+
+        // Applied first, as coming back to the dialog re-reads nothing while a change is pending
+        QSignalSpy applySpy(mpPreferences, &dlgProfilePreferences::signal_preferencesSaved);
+        pPicker->setCurrentIndex(pickAnotherScript ? longIndex : shortIndex);
+        QVERIFY2(TestSettings::waitForApply(applySpy), "the debounce never wrote the settings back");
+        pController->executeCommand(qsl("goto_eof"));
+        pController->replaceSelection(qsl(" -- typed\n-- here"));
+        QCOMPARE(pController->textSelection()->range(0).caret(), pDocument->length());
+
+        if (pickAnotherScript) {
+            pPicker->setCurrentIndex(shortIndex);
+        } else {
+            returnToTheDialog();
+        }
+        QCOMPARE(pDocument->text(), shortScript);
+        QVERIFY2(pController->textSelection()->range(0).caret() <= pDocument->length(), "the caret was left past the end of the preview");
+
+        // what was typed into the last text does not belong in this one
+        pController->undo();
+        QCOMPARE(pDocument->text(), shortScript);
+        QVERIFY2(pController->textSelection()->range(0).caret() <= pDocument->length(), "undo put the caret past the end of the preview");
+    }
+
+    void test_reReadingTheSameScriptLeavesThePreviewsCaretAlone()
+    {
+        mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("permRegexTrigger('previewSame', '', {'^preview same$'}, [[local same = 1]])"));
+        openPreferences();
+        QComboBox* pPicker = mpPreferences->script_preview_combobox;
+        QSignalSpy applySpy(mpPreferences, &dlgProfilePreferences::signal_preferencesSaved);
+        pPicker->setCurrentIndex(pPicker->findText(qsl("previewSame (trigger)")));
+        QVERIFY2(TestSettings::waitForApply(applySpy), "the debounce never wrote the settings back");
+        edbee::TextEditorController* pController = mpPreferences->edbeePreviewWidget->controller();
+        pController->moveCaretToOffset(5, false);
+
+        returnToTheDialog();
+
+        QCOMPARE(mpPreferences->edbeePreviewWidget->textDocument()->text(), qsl("local same = 1"));
+        QCOMPARE(pController->textSelection()->range(0).caret(), size_t{5});
     }
 
     // The box is the main window's timestamp button by another route: the

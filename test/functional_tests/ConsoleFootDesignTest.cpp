@@ -53,6 +53,9 @@
 #include <QToolButton>
 #include <QTranslator>
 
+#include <functional>
+#include <utility>
+
 namespace {
 // QLineEdit keeps this much between its words and its padding on either side (QLineEditPrivate::horizontalMargin)
 constexpr int scmLineEditTextMargin = 2;
@@ -97,6 +100,34 @@ protected:
         }
         return QObject::eventFilter(pWatched, pEvent);
     }
+};
+
+// How often the watched widget was restyled, giving up once that is too many
+class RestyleCounter : public QObject
+{
+public:
+    RestyleCounter(const int limit, std::function<void()> giveUp)
+    : mLimit(limit)
+    , mGiveUp(std::move(giveUp))
+    {
+    }
+
+    int count() const { return mCount; }
+
+protected:
+    bool eventFilter(QObject* pWatched, QEvent* pEvent) override
+    {
+        if (pEvent->type() == QEvent::StyleChange && ++mCount == mLimit) {
+            // Queued, as the widget is in the middle of being restyled
+            QMetaObject::invokeMethod(this, mGiveUp, Qt::QueuedConnection);
+        }
+        return QObject::eventFilter(pWatched, pEvent);
+    }
+
+private:
+    int mCount = 0;
+    const int mLimit;
+    std::function<void()> mGiveUp;
 };
 } // namespace
 
@@ -730,6 +761,52 @@ private slots:
         QVERIFY(pConsole->setCmdLineStyleSheet(qsl("main"), QString()).first);
         TestPixels::settle();
         QCOMPARE(pConsole->mpBufferSearchBox->font().pointSize(), before.pointSize());
+    }
+
+    void test_aSheetHoldingTheFieldToAnotherFontDoesNotRestyleTheFootForever_data()
+    {
+        QTest::addColumn<QString>("appSheet");
+        QTest::addColumn<QString>("profileSheet");
+        QTest::addColumn<QString>("inputLineSheet");
+        const QString inputLine = qsl("QPlainTextEdit { font-size: 20px; }");
+        const QString field = qsl("QLineEdit { font-size: 18px; }");
+        QTest::newRow("application sheet") << inputLine + field << QString() << QString();
+        QTest::newRow("profile sheet") << QString() << inputLine + field << QString();
+        QTest::newRow("input line and profile sheets") << QString() << field << inputLine;
+        QTest::newRow("input line and application sheets") << qsl("QWidget { font: 18pt Serif; }") << QString() << qsl("QPlainTextEdit { font-weight: bold; }");
+    }
+
+    void test_aSheetHoldingTheFieldToAnotherFontDoesNotRestyleTheFootForever()
+    {
+        QFETCH(QString, appSheet);
+        QFETCH(QString, profileSheet);
+        QFETCH(QString, inputLineSheet);
+        TMainConsole* pConsole = console();
+        auto* pFoot = pConsole->findChild<QSplitter*>(qsl("consoleFootSplitter"));
+        QVERIFY(pFoot);
+        const auto clearSheets = [this, pConsole]() {
+            mudlet::self()->setAppStyleSheet(QString());
+            mpHost->setProfileStyleSheet(QString());
+            pConsole->setCmdLineStyleSheet(qsl("main"), QString());
+        };
+        const auto restore = qScopeGuard([&clearSheets]() {
+            clearSheets();
+            TestPixels::settle();
+        });
+
+        // The restyles queue one another, so an endless run of them never gives the test the thread back
+        constexpr int tooMany = 50;
+        RestyleCounter counter(tooMany, clearSheets);
+        pFoot->installEventFilter(&counter);
+        pConsole->setCmdLineStyleSheet(qsl("main"), inputLineSheet);
+        mpHost->setProfileStyleSheet(profileSheet);
+        mudlet::self()->setAppStyleSheet(appSheet);
+        QTest::qWait(200);
+        QVERIFY2(counter.count() < tooMany, "the foot was restyled over and over");
+        QVERIFY(pConsole->mpBufferSearchBox->font() != pConsole->mpCommandLine->font());
+        const int settled = counter.count();
+        QTest::qWait(200);
+        QCOMPARE(counter.count(), settled);
     }
 
     void test_theRowGrowsWithALargeInputLineFont()

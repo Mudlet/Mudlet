@@ -4029,6 +4029,26 @@ raiseGlobalEvent("mudletSpecHttpIdAfterReset", id)]])
         assert.is_true(idAfterReset > run.result[1])
       end)
 
+      it("puts back the usual escape sequences on resetProfile()", function()
+        if needsTestMode() then
+          return
+        end
+        local shown
+        local handler = registerAnonymousEventHandler("mudletSpecEscapesAfterReset", function(_, text)
+          shown = text
+        end)
+        finally(function() killAnonymousEventHandler(handler) end)
+        runInProfileBeingTornDown([[
+setCustomEscapeDelimiters("\27<", "\27>", "\27|")
+resetProfile()
+report("reset")]], [[
+feedTelnet("before \27<swallowed\r\n")
+feedTelnet("mudletSpecAfterEscape\r\n")
+raiseGlobalEvent("mudletSpecEscapesAfterReset", table.concat(getLines(0, getLineCount() + 1), "\n"))]])
+        assert.is_true(waitUntil(function() return shown end), "the profile was not reset")
+        assert.is_truthy(shown:find("mudletSpecAfterEscape", 1, true), "text after an escape the old script had claimed was swallowed: " .. shown)
+      end)
+
       it("keeps the saved variables through resetProfile(), with the values they had", function()
         if needsTestMode() then
           return
@@ -4347,11 +4367,12 @@ tempTimer(0.05, resetOnceConnected)]], port))
       it("returns nothing and blocks for at least as long as it was asked to", function()
         local before = getEpoch()
 
+        -- Kept short: wait() blocks the whole thread
         assert.equals(0, select('#', wait(10)))
 
-        -- getEpoch() is in seconds; wait() blocks the whole thread, which is
-        -- why nothing here waits any longer than it has to
-        assert.is_true(getEpoch() - before >= 0.009)
+        -- wait() and getEpoch() use different clocks, so 10 ms can read as 9 ms, which
+        -- floating-point subtraction can leave just under 0.009
+        assert.is_true(getEpoch() - before >= 0.0085)
       end)
     end)
 

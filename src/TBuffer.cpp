@@ -5337,7 +5337,7 @@ void TBuffer::decodeOSC(const QString& sequence)
                 QString innerCommand = QUrl::fromPercentEncoding(baseUrl.mid(7).toUtf8());
                 mCurrentHyperlinkStyling.actionScheme = Mudlet::HyperlinkStyling::ActionPrompt;
                 mCurrentHyperlinkStyling.baseCommand = innerCommand;
-                command = {qsl("sendCmdLine(%1)").arg(LuaLiteral::quote(innerCommand))};
+                command = {qsl("printCmdLine(%1)").arg(LuaLiteral::quote(innerCommand))};
                 hint = {qsl("%1: %2").arg(QObject::tr("Prompt"), UntrustedText::forTarget(innerCommand))};
             } else if (baseUrl.startsWith(qsl("gmcp:"))) {
                 QString whyNot;
@@ -5420,7 +5420,7 @@ void TBuffer::decodeOSC(const QString& sequence)
                         menuHints.append(UntrustedText::forAuthoredText(menuLabel));
                     } else if (menuCommand.startsWith(qsl("prompt:"))) {
                         QString innerCommand = QUrl::fromPercentEncoding(menuCommand.mid(7).toUtf8());
-                        menuCommands.append(qsl("sendCmdLine(%1)").arg(LuaLiteral::quote(innerCommand)));
+                        menuCommands.append(qsl("printCmdLine(%1)").arg(LuaLiteral::quote(innerCommand)));
                         menuHints.append(UntrustedText::forAuthoredText(menuLabel));
                     } else if (menuCommand.startsWith(qsl("gmcp:"), Qt::CaseInsensitive)) {
                         // One that is not valid stays in the menu with nothing to run, so it shows greyed out, and is never typed at the game
@@ -7773,18 +7773,23 @@ bool TBuffer::replaceInLine(QPoint& P_begin, QPoint& P_end, const QString& with,
         if (x > x_end) {
             continue;
         }
-        noteRemovedLinks(buffer[y], mLinesRemovedTotal + y, x, x_end);
-        forgetLooksOfRemovedCharacters(y, x, x_end);
-        materialisePreTriggerPassLine(y);
-        lineBuffer[y].remove(x, x_end - x);
-        buffer[y].erase(x, x_end);
-        spliceEraseFromPreTriggerPassLine(y, x, x_end);
-        noteTriggerPassLineEdit(y, x, x_end - x, 0);
+        eraseFromLine(y, x, x_end);
     }
 
     // insert replacement
     insertInLine(P_begin, with, format);
     return true;
+}
+
+void TBuffer::eraseFromLine(const int y, const int x, const int xEnd)
+{
+    noteRemovedLinks(buffer[y], mLinesRemovedTotal + y, x, xEnd);
+    forgetLooksOfRemovedCharacters(y, x, xEnd);
+    materialisePreTriggerPassLine(y);
+    lineBuffer[y].remove(x, xEnd - x);
+    buffer[y].erase(x, xEnd);
+    spliceEraseFromPreTriggerPassLine(y, x, xEnd);
+    noteTriggerPassLineEdit(y, x, xEnd - x, 0);
 }
 
 // Ends the active hyperlink, from either the OSC 8 terminator or the end of the
@@ -7985,7 +7990,6 @@ TChar TBuffer::currentFormat() const
 
 void TBuffer::clear()
 {
-    mSilenceIncomingLines = false;
     // Clearing the display is not gagging: flush any deferred log text before
     // the deleteLines() calls below would discard it, so a received line that
     // was still pending for logging is not lost from the log file.
@@ -8363,6 +8367,20 @@ void TBuffer::shrinkBuffer()
     }
 }
 
+// A continuation line that now starts a line of its own sheds the hanging indent, which is padding, not text
+void TBuffer::dropHangingIndent(const int y)
+{
+    const int width = wrapIndentWidth(y);
+    wrapGapBuffer[y] = 0;
+    if (width == 0) {
+        return;
+    }
+    eraseFromLine(y, 0, width);
+    if (mpModel) {
+        mpModel->editHeldWritesForLineShown(y, 0, width, 0);
+    }
+}
+
 bool TBuffer::deleteLines(int from, int to)
 {
     if ((from >= 0) && (from < static_cast<int>(buffer.size())) && (from <= to) && (to < static_cast<int>(buffer.size()))) {
@@ -8381,6 +8399,7 @@ bool TBuffer::deleteLines(int from, int to)
                     if (mLineIdsKept) {
                         lineIdBuffer[to + 1] = lineIdBuffer.at(i);
                     }
+                    dropHangingIndent(to + 1);
                     break;
                 }
             }
@@ -11716,6 +11735,7 @@ void TBuffer::resetCustomEscapeState()
     mCustomTrackedItalics = false;
     mCustomTrackedUnderline = false;
     mCustomTrackedBlink = false;
+    mCustomTrackedAnsiCarry.clear();
     mCustomEscapeStack.clear();
     mCustomStyleStack.clear();
 }
@@ -11914,19 +11934,47 @@ bool TBuffer::processCustomEscapeStream(std::string& incoming)
                 visibleOut.push_back(ch);
             }
         } else {
-            if (ch == '\x1b' && i < n && sv[i] == '[') {
-                const size_t sgrStart = i + 1;
-                size_t scan = sgrStart;
-                while (scan < n && ((sv[scan] >= '0' && sv[scan] <= '9') || sv[scan] == ';')) {
-                    ++scan;
+            if (!mCustomTrackedAnsiCarry.empty()) {
+                if (mCustomTrackedAnsiCarry.size() == 1) {
+                    if (ch == '[') {
+                        mCustomTrackedAnsiCarry.push_back(ch);
+                    } else {
+                        mCustomTrackedAnsiCarry.clear();
+                        if (ch == '\x1b') {
+                            mCustomTrackedAnsiCarry.push_back(ch);
+                        }
+                    }
+                } else if ((ch >= '0' && ch <= '9') || ch == ';') {
+                    if (mCustomTrackedAnsiCarry.size() < MAX_CSI_SEQUENCE_LENGTH) {
+                        mCustomTrackedAnsiCarry.push_back(ch);
+                    } else {
+                        mCustomTrackedAnsiCarry.clear();
+                    }
+                } else if (ch == 'm') {
+                    updateTrackedAnsiSgr(std::string_view(mCustomTrackedAnsiCarry).substr(2),
+                                         mCustomTrackedFg,
+                                         mCustomTrackedBg,
+                                         mCustomTrackedBold,
+                                         mCustomTrackedItalics,
+                                         mCustomTrackedUnderline,
+                                         mCustomTrackedBlink,
+                                         mpHost);
+                    mCustomTrackedAnsiCarry.clear();
+                } else {
+                    mCustomTrackedAnsiCarry.clear();
+                    if (ch == '\x1b') {
+                        mCustomTrackedAnsiCarry.push_back(ch);
+                    }
                 }
-                if (scan < n && sv[scan] == 'm') {
-                    updateTrackedAnsiSgr(
-                            sv.substr(sgrStart, scan - sgrStart), mCustomTrackedFg, mCustomTrackedBg, mCustomTrackedBold, mCustomTrackedItalics, mCustomTrackedUnderline, mCustomTrackedBlink, mpHost);
-                }
+            } else if (ch == '\x1b') {
+                mCustomTrackedAnsiCarry.push_back(ch);
             }
             visibleOut.push_back(ch);
         }
+    }
+
+    if (strippedPromptMarker) {
+        visibleOut.push_back('\xff');
     }
 
     incoming = std::move(visibleOut);

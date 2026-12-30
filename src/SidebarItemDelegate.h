@@ -24,9 +24,13 @@
 
 class QListWidget;
 class QModelIndex;
+class QPainter;
 class QStyleOptionViewItem;
 
 namespace uiDesign {
+
+// A count of things waiting to be looked at, drawn over the corner of the row's icon so the rail shows it too
+inline constexpr int scmRole_sidebarBadgeCount = Qt::UserRole + 100;
 
 // The rail leaves the name out of the drawing, not the item's text, which is what
 // a screen reader announces the row as.
@@ -36,6 +40,7 @@ public:
     explicit SidebarItemDelegate(QListWidget* pList);
 
     void initStyleOption(QStyleOptionViewItem* pOption, const QModelIndex& index) const override;
+    void paint(QPainter* pPainter, const QStyleOptionViewItem& option, const QModelIndex& index) const override;
 
 private:
     QListWidget* mpList = nullptr;

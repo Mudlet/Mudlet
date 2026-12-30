@@ -44,7 +44,11 @@ public:
     VarUnit();
     ~VarUnit();
     QStringList shortVarName(TVar*);
-    QString shortVarPath(TVar*);
+    static QString shortVarPath(TVar*);
+    // shortVarPath() with members' keys escaped so that no two members share a path; savedVars and leftOutVars go by it
+    static QString savedPath(TVar*);
+    static QString savedPathPart(const QString& name, int keyType);
+    static QString shortPathOfSavedPath(const QString& path);
     bool varExists(TVar*);
     bool shouldSave(TVar*);
     void addVariable(TVar*);
@@ -99,7 +103,7 @@ public:
     QSet<const void*> hiddenTables;
     QSet<QString> savedVars;
     // Members the user unticked in a table a save writes. Without an entry here or in savedVars a member goes into
-    // the save with its table, as one a script added after the table was ticked has neither. Keyed like savedVars.
+    // the save with its table, as one a script added after the table was ticked has neither. Keyed by savedPath() like savedVars.
     QSet<QString> leftOutVars;
 
 private:

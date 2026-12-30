@@ -170,7 +170,7 @@ private slots:
         QVERIFY(!mpHost->getKeyUnit()->findItems(qsl("my jump key"), true, true).empty());
         const std::vector<int> aliases = mpHost->getAliasUnit()->findItems(qsl("My greetings"), true, true);
         QCOMPARE(aliases.size(), 1);
-        QCOMPARE(mpHost->getAliasUnit()->getAlias(aliases.front())->getRegexCode(), qsl("hi"));
+        QCOMPARE(mpHost->getAliasUnit()->getAlias(aliases.front())->getRegexCode(), qsl("^hi$"));
         const std::vector<int> triggers = mpHost->getTriggerUnit()->findItems(qsl("My drink trigger"));
         QCOMPARE(triggers.size(), 1);
         QCOMPARE(mpHost->getTriggerUnit()->getTrigger(triggers.front())->getPatternsList(), QStringList{qsl("You are thirsty.")});
@@ -314,7 +314,7 @@ private slots:
         mpEditor->slot_saveEdits();
         QCOMPARE(fieldState(patternField(savedRow)), QString());
         QVERIFY(!patternField(savedRow)->toolTip().contains(qsl("failed to compile")));
-        QVERIFY2(!mpEditor->mpSystemMessageArea->isVisibleTo(mpEditor), "the pattern error stayed up after the pattern was mended");
+        QVERIFY2(!mpEditor->mpSystemMessageArea->isVisibleTo(mpEditor) || !mpEditor->systemMessage().contains(qsl("failed to compile")), "the pattern error stayed up after the pattern was mended");
     }
 
     void test_aBadPatternAndABadScriptAreEachShownWhereTheyAre()

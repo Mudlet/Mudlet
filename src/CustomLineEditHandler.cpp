@@ -107,18 +107,39 @@ bool CustomLineEditHandler::handleMousePress(T2DMap::MapInteractionContext& cont
         return false;
     }
 
-    mMapWidget.mCustomLineSelectedPoint = -1;
+    const auto hit = lineAt(mMapWidget, *context.area, context.mapPoint);
+    if (!hit) {
+        resetSelection();
+        return false;
+    }
 
-    const float mx = static_cast<float>(context.mapX);
-    const float my = static_cast<float>(context.mapY);
-    const QPointF& clickPoint = context.mapPoint;
+    // A point may be on a different line from the one selected so far.
+    mMapWidget.mCustomLineSelectedRoom = hit->roomId;
+    mMapWidget.mCustomLineSelectedExit = hit->exit;
+    mMapWidget.mCustomLineSelectedPoint = hit->point;
+    if (hit->point < 0) {
+        mMapWidget.repaint();
+    }
+    return true;
+}
 
-    QSetIterator<int> roomIterator(context.area->rooms);
+std::optional<CustomLineEditHandler::LineHit> CustomLineEditHandler::lineAt(const T2DMap& mapWidget, const TArea& area, const QPointF& mapPoint)
+{
+    // Grid mode draws no custom lines, and neither does a hidden room
+    if (area.gridMode) {
+        return std::nullopt;
+    }
+
+    const float mx = static_cast<float>(mapPoint.x());
+    const float my = static_cast<float>(mapPoint.y());
+
+    QSetIterator<int> roomIterator(area.rooms);
 
     while (roomIterator.hasNext()) {
         const int currentRoomId = roomIterator.next();
-        TRoom* room = mMapWidget.mpMap->mpRoomDB->getRoom(currentRoomId);
-        if (!room) {
+        const TRoom* room = mapWidget.mpMap->mpRoomDB->getRoom(currentRoomId);
+        // A line is drawn on its room's level only
+        if (!room || room->isHidden() || room->z() != mapWidget.mMapCenterZ) {
             continue;
         }
 
@@ -148,13 +169,9 @@ bool CustomLineEditHandler::handleMousePress(T2DMap::MapInteractionContext& cont
                     newY = static_cast<float>(linePoints[pointIndex].y());
                 }
 
-                if (mMapWidget.mCustomLineSelectedRoom != 0) {
+                if (mapWidget.mCustomLineSelectedRoom != 0) {
                     if (std::fabs(mx - newX) <= 0.25F && std::fabs(my - newY) <= 0.25F) {
-                        // The point may be on a different line from the one selected so far.
-                        mMapWidget.mCustomLineSelectedRoom = room->getId();
-                        mMapWidget.mCustomLineSelectedExit = lineIterator.key();
-                        mMapWidget.mCustomLineSelectedPoint = pointIndex;
-                        return true;
+                        return LineHit{room->getId(), lineIterator.key(), pointIndex};
                     }
                 }
 
@@ -162,12 +179,12 @@ bool CustomLineEditHandler::handleMousePress(T2DMap::MapInteractionContext& cont
                 const QLineF normalVector = lineSegment.normalVector();
 
                 QLineF testLine1;
-                testLine1.setP1(clickPoint);
+                testLine1.setP1(mapPoint);
                 testLine1.setAngle(normalVector.angle());
                 testLine1.setLength(0.1);
 
                 QLineF testLine2;
-                testLine2.setP1(clickPoint);
+                testLine2.setP1(mapPoint);
                 testLine2.setAngle(normalVector.angle());
                 testLine2.setLength(-0.1);
 
@@ -175,18 +192,13 @@ bool CustomLineEditHandler::handleMousePress(T2DMap::MapInteractionContext& cont
                 const auto intersection1 = lineSegment.intersects(testLine1, &intersectionPoint);
                 const auto intersection2 = lineSegment.intersects(testLine2, &intersectionPoint);
                 if (intersection1 == QLineF::BoundedIntersection || intersection2 == QLineF::BoundedIntersection) {
-                    mMapWidget.mCustomLineSelectedRoom = room->getId();
-                    mMapWidget.mCustomLineSelectedExit = lineIterator.key();
-                    mMapWidget.mCustomLineSelectedPoint = -1;
-                    mMapWidget.repaint();
-                    return true;
+                    return LineHit{room->getId(), lineIterator.key(), -1};
                 }
             }
         }
     }
 
-    resetSelection();
-    return false;
+    return std::nullopt;
 }
 
 bool CustomLineEditHandler::handleMouseMove(T2DMap::MapInteractionContext& context)

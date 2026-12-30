@@ -902,6 +902,12 @@ void Host::startProfileScripts()
     hideMudletsVariables();
     mAnnouncedMainWindowInfo = mainWindowInfo();
 
+    // Before any script runs, as one may ask where a module is; and kept, so that the next save lists each where it was found
+    const QString profileHome = MudletApp::getMudletPath(enums::profileHomePath, getName());
+    for (auto [module, entry] : mInstalledModules.asKeyValueRange()) {
+        entry[0] = locateModuleFile(profileHome, module, entry[0]);
+    }
+
     //do modules here
     QMapIterator<QString, int> it(mModulePriorities);
     QMap<int, QStringList> moduleOrder;
@@ -945,11 +951,8 @@ void Host::startProfileScripts()
 
 void Host::installModulesList(const QStringList& modules)
 {
-    const QString profileHome = MudletApp::getMudletPath(enums::profileHomePath, getName());
     for (const auto& module : modules) {
-        QStringList entry = mInstalledModules[module];
-        // Kept, so that the next save lists the module where it was found
-        entry[0] = locateModuleFile(profileHome, module, entry[0]);
+        const QStringList entry = mInstalledModules[module];
         if (!installPackage(entry[0], enums::PackageModuleType::ModuleFromUI).first) {
             qWarning() << "Host::installModulesList() WARNING - failed to load module" << module;
         }
@@ -1904,6 +1907,8 @@ void Host::resetProfile_phase2()
     // nothing re-registers is called on it by every later map redraw. The
     // scripts that registered them put them back against the new state.
     mpMap->mMapInfoContributorManager->removeLuaContributors();
+    // Map labels outlive the swap too, so the callbacks scripts gave them go the same way
+    mpMap->dropLabelScripts();
     mEventHandlerMap.clear();
     mAnonymousEventHandlerFunctions.clear();
     mEventMap.clear();
@@ -1919,6 +1924,7 @@ void Host::resetProfile_phase2()
     const std::unique_ptr<TVar> savedValues = copySavedVariables(*mLuaInterface);
     mLuaInterpreter.initLuaGlobals();
     mainConsoleModel().buffer.setSilenceIncomingLines(false);
+    clearCustomEscapeDelimiters();
     // initLuaGlobals() closed the old lua_State, so the LuaInterface (and its
     // VarUnit tree of registry references) must be rebuilt against the new one.
     // The VarUnit's name-keyed saved/hidden bookkeeping does not depend on the
@@ -3568,6 +3574,18 @@ void Host::printToMainConsole(const QString& msg, QColor fgColor, QColor bgColor
     consoleFrontend()->showNewLines();
 }
 
+void Host::addUnreadError()
+{
+    emit signal_unreadErrorsChanged(++mUnreadErrorCount);
+}
+
+void Host::markErrorsRead()
+{
+    if (std::exchange(mUnreadErrorCount, 0)) {
+        emit signal_unreadErrorsChanged(0);
+    }
+}
+
 void Host::printSystemMessage(const QString& msg)
 {
     mpMainConsoleModel->printSystemMessage(msg);
@@ -4860,7 +4878,11 @@ std::pair<bool, QString> Host::installPackage(const QString& fileName, enums::Pa
         // Nothing to move, and renaming a folder onto itself fails and would trip the check below
         if (QDir(newpath).absolutePath() != _dir.absolutePath()) {
             bool movedIntoPlace = _dir.rename(_dir.absolutePath(), newpath);
-            if (!movedIntoPlace && thing == enums::PackageModuleType::ModuleSync && moduleInfoBeforeConfig.contains(packageName)) {
+            // An imported profile keeps a module's archive in the folder the module unpacks into, so replacing
+            // that folder would delete the archive along with it
+            const bool reloadingFromAnArchiveInItsFolder =
+                    thing == enums::PackageModuleType::ModuleSync && QFileInfo(actualFileName).canonicalFilePath().startsWith(QDir(newpath).canonicalPath() + QLatin1Char('/'));
+            if (!movedIntoPlace && !reloadingFromAnArchiveInItsFolder && thing == enums::PackageModuleType::ModuleSync && moduleInfoBeforeConfig.contains(packageName)) {
                 // A sync's uninstall leaves the module's folder for the reinstall to overwrite, but a self-renamed
                 // module unpacks under its file name and last time's folder blocks its rename: the old folder
                 // would be imported, the new files left behind for good, and updates never taken up. Checked
@@ -4919,8 +4941,9 @@ std::pair<bool, QString> Host::installPackage(const QString& fileName, enums::Pa
                 discardTheFolderThisInstallMade();
                 // Only a module an older Mudlet let in under the name of a profile folder gets here with that name.
                 // Its files have always been unpacked straight into that folder, so that is where it is brought up
-                // to date - left alone, it would never take up a newer archive.
-                if (theProfileKeepsItsOwnDataIn(packageName) && !utils::unzip(actualFileName, newpath + QLatin1Char('/'), _tmpDir)) {
+                // to date - left alone, it would never take up a newer archive. The same goes for reloading a
+                // module whose archive is in its folder.
+                if ((theProfileKeepsItsOwnDataIn(packageName) || reloadingFromAnArchiveInItsFolder) && !utils::unzip(actualFileName, newpath + QLatin1Char('/'), _tmpDir)) {
                     qWarning() << "Host::installPackage() WARNING - could not unpack" << actualFileName << "over the files of" << packageName << "in" << newpath;
                 }
             }
@@ -7539,7 +7562,8 @@ void Host::hideMudletsVariables()
     // remember which users' saved variables shouldn't be hidden: every one not
     // hidden as Mudlet's own, the ones the user hid included
     QVector<QString> unhideSavedVars;
-    for (const auto& variable : std::as_const(varUnit->savedVars)) {
+    for (const auto& savedVariable : std::as_const(varUnit->savedVars)) {
+        const QString variable = VarUnit::shortPathOfSavedPath(savedVariable);
         if (!varUnit->hidden.contains(variable)) {
             unhideSavedVars.append(variable);
         }
@@ -7936,6 +7960,12 @@ std::optional<QColor> Host::getBackgroundColor(const QString& name) const
     return consoleFrontend()->getLabelBackgroundColor(name);
 }
 
+static QString withoutSurroundingQuotes(const QString& path)
+{
+    const bool quoted = path.size() > 1 && path.front() == path.back() && (path.front() == QLatin1Char('"') || path.front() == QLatin1Char('\''));
+    return quoted ? path.sliced(1, path.size() - 2) : path;
+}
+
 bool Host::setBackgroundImage(const QString& name, QString& imgPath, int mode, bool fullWindow)
 {
     // Mode 4 ('style') is a raw QSS fragment (e.g. a gradient), not a literal file
@@ -7953,10 +7983,14 @@ bool Host::setBackgroundImage(const QString& name, QString& imgPath, int mode, b
 
     // Modes 1-3 hand the path to a style sheet url(), which shows nothing and
     // reports nothing for a missing file, a folder or a non-image, so check it
-    // here. A label loads the file itself and reports a failure already. An
-    // empty path is how scripts cleared the image, so it is let through.
-    if (!label && !imgPath.isEmpty() && mode >= 1 && mode <= 3 && !QImageReader(imgPath).canRead()) {
-        return false;
+    // here, without the quotes that url() accepts around it. A label loads the
+    // file itself and reports a failure already. An empty path is how scripts
+    // cleared the image, so it is let through.
+    if (!label && mode >= 1 && mode <= 3) {
+        const QString filePath = withoutSurroundingQuotes(imgPath);
+        if (!filePath.isEmpty() && !QImageReader(filePath).canRead()) {
+            return false;
+        }
     }
 
     if (fullWindow) {
@@ -9007,6 +9041,11 @@ void Host::storedEditorTheme(QString& themeName, QString& themeFile) const
     if (MudletApp::darkMode() && !mEditorThemeDark.isEmpty() && !mEditorThemeFileDark.isEmpty()) {
         themeName = mEditorThemeDark;
         themeFile = mEditorThemeFileDark;
+        return;
+    }
+    if (MudletApp::darkMode() && mEditorThemeDark.isEmpty() && mEditorThemeFile == MudletApp::scmEditorThemeFileLight) {
+        themeName = MudletApp::scmEditorThemeNameDark;
+        themeFile = MudletApp::scmEditorThemeFileDark;
         return;
     }
     themeName = mEditorTheme;

@@ -50,7 +50,14 @@
 #include "mudlet.h"
 
 #include <QAccessible>
+#include <QClipboard>
 #include <QTextDocument>
+
+#include "edbee/models/textdocument.h"
+#include "edbee/texteditorcontroller.h"
+#include "edbee/texteditorwidget.h"
+#include "edbee/views/components/texteditorcomponent.h"
+#include "edbee/views/textselection.h"
 
 #include "GroupedTest.h"
 
@@ -173,6 +180,23 @@ private:
     if (!TestProfile::waitForConnection(mpHost)) {
       QFAIL("Could not connect with the host.");
     }
+  }
+
+  // The editor is set to AutoScrollWhenFocus, so it only scrolls to the caret
+  // while focused
+  void focusCodeEditor() {
+    mpEditor->activateWindow();
+    mpEditor->mpSourceEditorEdbee->setFocus();
+    QTRY_VERIFY(mpEditor->mpSourceEditorEdbee->hasFocus());
+  }
+
+  void openNewScript(const QString &text) {
+    mpEditor->slot_showScripts();
+    cleanupAll(mItemTypes[3]);
+    mpEditor->addScript(false);
+    QCoreApplication::processEvents();
+    mpEditor->clearDocument(mpEditor->mpSourceEditorEdbee, text);
+    focusCodeEditor();
   }
 
 private slots:
@@ -2455,6 +2479,77 @@ private slots:
     cleanupAll(mItemTypes[2]);
   }
 
+  void testUndoDeleteKeepsUnsavedChangesInTheSameView_data() {
+    QTest::addColumn<int>("itemTypeIndex");
+
+    for (int i = 0; i < mItemTypes.size(); ++i) {
+      QTest::newRow(qPrintable(mItemTypes.at(i).name)) << i;
+    }
+  }
+
+  void testUndoDeleteKeepsUnsavedChangesInTheSameView() {
+    QFETCH(int, itemTypeIndex);
+    const ItemTypeInfo &itemType = mItemTypes.at(itemTypeIndex);
+    itemType.showView();
+    cleanupAll(itemType);
+    const int before = itemType.baseItem()->childCount();
+    itemType.addItem();
+    itemType.addItem();
+    QCOMPARE(itemType.baseItem()->childCount(), before + 2);
+
+    itemType.treeWidget()->setCurrentItem(itemType.baseItem()->child(before));
+    mpEditor->slot_deleteItemOrGroup();
+    QTreeWidgetItem *open = itemType.baseItem()->child(before);
+    itemType.treeWidget()->setCurrentItem(open);
+    const int openID = open->data(0, Qt::UserRole).toInt();
+    const QString typed = qsl("-- typed before the undo");
+    mpEditor->mpSourceEditorEdbeeDocument->setText(typed);
+
+    mpEditor->mpUndoStack->undo();
+    QCOMPARE(itemType.baseItem()->childCount(), before + 2);
+    open = dlgTriggerEditor::findItemById(itemType.treeWidget(), openID);
+    QVERIFY(open);
+    itemType.treeWidget()->setCurrentItem(open);
+    QCOMPARE(mpEditor->mpSourceEditorEdbeeDocument->text(), typed);
+
+    cleanupAll(itemType);
+  }
+
+  // An undo saves the open form before reloading it, which would drop the redo steps if the save changed anything
+  void testUndoAndRedoGoThroughWhenNothingWasTyped_data() {
+    testUndoDeleteKeepsUnsavedChangesInTheSameView_data();
+  }
+
+  void testUndoAndRedoGoThroughWhenNothingWasTyped() {
+    QFETCH(int, itemTypeIndex);
+    const ItemTypeInfo &itemType = mItemTypes.at(itemTypeIndex);
+    itemType.showView();
+    cleanupAll(itemType);
+    const int before = itemType.baseItem()->childCount();
+    itemType.addItem();
+    itemType.addItem();
+    itemType.addItem();
+    for (int i = 0; i < 2; ++i) {
+      itemType.treeWidget()->setCurrentItem(itemType.baseItem()->child(before));
+      mpEditor->slot_deleteItemOrGroup();
+      itemType.treeWidget()->setCurrentItem(itemType.baseItem()->child(before));
+    }
+
+    for (int round = 0; round < 2; ++round) {
+      mpEditor->mpUndoStack->undo();
+      QCOMPARE(itemType.baseItem()->childCount(), before + 2);
+      mpEditor->mpUndoStack->undo();
+      QCOMPARE(itemType.baseItem()->childCount(), before + 3);
+      QVERIFY(mpEditor->mpUndoStack->canRedo());
+      mpEditor->mpUndoStack->redo();
+      QCOMPARE(itemType.baseItem()->childCount(), before + 2);
+      mpEditor->mpUndoStack->redo();
+      QCOMPARE(itemType.baseItem()->childCount(), before + 1);
+    }
+
+    cleanupAll(itemType);
+  }
+
   void testPasteOntoGroupLandsBeneathIt_data() {
     QTest::addColumn<int>("itemTypeIndex");
     QTest::addColumn<int>("copied");
@@ -3059,6 +3154,120 @@ private slots:
              QString());
 
     cleanupAll(mItemTypes[0]);
+  }
+
+  // edbee's Tab reads the character before the caret, so a caret past the end
+  // of the text crashes it
+  void testReplacingTheOpenScriptKeepsTheCaretInTheText_data() {
+    QTest::addColumn<bool>("throughSetScript");
+
+    QTest::newRow("setScript()") << true;
+    // Not through the menu: the formatter is not installed where CI runs this
+    QTest::newRow("Format All") << false;
+  }
+
+  void testReplacingTheOpenScriptKeepsTheCaretInTheText() {
+    QFETCH(bool, throughSetScript);
+    mpEditor->slot_showScripts();
+    cleanupAll(mItemTypes[3]);
+    mpEditor->addScript(false);
+    QCoreApplication::processEvents();
+    const QString name = mpEditor->mpScriptsBaseItem->child(0)->text(0);
+
+    auto *pController = mpEditor->mpSourceEditorEdbee->controller();
+    auto *pDocument = mpEditor->mpSourceEditorEdbeeDocument;
+    const auto caret = [&]() {
+      return pController->textSelection()->range(0).caret();
+    };
+    const QString before = qsl("local a =%1\n1").arg(QString(300, QLatin1Char(' ')));
+    const QString after = qsl("local a = 1");
+    pController->replaceSelection(before);
+    QCOMPARE(pDocument->text(), before);
+    pController->executeCommand(qsl("goto_eof"));
+
+    if (throughSetScript) {
+      QVERIFY(mpHost->mLuaInterpreter.compileAndExecuteScript(
+          qsl("setScript([[%1]], [[%2]])").arg(name, after)));
+    } else {
+      mpEditor->replaceEditorText(after);
+    }
+    QCOMPARE(pDocument->text(), after);
+    QCOMPARE(caret(), pDocument->length());
+
+    mpEditor->slot_smartUndo();
+    QCOMPARE(pDocument->text(), before);
+    QCOMPARE(caret(), pDocument->length());
+
+    mpEditor->slot_smartRedo();
+    QCOMPARE(pDocument->text(), after);
+    QCOMPARE(caret(), pDocument->length());
+
+    QTest::keyClick(mpEditor->mpSourceEditorEdbee->textEditorComponent(), Qt::Key_Tab);
+    QVERIFY(pDocument->text().startsWith(after));
+    QVERIFY(pDocument->length() > static_cast<size_t>(after.size()));
+
+    cleanupAll(mItemTypes[3]);
+  }
+
+  void testRedoOfPasteWithMoreLinesThanTheScript() {
+    const QString before =
+        qsl("echo(\"a line longer than any of the pasted ones\")");
+    const QString pasted = qsl("a()\nb()\nc()\nd()\ne()");
+    openNewScript(before);
+
+    auto *pController = mpEditor->mpSourceEditorEdbee->controller();
+    auto *pDocument = mpEditor->mpSourceEditorEdbeeDocument;
+    QGuiApplication::clipboard()->setText(pasted);
+    pController->executeCommand(qsl("sel_all"));
+    pController->executeCommand(qsl("paste"));
+    QCOMPARE(pDocument->text(), pasted);
+
+    mpEditor->slot_smartUndo();
+    QCOMPARE(pDocument->text(), before);
+    mpEditor->slot_smartRedo();
+    QCOMPARE(pDocument->text(), pasted);
+    mpEditor->slot_smartUndo();
+    QCOMPARE(pDocument->text(), before);
+
+    cleanupAll(mItemTypes[3]);
+  }
+
+  // Not through the menu: the formatter is not installed where CI runs this
+  void testUndoOfFormatThatJoinedLines() {
+    const QString before = qsl("if a\nthen\nb()\nend\nif c\nthen\nd()\nend");
+    const QString formatted = qsl("if a then\n  b()\nend\nif c then\n  d()\nend");
+    openNewScript(before);
+
+    auto *pController = mpEditor->mpSourceEditorEdbee->controller();
+    auto *pDocument = mpEditor->mpSourceEditorEdbeeDocument;
+    pController->executeCommand(qsl("goto_eof"));
+
+    mpEditor->replaceEditorText(formatted);
+
+    mpEditor->slot_smartUndo();
+    QCOMPARE(pDocument->text(), before);
+    mpEditor->slot_smartRedo();
+    QCOMPARE(pDocument->text(), formatted);
+
+    cleanupAll(mItemTypes[3]);
+  }
+
+  void testRedoOfFormatThatSplitLines() {
+    const QString before = qsl("if a then b() end if c then d() end");
+    const QString formatted = qsl("if a then\n  b()\nend\nif c then\n  d()\nend");
+    openNewScript(before);
+
+    auto *pDocument = mpEditor->mpSourceEditorEdbeeDocument;
+    mpEditor->mpSourceEditorEdbee->controller()->executeCommand(qsl("goto_eof"));
+
+    mpEditor->replaceEditorText(formatted);
+
+    mpEditor->slot_smartUndo();
+    QCOMPARE(pDocument->text(), before);
+    mpEditor->slot_smartRedo();
+    QCOMPARE(pDocument->text(), formatted);
+
+    cleanupAll(mItemTypes[3]);
   }
 };
 

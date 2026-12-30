@@ -29,6 +29,7 @@
 #include "EventNames.h"
 #include "Host.h"
 #include "HostDialogs.h"
+#include "MacArrowKey.h"
 #include "LuaInterface.h"
 #include "MudletApp.h"
 #include "TConsole.h"
@@ -346,9 +347,9 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
         tr("Aliases react on user input."), {
         //: Name of a selectable option for the Alias intro
         {qsl("alias1"), tr("How to add a new alias now"),
-        //: Help contents of a selectable option for the Alias intro
+        //: Help contents of a selectable option for the Alias intro. Keep ^ and $ in <code>^hi$</code>, they are regular expression anchors; 'this' and 'ship' must be words that contain your translation of 'hi'
             tr("<ol><li>Click on 'Add Alias' in the toolbar above.</li>"
-               "<li>Define an input <strong>pattern</strong> either literally or with a Perl regular expression.</li>"
+               "<li>Define an input <strong>pattern</strong> as a Perl regular expression: <code>^hi$</code> runs the alias only for the command 'hi', while <code>hi</code> also runs it for 'this' or 'ship'.</li>"
                "<li>Define a 'substitution' <strong>command</strong> to send to the game in clear text <strong>instead of the alias pattern</strong>, or write a script for more complicated needs.</li>"
                "<li><strong>Activate</strong> the alias.</li></ol>")},
         //: Name of a selectable option for the Alias intro
@@ -362,7 +363,7 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
                     //: Part of the Alias intro, code example for an alias - This is the name of the alias which reacts on the player typing "hi" by saying "Greetings, traveller!" in game.
                     tr("My greetings"),
                     //: Part of the Alias intro, code example for an alias - This is the text input from the player which will be reacted on by saying "Greetings, traveller!" in game.
-                    tr("hi"),
+                    qsl("^%1$").arg(tr("hi")),
                     //: Part of the Alias intro, code example for an alias - This is the command that Mudlet will send to the game after the player typed "hi".
                     tr("say Greetings, traveller!"),
                     //: Part of the Alias intro, code example for an alias - This is the confirmation text shown to the player after they typed "hi" and we said "Greetings, traveller!" in game.
@@ -796,6 +797,8 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     mpErrorConsole->setMinimumHeight(100);
     mpErrorConsole->setFont(mpHost->getEditorFont());
     mpErrorConsole->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
+    // Shown is read: by the sidebar row, the Toolbox menu or the editor being reopened with the pane open
+    mpErrorConsole->installEventFilter(this);
     splitter_right->addWidget(mpErrorConsole);
 
     // Spare height goes to the code alone, the one pane with no natural height; sharing it out stretched
@@ -972,65 +975,58 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
         });
     }
 
+    const auto showViewFromAction = [this](void (dlgTriggerEditor::*showView)()) {
+        return [this, showView]() {
+            const QScopedValueRollback focusReason(mPanelTreeFocusReason, viewActionFocusReason());
+            leaveFolderView();
+            (this->*showView)();
+        };
+    };
+
     QAction* viewTriggerAction = new QAction(QIcon(qsl(":/icons/tools-wizard.png")), tr("Triggers"), this);
     viewTriggerAction->setStatusTip(tr("Show Triggers"));
     viewTriggerAction->setToolTip(qsl("%1 (%2)").arg(tr("Show Triggers"), QKeySequence(Qt::CTRL | Qt::Key_1).toString(QKeySequence::NativeText)));
     viewTriggerAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_1));
-    connect(viewTriggerAction, &QAction::triggered, this, [this]() {
-        leaveFolderView();
-        slot_showTriggers();
-    });
+    connect(viewTriggerAction, &QAction::triggered, this, showViewFromAction(&dlgTriggerEditor::slot_showTriggers));
 
     QAction* viewAliasAction = new QAction(QIcon(qsl(":/icons/system-users.png")), tr("Aliases"), this);
     viewAliasAction->setStatusTip(tr("Show Aliases"));
     viewAliasAction->setToolTip(qsl("%1 (%2)").arg(tr("Show Aliases"), QKeySequence(Qt::CTRL | Qt::Key_2).toString(QKeySequence::NativeText)));
     viewAliasAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_2));
-    connect(viewAliasAction, &QAction::triggered, this, [this]() {
-        leaveFolderView();
-        slot_showAliases();
-    });
+    connect(viewAliasAction, &QAction::triggered, this, showViewFromAction(&dlgTriggerEditor::slot_showAliases));
 
     QAction* viewScriptsAction = new QAction(QIcon(qsl(":/icons/document-properties.png")), tr("Scripts"), this);
     viewScriptsAction->setStatusTip(tr("Show Scripts"));
     viewScriptsAction->setToolTip(qsl("%1 (%2)").arg(tr("Show Scripts"), QKeySequence(Qt::CTRL | Qt::Key_3).toString(QKeySequence::NativeText)));
     viewScriptsAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_3));
-    connect(viewScriptsAction, &QAction::triggered, this, [this]() {
-        leaveFolderView();
-        slot_showScripts();
-    });
+    connect(viewScriptsAction, &QAction::triggered, this, showViewFromAction(&dlgTriggerEditor::slot_showScripts));
 
     QAction* showTimersAction = new QAction(QIcon(qsl(":/icons/chronometer.png")), tr("Timers"), this);
     showTimersAction->setStatusTip(tr("Show Timers"));
     showTimersAction->setToolTip(qsl("%1 (%2)").arg(tr("Show Timers"), QKeySequence(Qt::CTRL | Qt::Key_4).toString(QKeySequence::NativeText)));
     showTimersAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_4));
-    connect(showTimersAction, &QAction::triggered, this, [this]() {
-        leaveFolderView();
-        slot_showTimers();
-    });
+    connect(showTimersAction, &QAction::triggered, this, showViewFromAction(&dlgTriggerEditor::slot_showTimers));
 
     QAction* viewKeysAction = new QAction(QIcon(qsl(":/icons/preferences-desktop-keyboard.png")), tr("Keys"), this);
     viewKeysAction->setStatusTip(tr("Show Keybindings"));
     viewKeysAction->setToolTip(qsl("%1 (%2)").arg(tr("Show Keybindings"), QKeySequence(Qt::CTRL | Qt::Key_5).toString(QKeySequence::NativeText)));
     viewKeysAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_5));
-    connect(viewKeysAction, &QAction::triggered, this, [this]() {
-        leaveFolderView();
-        slot_showKeys();
-    });
+    connect(viewKeysAction, &QAction::triggered, this, showViewFromAction(&dlgTriggerEditor::slot_showKeys));
 
     QAction* viewVarsAction = new QAction(QIcon(qsl(":/icons/variables.png")), tr("Variables"), this);
     viewVarsAction->setStatusTip(tr("Show Variables"));
     viewVarsAction->setToolTip(qsl("%1 (%2)").arg(tr("Show Variables"), QKeySequence(Qt::CTRL | Qt::Key_6).toString(QKeySequence::NativeText)));
     viewVarsAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_6));
-    connect(viewVarsAction, &QAction::triggered, this, &dlgTriggerEditor::slot_showVariables);
+    connect(viewVarsAction, &QAction::triggered, this, [this]() {
+        const QScopedValueRollback focusReason(mPanelTreeFocusReason, viewActionFocusReason());
+        slot_showVariables();
+    });
 
     QAction* viewActionAction = new QAction(QIcon(qsl(":/icons/bookmarks.png")), tr("Buttons"), this);
     viewActionAction->setStatusTip(tr("Show Buttons"));
     viewActionAction->setToolTip(qsl("%1 (%2)").arg(tr("Show Buttons"), QKeySequence(Qt::CTRL | Qt::Key_7).toString(QKeySequence::NativeText)));
     viewActionAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_7));
-    connect(viewActionAction, &QAction::triggered, this, [this]() {
-        leaveFolderView();
-        slot_showActions();
-    });
+    connect(viewActionAction, &QAction::triggered, this, showViewFromAction(&dlgTriggerEditor::slot_showActions));
 
     //: Row of the editor's sidebar that shows every item type together, grouped by folder
     mpViewFoldersAction = new QAction(tr("Folders"), this);
@@ -1074,7 +1070,8 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
 
     // Text and tooltip of this and the three below follow the view: see updateEditorItemActionToolTips()
     mAddItem = new QAction(QIcon(qsl(":/icons/document-new.png")), QString(), this);
-    mAddItem->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    // Window-wide, unlike Delete: focus is often in the code or the form, and neither edbee nor a field takes Ctrl+N or Ctrl+Shift+N
+    mAddItem->setShortcutContext(Qt::WindowShortcut);
     mAddItem->setShortcut(QKeySequence(QKeySequence::New));
     frame_left->addAction(mAddItem);
     connect(mAddItem, &QAction::triggered, this, &dlgTriggerEditor::slot_addNewItem);
@@ -1086,14 +1083,10 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     connect(mDeleteItem, &QAction::triggered, this, &dlgTriggerEditor::slot_deleteItemOrGroup);
 
     mAddGroup = new QAction(QIcon(qsl(":/icons/folder-new.png")), QString(), this);
-    mAddGroup->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    mAddGroup->setShortcutContext(Qt::WindowShortcut);
     mAddGroup->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
     frame_left->addAction(mAddGroup);
     connect(mAddGroup, &QAction::triggered, this, &dlgTriggerEditor::slot_addNewGroup);
-
-    // A grab leaves focus on the binding field, outside frame_left, and the next key is often added straight after
-    mpKeysMainArea->lineEdit_key_binding->addAction(mAddItem);
-    mpKeysMainArea->lineEdit_key_binding->addAction(mAddGroup);
 
     // 'Save Item' does not see to be translated as it is only ever used programmatically and not visible to the player
     mSaveItem = new QAction(QIcon(qsl(":/icons/document-save-as.png")), qsl("Save Item"), this);
@@ -1398,7 +1391,9 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     mEditorSidebarFoldersRow = mpListWidget_editorSidebar->row(mpSidebarItem_folders);
     setEditorSidebarFoldersRowShown(mpViewFoldersAction->isVisible());
     addEditorSidebarSeparator();
-    addEditorSidebarRow(viewErrorsAction, EditorViewType::cmUnknownView, qsl(":/icons/editor-errors.svg"));
+    mpSidebarItem_errors = addEditorSidebarRow(viewErrorsAction, EditorViewType::cmUnknownView, qsl(":/icons/editor-errors.svg"));
+    connect(mpHost, &Host::signal_unreadErrorsChanged, this, &dlgTriggerEditor::showUnreadErrors);
+    showUnreadErrors(mpHost->unreadErrorCount());
     addEditorSidebarRow(viewStatsAction, EditorViewType::cmUnknownView, qsl(":/icons/editor-statistics.svg"));
     addEditorSidebarRow(showDebugAreaAction, EditorViewType::cmUnknownView, qsl(":/icons/editor-debug.svg"));
 
@@ -1514,6 +1509,16 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     connect(treeWidget_actions, &TTreeWidget::itemMoved, this, &dlgTriggerEditor::slot_itemMoved);
     connect(treeWidget_actions, &TTreeWidget::batchMoveStarted, this, &dlgTriggerEditor::slot_batchMoveStarted);
     connect(treeWidget_actions, &TTreeWidget::batchMoveEnded, this, &dlgTriggerEditor::slot_batchMoveEnded);
+    for (auto [pTree, view] : {std::pair{treeWidget_triggers, EditorViewType::cmTriggerView},
+                               std::pair{treeWidget_aliases, EditorViewType::cmAliasView},
+                               std::pair{treeWidget_timers, EditorViewType::cmTimerView},
+                               std::pair{treeWidget_scripts, EditorViewType::cmScriptView},
+                               std::pair{treeWidget_keys, EditorViewType::cmKeysView},
+                               std::pair{treeWidget_actions, EditorViewType::cmActionView}}) {
+        pTree->setMoveGuard([this, view](QTreeWidgetItem* pItem, QTreeWidgetItem* pNewParent) {
+            return moveIntoModuleRefusal(view, pItem, pNewParent);
+        });
+    }
     connect(treeWidget_variables, &QTreeWidget::itemClicked, this, &dlgTriggerEditor::slot_variableSelected);
     connect(treeWidget_variables, &QTreeWidget::itemChanged, this, &dlgTriggerEditor::slot_variableChanged);
     connect(treeWidget_variables, &QTreeWidget::itemSelectionChanged, this, &dlgTriggerEditor::slot_treeSelectionChanged);
@@ -2091,7 +2096,8 @@ std::unique_ptr<TConsoleModel> dlgTriggerEditor::newErrorConsoleModel(Host* pHos
 {
     auto model = std::make_unique<TConsoleModel>(pHost);
     model->mConsoleName = qsl("errors_%1").arg(pHost->getName());
-    model->setWrapAt(100);
+    // Whole until the console has a width to wrap them to
+    model->setWrapAt(TBuffer::csmNoWrap);
     model->mShowTimeStamps = true;
     model->print(qsl("%1\n").arg(tr("*** starting new session ***")));
     return model;
@@ -2119,6 +2125,8 @@ void dlgTriggerEditor::slot_clickedMessageBox(const QString& URL)
 {
     if (URL.startsWith(qsl("mudlet-error-line:"))) {
         jumpToErrorLine(URL.mid(qsl("mudlet-error-line:").size()).toInt());
+    } else if (URL.startsWith(qsl("mudlet-anchor-alias:"))) {
+        anchorAliasPattern(URL.mid(qsl("mudlet-anchor-alias:").size()).toInt());
     } else if (URL.startsWith("http")) {
         QDesktopServices::openUrl(URL);
     } else { // internal links used by expanding info text navigation
@@ -3044,6 +3052,26 @@ void dlgTriggerEditor::slot_viewErrorsAction()
     mpErrorConsole->setVisible(!mpErrorConsole->isVisible());
 }
 
+void dlgTriggerEditor::showUnreadErrors(const int count)
+{
+    // Visible is not seen: an open editor is often left behind the main window
+    if (count > 0 && mpErrorConsole->isVisible() && isActiveWindow()) {
+        mpHost->markErrorsRead();
+        return;
+    }
+    if (!mpSidebarItem_errors) {
+        return;
+    }
+    mpSidebarItem_errors->setData(uiDesign::scmRole_sidebarBadgeCount, count);
+    const QString name = mpSidebarItem_errors->text();
+    //: Read out by a screen reader for the Errors row of the editor's sidebar when scripts have had errors since the error console was last open; %1 is the row's name, "Errors"
+    mpSidebarItem_errors->setData(Qt::AccessibleTextRole, count > 0 ? tr("%1, %n new", nullptr, count).arg(name) : name);
+    auto* pAction = qvariant_cast<QAction*>(mpSidebarItem_errors->data(scmRole_editorSidebarAction));
+    const QString toolTip = pAction ? pAction->toolTip() : QString();
+    //: Tooltip line under "Show/Hide errors console" on the editor's Errors sidebar row, while scripts have had errors the player has not yet seen
+    mpSidebarItem_errors->setToolTip(count > 0 ? qsl("%1\n%2").arg(toolTip, tr("%n new error(s) since you last looked", nullptr, count)) : toolTip);
+}
+
 
 void dlgTriggerEditor::slot_setToolBarIconSize(const int s)
 {
@@ -3103,6 +3131,30 @@ void dlgTriggerEditor::slot_colouredIconsChanged()
 void dlgTriggerEditor::closeEvent(QCloseEvent* event)
 {
     endKeyGrab();
+    // Keeps what was typed, as choosing another item does; not once the profile is closing, as it was saved (or not) already.
+    // Saving a script runs its body, so only when it was edited.
+    if (!mpHost.isNull() && !mpHost->closeStarted() && !openScriptUnchanged()) {
+        // A pattern's error is in the banner, not in mEditorCompileMessage
+        const auto shownError = [this] {
+            return mBannerShowsItemError ? mEditorCompileMessage + systemMessage() : mEditorCompileMessage;
+        };
+        const QString errorShownBefore = shownError();
+        const bool saved = saveOpenChanges();
+        QString problem;
+        if (!saved) {
+            // An alias that would loop is refused with its error in mEditorCompileMessage
+            problem = systemMessage() + mEditorCompileMessage;
+        } else if (const QString error = shownError(); error != errorShownBefore) {
+            problem = error;
+        }
+        // Stays open once to show what the save ran into, which a closed window would hide; closing again closes
+        if (!problem.isEmpty() && problem != mCloseRefusedFor) {
+            mCloseRefusedFor = problem;
+            event->ignore();
+            return;
+        }
+    }
+    mCloseRefusedFor.clear();
     QPointer<QWidget> pReturnTo = mpReturnFocusOnClose;
     mpReturnFocusOnClose.clear();
     if (pReturnTo && pReturnTo->isVisible()) {
@@ -3865,10 +3917,10 @@ void dlgTriggerEditor::focusPanelTree(QWidget* pTreeWidget)
         return;
     }
     if (mpWidget_itemTreesPane && !mpWidget_itemTreesPane->isVisibleTo(searchSplitter)) {
-        treeWidget_searchResults->setFocus();
+        treeWidget_searchResults->setFocus(mPanelTreeFocusReason);
         return;
     }
-    pTreeWidget->setFocus();
+    pTreeWidget->setFocus(mPanelTreeFocusReason);
 }
 
 void dlgTriggerEditor::searchVariables(const QString& text)
@@ -3975,6 +4027,9 @@ void dlgTriggerEditor::searchKeys(const QString& text)
 {
     std::list<TKey*> const nodes = mpHost->getKeyUnit()->getKeyRootNodeList();
     for (auto key : nodes) {
+        if (key->isTemporary()) {
+            continue;
+        }
         searchSingleKey(key, text);
         recursiveSearchKeys(key, text);
     }
@@ -4094,6 +4149,9 @@ void dlgTriggerEditor::searchTimers(const QString& text)
 {
     std::list<TTimer*> const nodes = mpHost->getTimerUnit()->getTimerRootNodeList();
     for (auto timer : nodes) {
+        if (timer->isTemporary()) {
+            continue;
+        }
         searchSingleTimer(timer, text);
         recursiveSearchTimers(timer, text);
     }
@@ -4169,6 +4227,9 @@ void dlgTriggerEditor::searchActions(const QString& text)
 {
     std::list<TAction*> const nodes = mpHost->getActionUnit()->getActionRootNodeList();
     for (auto action : nodes) {
+        if (action->isTemporary()) {
+            continue;
+        }
         searchSingleAction(action, text);
         recursiveSearchActions(action, text);
     }
@@ -4273,6 +4334,9 @@ void dlgTriggerEditor::searchAliases(const QString& text)
 {
     std::list<TAlias*> const nodes = mpHost->getAliasUnit()->getAliasRootNodeList();
     for (auto alias : nodes) {
+        if (alias->isTemporary()) {
+            continue;
+        }
         searchSingleAlias(alias, text);
         recursiveSearchAlias(alias, text);
     }
@@ -4336,6 +4400,9 @@ void dlgTriggerEditor::searchTriggers(const QString& text)
 {
     std::list<TTrigger*> const nodes = mpHost->getTriggerUnit()->getTriggerRootNodeList();
     for (auto trigger : nodes) {
+        if (trigger->isTemporary()) {
+            continue;
+        }
         searchSingleTrigger(trigger, text);
         recursiveSearchTriggers(trigger, text);
     }
@@ -5705,6 +5772,10 @@ void dlgTriggerEditor::moveCurrentItem(const KeyboardMove move)
         if (!pAbove || !(folderItem(view, pAbove->data(0, Qt::UserRole).toInt()) || (view == EditorViewType::cmTriggerView && pAbove->childCount() > 0))) {
             //: Screen reader announcement when the editor's Move Into Group Above shortcut is used on an item with no group just above it; %1 is the item's name
             mudlet::self()->announce(tr("There is no group just above %1").arg(pItem->text(0)), QString(), true);
+            return;
+        }
+        if (const QString refusal = moveIntoModuleRefusal(view, pItem, pAbove); !refusal.isEmpty()) {
+            mudlet::self()->announce(refusal, QString(), true);
             return;
         }
         pLandmark = pAbove;
@@ -7365,6 +7436,7 @@ void dlgTriggerEditor::saveTrigger()
     if (pT) {
         // Capture OLD state before modifications (for undo)
         QString oldStateXML = exportTriggerToXML(pT, SnapshotScope::ItemOnly);
+        const bool wasBroken = !pT->state();
 
         pT->setName(name);
         pT->setCommand(command);
@@ -7393,6 +7465,10 @@ void dlgTriggerEditor::saveTrigger()
         }
         pT->setColorizerBgColor(bgColor);
         pT->setIsColorizerTrigger(mpTriggersMainArea->checkBox_triggerColorizer->isChecked());
+        // An error stops an item without switching it off, so fixing it lets it run again
+        if (wasBroken && pT->state() && pT->shouldBeActive() && !mpHost->mEmergencyStop) {
+            pT->setIsActive(true);
+        }
         QString itemDescription;
         if (pT->isFilterChain()) {
             if (pT->shownActive(mpHost->mEmergencyStop)) {
@@ -7455,12 +7531,12 @@ void dlgTriggerEditor::saveTrigger()
             } else {
                 pItem->setText(0, name);
             }
+            if (wasBroken && pT->shouldBeActive()) {
+                showRepairedNotice(name, pT->ancestorsShownActive(mpHost->mEmergencyStop));
+            }
         } else {
             pItem->setText(0, name);
             itemDescription = descError;
-            if (!mSavingForReset) {
-                pT->setIsActive(false);
-            }
             reportItemError(pT->scriptError(), pT->patternError());
         }
         pItem->setData(0, Qt::AccessibleDescriptionRole, spokenRunState(itemDescription));
@@ -7504,9 +7580,16 @@ void dlgTriggerEditor::saveTimer()
     if (pT) {
         // Capture OLD state before modifications (for undo)
         QString oldStateXML = exportTimerToXML(pT, SnapshotScope::ItemOnly);
+        const bool wasBroken = !pT->state();
+        const bool firstSave = pItem->data(0, Qt::AccessibleDescriptionRole).toString() == descNewItem;
 
         pT->setName(name);
         const QString command = mpTimersMainArea->lineEdit_timer_command->text();
+        // A section still being typed in is only read into time() once it loses focus, which clicking Save need not do
+        for (QTimeEdit* pTimeEdit :
+             {mpTimersMainArea->timeEdit_timer_hours, mpTimersMainArea->timeEdit_timer_minutes, mpTimersMainArea->timeEdit_timer_seconds, mpTimersMainArea->timeEdit_timer_msecs}) {
+            pTimeEdit->interpretText();
+        }
         const int hours = mpTimersMainArea->timeEdit_timer_hours->time().hour();
         const int minutes = mpTimersMainArea->timeEdit_timer_minutes->time().minute();
         const int secs = mpTimersMainArea->timeEdit_timer_seconds->time().second();
@@ -7571,6 +7654,12 @@ void dlgTriggerEditor::saveTimer()
 
             // don't activate new timers by default - might be annoying
             pItem->setText(0, name);
+            if (wasBroken && pT->shouldBeActive()) {
+                showRepairedNotice(name, pT->ancestorsShownActive(mpHost->mEmergencyStop));
+            } else if (firstSave && !pT->isFolder() && !pT->shouldBeActive()) {
+                //: Script editor notice after a new timer's first save; %1 is the timer's name. "Activate" is the toolbar button's wording
+                showInfo(tr("\"%1\" is saved and switched off. Click Activate to start it.").arg(name.toHtmlEscaped()));
+            }
 
         } else {
             itemDescription = descError;
@@ -7615,20 +7704,23 @@ bool dlgTriggerEditor::saveAlias()
 
     const int triggerID = pItem->data(0, Qt::UserRole).toInt();
     TAlias* pT = mpHost->getAliasUnit()->getAlias(triggerID);
-    name = aliasNameForPattern(pT, name, regex);
-    const QString substitution = mpAliasMainArea->lineEdit_alias_command->text();
-    //check if sub will trigger regex, ignore if there's nothing in regex - could be an alias group
-    if (TAlias::substitutionLoops(regex, substitution)) {
-        //we have a loop
-        showAliasLoopWarning(pItem, name);
-        return false;
+    QString substitution = mpAliasMainArea->lineEdit_alias_command->text();
+    const bool loops = TAlias::substitutionLoops(regex, substitution);
+    if (loops && pT) {
+        // Only the command is refused, or the pattern too when that is what makes the stored command loop
+        substitution = pT->getCommand();
+        if (TAlias::substitutionLoops(regex, substitution)) {
+            regex = pT->getRegexCode();
+        }
     }
+    name = aliasNameForPattern(pT, name, regex);
 
     const QString script = mpSourceEditorEdbeeDocument->text();
 
     if (pT) {
         // Capture OLD state before modifications (for undo)
         QString oldStateXML = exportAliasToXML(pT, SnapshotScope::ItemOnly);
+        const bool wasBroken = !pT->state();
 
         pT->setName(name);
         if (mpAliasMainArea->lineEdit_alias_name->text() != name) {
@@ -7638,6 +7730,10 @@ bool dlgTriggerEditor::saveAlias()
         pT->setRegexCode(regex); // This could generate an error state if regex does not compile
         markFieldError(mpAliasMainArea->lineEdit_alias_pattern, pT->regexError());
         pT->setScript(script);
+        const bool repaired = wasBroken && pT->state() && pT->shouldBeActive() && !(loops && pT->checkIfNew());
+        if (repaired && !mpHost->mEmergencyStop) {
+            pT->setIsActive(true);
+        }
 
         QString itemDescription;
         computeAliasDescription(pT, itemDescription);
@@ -7645,7 +7741,8 @@ bool dlgTriggerEditor::saveAlias()
         if (pT->state()) {
             clearEditorNotification();
 
-            if (pT->checkIfNew()) {
+            // One whose command was refused is not finished, so it stays off
+            if (pT->checkIfNew() && !loops) {
                 if (pT->isFolder()) {
                     if (pT->shouldBeActive()) {
                         itemDescription = descActiveFolder;
@@ -7675,6 +7772,9 @@ bool dlgTriggerEditor::saveAlias()
             } else {
                 pItem->setText(0, name);
             }
+            if (repaired) {
+                showRepairedNotice(name, pT->ancestorsShownActive(mpHost->mEmergencyStop));
+            }
         } else {
             itemDescription = descError;
             pItem->setText(0, name);
@@ -7695,9 +7795,14 @@ bool dlgTriggerEditor::saveAlias()
                 mpTextUndoStack->clear();
             }
         }
-        mpUndoStack->finishAddingItem(EditorViewType::cmAliasView, triggerID);
+        if (!loops) {
+            mpUndoStack->finishAddingItem(EditorViewType::cmAliasView, triggerID);
+        }
     }
-    return true;
+    if (loops) {
+        showAliasLoopWarning(pItem, name);
+    }
+    return !loops;
 }
 
 // An unnamed alias, or one still being added whose name is its old pattern, is
@@ -7713,6 +7818,65 @@ QString dlgTriggerEditor::aliasNameForPattern(const TAlias* pT, const QString& t
         return trimmedPattern;
     }
     return typedName;
+}
+
+// Text with no regex metacharacters matches anywhere in a command, so "gg" also runs for "eggs"
+bool dlgTriggerEditor::aliasPatternIsPlainText(const QString& pattern)
+{
+    static const QRegularExpression metacharacters(qsl(R"([\\^$.|?*+()\[\]{}])"));
+    return !pattern.isEmpty() && pattern == pattern.trimmed() && !pattern.contains(metacharacters);
+}
+
+// Only on a save the player asked for: saveAlias() also runs on leaving an item, where the notice would be read out for nothing
+void dlgTriggerEditor::showUnanchoredAliasNotice()
+{
+    const TAlias* pT = currentAliasForNotice();
+    if (!pT) {
+        return;
+    }
+    const QString pattern = pT->getRegexCode();
+    const QString escapedPattern = pattern.toHtmlEscaped();
+    //: Example of a longer command that contains an alias pattern, shown in the alias editor's notice about unanchored patterns. %1 is the pattern
+    const QString example = tr("say %1").arg(pattern).toHtmlEscaped();
+    //: Notice in the alias editor after saving an alias whose pattern is plain text, so it also runs for longer commands containing it. %1 is the pattern (used twice), %2 an example command containing it, %3 an internal link target. Keep the <a> tag, href='%3' and its style exactly as they are, around the words that fix it
+    showWarning(tr("Any command containing '%1' runs this alias, such as '%2'. <a href='%3' style='color: inherit; text-decoration: underline;'>Match only '%1'</a>")
+                        .arg(escapedPattern, example, qsl("mudlet-anchor-alias:%1").arg(pT->getID())));
+}
+
+// The open alias, if it is saved with a plain pattern the form still shows unedited
+const TAlias* dlgTriggerEditor::currentAliasForNotice() const
+{
+    if (!mpCurrentAliasItem) {
+        return nullptr;
+    }
+    const TAlias* pT = mpHost->getAliasUnit()->getAlias(mpCurrentAliasItem->data(0, Qt::UserRole).toInt());
+    if (!pT || pT->isFolder() || !pT->state() || !aliasPatternIsPlainText(pT->getRegexCode())) {
+        return nullptr;
+    }
+    QString shownPattern = mpAliasMainArea->lineEdit_alias_pattern->text();
+    unmarkQString(&shownPattern);
+    return shownPattern == pT->getRegexCode() ? pT : nullptr;
+}
+
+// Wraps a plain pattern in ^...$; nothing in it needs escaping, as aliasPatternIsPlainText() let it through
+void dlgTriggerEditor::anchorAliasPattern(const int aliasID)
+{
+    hideSystemMessageArea();
+    const TAlias* pT = currentAliasForNotice();
+    if (!pT || pT->getID() != aliasID) {
+        //: Spoken when the player follows the link in the alias editor's notice after opening another alias or editing the pattern
+        mudlet::self()->announce(tr("The pattern was not changed, as the alias has changed since that notice."), QString(), true);
+        return;
+    }
+    const QString anchored = qsl("^%1$").arg(pT->getRegexCode());
+    mpAliasMainArea->lineEdit_alias_pattern->setText(anchored);
+    slot_saveEdits();
+    // A refused command that would loop has already said why, whether or not the pattern was kept
+    if (pT->getRegexCode() != anchored || TAlias::substitutionLoops(anchored, mpAliasMainArea->lineEdit_alias_command->text())) {
+        return;
+    }
+    //: Spoken after the player follows the link in the alias editor's notice. %1 is the new pattern
+    mudlet::self()->announce(tr("The alias pattern is now %1, so it runs only for that exact command.").arg(anchored), QString(), true);
 }
 
 // The delegate paints a row's state off its unit, so only the description is set here.
@@ -7782,7 +7946,7 @@ void dlgTriggerEditor::showAliasError(QTreeWidgetItem* pItem, const QString& nam
 
 void dlgTriggerEditor::showAliasLoopWarning(QTreeWidgetItem* pItem, const QString& name)
 {
-    // The pattern in the field was never compiled, so an earlier verdict on it no longer holds
+    // A pattern that loops is a valid one, so an earlier verdict on the field no longer holds
     if (pItem == mpCurrentAliasItem) {
         markFieldError(mpAliasMainArea->lineEdit_alias_pattern, QString());
         if (mBannerShowsItemError) {
@@ -8041,11 +8205,7 @@ void dlgTriggerEditor::writeScript(int id)
         return;
     }
 
-    const QString scriptCode = pT->getScript();
-
-    disconnect(mpSourceEditorEdbeeDocument, &edbee::TextDocument::textChanged, this, &dlgTriggerEditor::slot_itemEdited);
-    mpSourceEditorEdbeeDocument->setText(scriptCode);
-    connect(mpSourceEditorEdbeeDocument, &edbee::TextDocument::textChanged, this, &dlgTriggerEditor::slot_itemEdited);
+    replaceEditorText(pT->getScript());
     // The heading, the margin and the row describe the code shown, which this has just replaced
     paintScriptItem(pItem, pT, false);
     if (pT->state()) {
@@ -8185,28 +8345,52 @@ void dlgTriggerEditor::updatePackageItemAccessibility(QTreeWidgetItem* pItem, co
     pItem->setData(0, Qt::AccessibleDescriptionRole, newDescription);
 }
 
-// Qt matches Mudlet's own shortcuts and add-on menu shortcuts before the command line sees the
-// key, so a binding on one of their keys never fires. It is still accepted, only warned about.
-// Empty when the binding will fire. The strings keep the KeyUnit context they were translated in.
+// Qt offers keys to Mudlet's own shortcuts and add-on menu shortcuts before KeyPress reaches the
+// command line. The strings keep the KeyUnit context they were translated in.
 QString dlgTriggerEditor::takenKeyWarning(Host* pHost, const TKey* pKey)
 {
     auto* pMudlet = mudlet::self();
     if (!pKey || !pHost || !pMudlet || pKey->isFolder() || pKey->getKeyCode() == Qt::Key_unknown) {
         return {};
     }
-    // A keypad or group-switch binding cannot be written as a key sequence, so
-    // no shortcut can be the one holding it
+    const auto key = pKey->getKeyCode();
+    const auto storedModifiers = pKey->getKeyModifiers();
+    auto shortcutModifiers = storedModifiers;
+#if defined(Q_OS_MACOS)
+    const bool mayBeIntercepted = MacArrowKey::isArrow(key);
+#else
+    constexpr bool mayBeIntercepted = false;
+#endif
+    // QShortcutMap also tries the unflagged combination for arrow events with KeypadModifier.
+    if (mayBeIntercepted) {
+        shortcutModifiers &= ~Qt::KeypadModifier;
+    }
     constexpr Qt::KeyboardModifiers sequenceModifiers = Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier;
-    if (pKey->getKeyModifiers() & ~sequenceModifiers) {
+    if (shortcutModifiers & ~sequenceModifiers) {
         return {};
     }
 
-    const QKeySequence sequence(QKeyCombination(pKey->getKeyModifiers(), pKey->getKeyCode()));
+    const QKeySequence sequence(QKeyCombination(shortcutModifiers, key));
     const QString keyText = sequence.toString(QKeySequence::NativeText);
+    QString action = pMudlet->ownShortcutUsingKey(key, storedModifiers);
+    QStringList holders = pMudlet->addonCommandsUsingShortcut(sequence, pHost);
+    if (storedModifiers != shortcutModifiers) {
+        if (action.isEmpty()) {
+            action = pMudlet->ownShortcutUsingKey(key, shortcutModifiers);
+        }
+        holders.append(pMudlet->addonCommandsUsingShortcut(QKeySequence(QKeyCombination(storedModifiers, key)), pHost));
+        holders.removeDuplicates();
+    }
     // Not either/or: addCommand() refuses a key Mudlet holds, but the preferences can move a
     // Mudlet shortcut onto a command's key
     QStringList warnings;
-    if (const QString action = pMudlet->ownShortcutUsingKey(pKey->getKeyCode(), pKey->getKeyModifiers()); !action.isEmpty()) {
+    if (!action.isEmpty() && mayBeIntercepted) {
+        //: Warning for a macOS arrow key binding that shares a shortcut with Mudlet. %1 is the key, %2 is the name of the action.
+        warnings.append(QCoreApplication::translate("KeyUnit",
+                                                    "%1 is also used by Mudlet for \"%2\", which may prevent this key binding from firing. "
+                                                    "Mudlet's own shortcuts can be changed in the preferences, under Shortcuts.")
+                                .arg(keyText, action));
+    } else if (!action.isEmpty()) {
         // "while that is available": a greyed-out menu item doesn't get the key, so the binding fires then
         //: Warning shown in the editor when a key binding is given a key one of Mudlet's own shortcuts already uses. %1 is a key such as "Alt+M", %2 the name of the Mudlet action holding it, as the Shortcuts tab of the preferences shows it.
         warnings.append(QCoreApplication::translate("KeyUnit",
@@ -8214,7 +8398,10 @@ QString dlgTriggerEditor::takenKeyWarning(Host* pHost, const TKey* pKey)
                                                     "Mudlet's own shortcuts can be changed in the preferences, under Shortcuts.")
                                 .arg(keyText, action));
     }
-    if (const QStringList holders = pMudlet->addonCommandsUsingShortcut(sequence, pHost); !holders.isEmpty()) {
+    if (!holders.isEmpty() && mayBeIntercepted) {
+        //: Warning for a macOS arrow key binding that shares a shortcut with an add-on command. %1 is the key, %2 is a comma separated list of commands.
+        warnings.append(QCoreApplication::translate("KeyUnit", "%1 is also used by %2, which may prevent this key binding from firing.").arg(keyText, holders.join(qsl(", "))));
+    } else if (!holders.isEmpty()) {
         //: Warning shown in the editor when a key binding is given a key an add-on command already holds. %1 is a key such as "Alt+F9", %2 a comma separated list of the commands holding it.
         warnings.append(QCoreApplication::translate("KeyUnit", "%1 is already used by %2, which will get the key first, so this key binding will not fire.").arg(keyText, holders.join(qsl(", "))));
     }
@@ -8222,7 +8409,7 @@ QString dlgTriggerEditor::takenKeyWarning(Host* pHost, const TKey* pKey)
 }
 
 // Also kept in the item's accessible description, heard on landing on it, so announcing is optional
-void dlgTriggerEditor::showKeyTakenWarning(QTreeWidgetItem* pItem, const QString& warning, const bool announce)
+void dlgTriggerEditor::showKeyTakenWarning(QTreeWidgetItem* pItem, [[maybe_unused]] Qt::Key key, const QString& warning, const bool announce)
 {
     if (!warning.isEmpty()) {
         showWarning(warning, announce);
@@ -8231,14 +8418,24 @@ void dlgTriggerEditor::showKeyTakenWarning(QTreeWidgetItem* pItem, const QString
         return;
     }
     // Selecting an item runs this again, so the old mark comes off first
-    const QString suffix = qsl(", ") + descKeyTaken;
     QString description = pItem->data(0, Qt::AccessibleDescriptionRole).toString();
-    description.remove(suffix);
+    description.remove(qsl(", ") + descKeyTaken);
     if (description == descKeyTaken) {
         description.clear();
     }
+#if defined(Q_OS_MACOS)
+    //: Short accessible status for a macOS arrow key binding that may be blocked by an application or add-on shortcut.
+    const QString possibleConflict = tr("may not fire, key in use");
+    description.remove(qsl(", ") + possibleConflict);
+    if (description == possibleConflict) {
+        description.clear();
+    }
+    const QString& conflictDescription = MacArrowKey::isArrow(key) ? possibleConflict : descKeyTaken;
+#else
+    const QString& conflictDescription = descKeyTaken;
+#endif
     if (!warning.isEmpty()) {
-        description = description.isEmpty() ? descKeyTaken : description + suffix;
+        description = description.isEmpty() ? conflictDescription : description + qsl(", ") + conflictDescription;
     }
     pItem->setData(0, Qt::AccessibleDescriptionRole, description);
 }
@@ -8253,7 +8450,7 @@ void dlgTriggerEditor::rewarnAboutCurrentKey()
     const TKey* pT = mpHost->getKeyUnit()->getKey(mpCurrentKeyItem->data(0, Qt::UserRole).toInt());
     // A failed compile's error is what the banner should keep showing
     if (pT && pT->state()) {
-        showKeyTakenWarning(mpCurrentKeyItem, takenKeyWarning(mpHost, pT), false);
+        showKeyTakenWarning(mpCurrentKeyItem, pT->getKeyCode(), takenKeyWarning(mpHost, pT), false);
     }
 }
 
@@ -9369,7 +9566,11 @@ void dlgTriggerEditor::slot_triggerSelected(QTreeWidgetItem* pItem)
         if (!pT->state()) {
             reportItemError(pT->scriptError(), pT->patternError());
         }
-        showPackageWarning(pT->packageName(pT), pItem);
+        if (pT->mModuleMasterFolder) {
+            showModuleFolder(mpTriggersMainArea, pT->getName());
+        } else {
+            showPackageWarning(pT->packageName(pT), pItem);
+        }
     } else {
         clearTriggerForm();
         // Re-enable updates since restoreEditorState won't be called
@@ -9433,7 +9634,11 @@ void dlgTriggerEditor::slot_aliasSelected(QTreeWidgetItem* pItem)
         if (!pT->state()) {
             reportItemError(pT->scriptError(), pT->regexError());
         }
-        showPackageWarning(pT->packageName(pT), pItem);
+        if (pT->mModuleMasterFolder) {
+            showModuleFolder(mpAliasMainArea, pT->getName());
+        } else {
+            showPackageWarning(pT->packageName(pT), pItem);
+        }
 
     } else {
         // No details to show - as will be the case if the top item (ID = 0) is
@@ -9497,10 +9702,14 @@ void dlgTriggerEditor::slot_keySelected(QTreeWidgetItem* pItem)
         if (!pT->state()) {
             reportCompileError(pT->getError());
         }
-        showPackageWarning(pT->packageName(pT), pItem);
+        if (pT->mModuleMasterFolder) {
+            showModuleFolder(mpKeysMainArea, pT->getName());
+        } else {
+            showPackageWarning(pT->packageName(pT), pItem);
+        }
         // A warning given while the editor was closed can be replaced when it opens, so a script-made binding
         // is warned about here too. Not announced, or arrowing through the keys would be talked over.
-        showKeyTakenWarning(pItem, takenKeyWarning(mpHost, pT), false);
+        showKeyTakenWarning(pItem, pT->getKeyCode(), takenKeyWarning(mpHost, pT), false);
     } else {
         clearKeyForm();
         // Re-enable updates since restoreEditorState won't be called
@@ -9648,8 +9857,8 @@ void dlgTriggerEditor::slot_toggleVariableKept(const Qt::CheckState keptWhenPres
         return;
     }
     VarUnit* vu = mpHost->getLuaInterface()->getVarUnit();
-    // A kept table holding a member no save can write never reads ticked, so once everything else under it is kept
-    // its dash is as far as ticking goes, and a press unticks it
+    // Boxes drawn before Lua changed can leave a table partly ticked while everything under it a save can write is
+    // kept, and a press then unticks it
     if (keptWhenPressed == Qt::Checked || (keptWhenPressed == Qt::PartiallyChecked && treeWidget_variables->keptWithAllItCanSave(vu, pItem))) {
         untickVariable(pItem);
         return;
@@ -9834,8 +10043,9 @@ void dlgTriggerEditor::slot_variableSelected(QTreeWidgetItem* pItem)
     case LUA_TTABLE:
         mpSourceEditorArea->hide();
         mpSourceEditorEdbee->setEnabled(false);
-        // Only allow the type to be changed away from a table if it is empty:
-        mpVarsMainArea->comboBox_variable_value_type->setEnabled(!(pItem->childCount() > 0));
+        // Only allow the type to be changed away from a table if it is empty - a
+        // table listed elsewhere or left unread is not, though it has no rows
+        mpVarsMainArea->comboBox_variable_value_type->setEnabled(!pItem->childCount() && !var->sameTableAs && !var->contentsUnread);
         // index 4 = "table"
         mpVarsMainArea->comboBox_variable_value_type->setCurrentIndex(4);
         break;
@@ -9855,7 +10065,13 @@ void dlgTriggerEditor::slot_variableSelected(QTreeWidgetItem* pItem)
 
     mpVarsMainArea->checkBox_variable_hidden->setChecked(vu->isHidden(var));
     mpVarsMainArea->lineEdit_var_name->setText(var->getName());
-    clearDocument(mpSourceEditorEdbee, lI->getValue(var));
+    const QString value = lI->getValue(var);
+    const bool writable = lI->writableByName(var);
+    if (writable && (varType == LUA_TSTRING || varType == LUA_TNUMBER || varType == LUA_TBOOLEAN)) {
+        // saveVar() compares the form with this: a script may have changed the variable since the tree was read
+        var->setValue(value);
+    }
+    clearDocument(mpSourceEditorEdbee, value);
     pItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDropEnabled | Qt::ItemIsDragEnabled | Qt::ItemIsAutoTristate | Qt::ItemIsUserCheckable);
     pItem->setToolTip(0, utils::richText(tr("Checked variables will be saved and loaded with your profile.")));
     if (!vu->shouldSave(var)) {
@@ -9870,7 +10086,7 @@ void dlgTriggerEditor::slot_variableSelected(QTreeWidgetItem* pItem)
     // Said on selection rather than when the user tries to save: getValue() goes
     // by this same name, so for most of what is refused here the value box filled
     // in above is empty, and without this it reads as a real value.
-    if (!lI->writableByName(var)) {
+    if (!writable) {
         //: Warning shown in the editor's Variables view for a variable it cannot write back to Lua. %1 is the name the variable is shown under.
         showWarning(tr("\"%1\" cannot be changed here: Mudlet cannot safely change it under the name it is shown with, so anything saved for it could go somewhere else. "
                        "Its value may show up blank for the same reason. A script can still change it.")
@@ -9990,7 +10206,11 @@ void dlgTriggerEditor::slot_actionSelected(QTreeWidgetItem* pItem)
         if (!pT->state()) {
             reportCompileError(pT->getError());
         }
-        showPackageWarning(pT->packageName(pT), pItem);
+        if (pT->mModuleMasterFolder) {
+            showModuleFolder(mpActionsMainArea, pT->getName());
+        } else {
+            showPackageWarning(pT->packageName(pT), pItem);
+        }
     } else {
         // On root of treewidget_actions: - show help message instead
         clearActionForm();
@@ -10119,7 +10339,11 @@ void dlgTriggerEditor::slot_scriptsSelected(QTreeWidgetItem* pItem)
         if (!pT->state()) {
             reportCompileError(pT->getError());
         }
-        showPackageWarning(pT->packageName(pT), pItem);
+        if (pT->mModuleMasterFolder) {
+            showModuleFolder(mpScriptsMainArea, pT->getName());
+        } else {
+            showPackageWarning(pT->packageName(pT), pItem);
+        }
 
     } else {
         // No details to show - as will be the case if the top item (ID = 0) is
@@ -10190,7 +10414,11 @@ void dlgTriggerEditor::slot_timerSelected(QTreeWidgetItem* pItem)
         if (!pT->state()) {
             reportCompileError(pT->getError());
         }
-        showPackageWarning(pT->packageName(pT), pItem);
+        if (pT->mModuleMasterFolder) {
+            showModuleFolder(mpTimersMainArea, pT->getName());
+        } else {
+            showPackageWarning(pT->packageName(pT), pItem);
+        }
     } else {
         clearTimerForm();
         // Re-enable updates since restoreEditorState won't be called
@@ -11627,6 +11855,14 @@ void dlgTriggerEditor::changeView(EditorViewType view)
     }
     hideFolderGroup();
     const bool showTypeTree = !mFolderViewActive;
+    // Hidden while it has the keyboard, a tree has Qt pass that on as a Tab, which shows the next tree's focus frame
+    if (QTreeWidget* pNextTree = showTypeTree ? treeForView(view) : mpFolderTree; pNextTree) {
+        const QWidget* pFocus = QApplication::focusWidget();
+        if (pFocus && pFocus != pNextTree && mpWidget_itemTreesPane->isAncestorOf(pFocus) && qobject_cast<const QTreeWidget*>(pFocus)) {
+            pNextTree->setVisible(true);
+            pNextTree->setFocus(mPanelTreeFocusReason);
+        }
+    }
     mpFolderTree->setVisible(mFolderViewActive);
 
     mpActionsMainArea->setVisible(view == EditorViewType::cmActionView);
@@ -12410,15 +12646,19 @@ void dlgTriggerEditor::showWarning(const QString& text, bool announce)
     setSystemMessage(text);
     mpSystemMessageArea->show();
     mCurrentBannerKey.clear();
-
-    // Reconnect close button to normal hide behavior (not banner dismiss or package warning)
-    disconnect(mpSystemMessageArea->messageAreaCloseButton, &QAbstractButton::clicked, this, &dlgTriggerEditor::slot_bannerDismissClicked);
-    disconnect(mpSystemMessageArea->messageAreaCloseButton, &QAbstractButton::clicked, this, &dlgTriggerEditor::slot_packageWarningDismissed);
-    connect(mpSystemMessageArea->messageAreaCloseButton, &QAbstractButton::clicked, this, &dlgTriggerEditor::hideSystemMessageArea);
+    wireBannerCloseToHide();
 
     if (!mpHost->mIsProfileLoadingSequence && announce) {
         mudlet::self()->announce(text);
     }
+}
+
+// Not a banner dismissal or a package warning, which closing would remember
+void dlgTriggerEditor::wireBannerCloseToHide()
+{
+    disconnect(mpSystemMessageArea->messageAreaCloseButton, &QAbstractButton::clicked, this, &dlgTriggerEditor::slot_bannerDismissClicked);
+    disconnect(mpSystemMessageArea->messageAreaCloseButton, &QAbstractButton::clicked, this, &dlgTriggerEditor::slot_packageWarningDismissed);
+    connect(mpSystemMessageArea->messageAreaCloseButton, &QAbstractButton::clicked, this, &dlgTriggerEditor::hideSystemMessageArea);
 }
 
 // Said once per package: the message is about the package, not the item that was clicked
@@ -12452,13 +12692,26 @@ void dlgTriggerEditor::showPackageWarning(const QString& packageName, QTreeWidge
     }
 }
 
+// The folder standing for a module is never saved, so nothing typed into a form for it would last
+void dlgTriggerEditor::showModuleFolder(QWidget* pMainArea, const QString& moduleName)
+{
+    pMainArea->hide();
+    mpSourceEditorArea->hide();
+    cancelBannerUndoTimer();
+    //: Shown in the editor in place of the item form when the folder of a module is selected; %1 is the module's name
+    showInfo(tr("This folder holds the items of the module \"%1\" and has no settings of its own.").arg(moduleName.toHtmlEscaped()), !mModuleFolderAnnounced);
+    // Once only, or arrowing past module folders would be talked over
+    mModuleFolderAnnounced = mModuleFolderAnnounced || !mpHost->mIsProfileLoadingSequence;
+    wireBannerCloseToHide();
+}
+
 void dlgTriggerEditor::slot_packageWarningDismissed()
 {
     mPackageWarningsDismissed = true;
     hideSystemMessageArea();
 }
 
-void dlgTriggerEditor::showInfo(const QString& text)
+void dlgTriggerEditor::showInfo(const QString& text, bool announce)
 {
     mpSystemMessageArea->notificationAreaIconLabelError->hide();
     mpSystemMessageArea->notificationAreaIconLabelWarning->hide();
@@ -12466,9 +12719,25 @@ void dlgTriggerEditor::showInfo(const QString& text)
     setSystemMessage(text);
     mpSystemMessageArea->show();
     mCurrentBannerKey.clear();
-    if (!mpHost->mIsProfileLoadingSequence) {
+    if (!mpHost->mIsProfileLoadingSequence && announce) {
         mudlet::self()->announce(text);
     }
+}
+
+void dlgTriggerEditor::showRepairedNotice(const QString& name, const bool groupsOn)
+{
+    if (!groupsOn) {
+        //: Script editor notice when saving fixed the error that stopped an item that sits in a group that is switched off; %1 is the item's name
+        showInfo(tr("\"%1\" has no errors now, and runs once the group it is in is switched on.").arg(name.toHtmlEscaped()));
+        return;
+    }
+    if (mpHost->mEmergencyStop) {
+        //: Script editor notice when saving fixed the error that stopped an item, while the emergency stop holds everything; %1 is the item's name
+        showInfo(tr("\"%1\" has no errors now, and runs once the emergency stop is lifted.").arg(name.toHtmlEscaped()));
+        return;
+    }
+    //: Script editor notice when saving fixed the error that stopped an item, so it runs again; %1 is the item's name
+    showInfo(tr("\"%1\" works again.").arg(name.toHtmlEscaped()));
 }
 
 static QString themedBannerLinkColor()
@@ -12659,7 +12928,9 @@ void dlgTriggerEditor::slot_saveEdits()
         saveTimer();
         break;
     case EditorViewType::cmAliasView:
-        saveAlias();
+        if (saveAlias()) {
+            showUnanchoredAliasNotice();
+        }
         break;
     case EditorViewType::cmScriptView:
         saveScript();
@@ -12772,7 +13043,13 @@ void dlgTriggerEditor::slot_addNewGroup()
 
 void dlgTriggerEditor::slot_toggleItemOrGroupActiveFlag()
 {
-    switch (resolveCurrentView()) {
+    const EditorViewType view = resolveCurrentView();
+    if (view != EditorViewType::cmVarsView && savingSwitchesChosenItemOn(treeForView(view))) {
+        slot_saveEdits();
+        updateEditorActivateAction();
+        return;
+    }
+    switch (view) {
     case EditorViewType::cmTriggerView:
         activeToggle_trigger();
         break;
@@ -12859,8 +13136,13 @@ void dlgTriggerEditor::slot_sourceReplace()
             slot_sourceFindNext();
             return;
         }
-        mpSourceEditorEdbee->textDocument()->replace(range.min(), range.length(), replaceText);
-        range.setLength(replaceText.length());
+        // Grouped so that undo and redo restore the selection too, never leaving it past the end of the text
+        auto* document = mpSourceEditorEdbee->textDocument();
+        document->beginChanges(controller);
+        document->replace(range.min(), range.length(), replaceText);
+        // Fetched again: writing through `range` would change the copy beginChanges() saved for undo
+        controller->textSelection()->range(i).setLength(replaceText.length());
+        document->endChanges(edbee::CoalesceId_None);
     }
 }
 
@@ -13033,7 +13315,9 @@ void dlgTriggerEditor::slot_saveSelectedItem()
         saveTimer();
         break;
     case EditorViewType::cmAliasView:
-        saveAlias();
+        if (saveAlias()) {
+            showUnanchoredAliasNotice();
+        }
         break;
     case EditorViewType::cmScriptView:
         saveScript();
@@ -13078,17 +13362,18 @@ void dlgTriggerEditor::slot_toggleCentralDebugConsole()
     mudlet::self()->refreshTabBar();
 }
 
+// Ctrl+Tab and Ctrl+Shift+Tab give a tree the shortcut's reason, or it hides its focus frame as after a click
 void dlgTriggerEditor::slot_nextSection()
 {
     // Hidden widgets still take focus, and typing there would edit the item a merged folder hides
     if (!mFolderGroupKey.isEmpty()) {
-        mpFolderTree->setFocus();
+        mpFolderTree->setFocus(Qt::ShortcutFocusReason);
         return;
     }
     switch (mCurrentView) {
     case EditorViewType::cmTriggerView:
         if (qsl("edbee::TextEditorComponent").compare(QApplication::focusWidget()->metaObject()->className()) == 0) {
-            sectionTree(treeWidget_triggers)->setFocus();
+            sectionTree(treeWidget_triggers)->setFocus(Qt::ShortcutFocusReason);
             return;
         }
         if (sectionTree(treeWidget_triggers)->hasFocus()) {
@@ -13114,7 +13399,7 @@ void dlgTriggerEditor::slot_nextSection()
         break;
     case EditorViewType::cmTimerView:
         if (qsl("edbee::TextEditorComponent").compare(QApplication::focusWidget()->metaObject()->className()) == 0) {
-            sectionTree(treeWidget_timers)->setFocus();
+            sectionTree(treeWidget_timers)->setFocus(Qt::ShortcutFocusReason);
             return;
         }
         if (sectionTree(treeWidget_timers)->hasFocus()) {
@@ -13130,7 +13415,7 @@ void dlgTriggerEditor::slot_nextSection()
         break;
     case EditorViewType::cmAliasView:
         if (QString("edbee::TextEditorComponent").compare(QApplication::focusWidget()->metaObject()->className()) == 0) {
-            sectionTree(treeWidget_aliases)->setFocus();
+            sectionTree(treeWidget_aliases)->setFocus(Qt::ShortcutFocusReason);
             return;
         }
         if (sectionTree(treeWidget_aliases)->hasFocus()) {
@@ -13146,7 +13431,7 @@ void dlgTriggerEditor::slot_nextSection()
         break;
     case EditorViewType::cmScriptView:
         if (qsl("edbee::TextEditorComponent").compare(QApplication::focusWidget()->metaObject()->className()) == 0) {
-            sectionTree(treeWidget_scripts)->setFocus();
+            sectionTree(treeWidget_scripts)->setFocus(Qt::ShortcutFocusReason);
             return;
         }
         if (sectionTree(treeWidget_scripts)->hasFocus()) {
@@ -13167,7 +13452,7 @@ void dlgTriggerEditor::slot_nextSection()
         break;
     case EditorViewType::cmActionView:
         if (qsl("edbee::TextEditorComponent").compare(QApplication::focusWidget()->metaObject()->className()) == 0) {
-            sectionTree(treeWidget_actions)->setFocus();
+            sectionTree(treeWidget_actions)->setFocus(Qt::ShortcutFocusReason);
             return;
         }
         if (sectionTree(treeWidget_actions)->hasFocus()) {
@@ -13183,7 +13468,7 @@ void dlgTriggerEditor::slot_nextSection()
         break;
     case EditorViewType::cmKeysView:
         if (qsl("edbee::TextEditorComponent").compare(QApplication::focusWidget()->metaObject()->className()) == 0) {
-            sectionTree(treeWidget_keys)->setFocus();
+            sectionTree(treeWidget_keys)->setFocus(Qt::ShortcutFocusReason);
             return;
         }
         if (sectionTree(treeWidget_keys)->hasFocus()) {
@@ -13199,7 +13484,7 @@ void dlgTriggerEditor::slot_nextSection()
         break;
     case EditorViewType::cmVarsView:
         if (qsl("edbee::TextEditorComponent").compare(QApplication::focusWidget()->metaObject()->className()) == 0) {
-            treeWidget_variables->setFocus();
+            treeWidget_variables->setFocus(Qt::ShortcutFocusReason);
             return;
         }
         if (treeWidget_variables->hasFocus()) {
@@ -13218,10 +13503,11 @@ void dlgTriggerEditor::slot_nextSection()
     }
 }
 
+// The trees take Qt::ShortcutFocusReason here too, for the same reason as in slot_nextSection()
 void dlgTriggerEditor::slot_previousSection()
 {
     if (!mFolderGroupKey.isEmpty()) {
-        mpFolderTree->setFocus();
+        mpFolderTree->setFocus(Qt::ShortcutFocusReason);
         return;
     }
     switch (mCurrentView) {
@@ -13242,7 +13528,7 @@ void dlgTriggerEditor::slot_previousSection()
         }
         for (auto child : mpTriggersMainArea->findChildren<QWidget*>()) {
             if (child->hasFocus()) {
-                sectionTree(treeWidget_triggers)->setFocus();
+                sectionTree(treeWidget_triggers)->setFocus(Qt::ShortcutFocusReason);
                 return;
             }
         }
@@ -13258,7 +13544,7 @@ void dlgTriggerEditor::slot_previousSection()
         }
         for (auto child : mpTimersMainArea->findChildren<QWidget*>()) {
             if (child->hasFocus()) {
-                sectionTree(treeWidget_timers)->setFocus();
+                sectionTree(treeWidget_timers)->setFocus(Qt::ShortcutFocusReason);
                 return;
             }
         }
@@ -13274,7 +13560,7 @@ void dlgTriggerEditor::slot_previousSection()
         }
         for (auto child : mpAliasMainArea->findChildren<QWidget*>()) {
             if (child->hasFocus()) {
-                sectionTree(treeWidget_aliases)->setFocus();
+                sectionTree(treeWidget_aliases)->setFocus(Qt::ShortcutFocusReason);
                 return;
             }
         }
@@ -13294,7 +13580,7 @@ void dlgTriggerEditor::slot_previousSection()
         }
         for (auto child : mpScriptsMainArea->findChildren<QWidget*>()) {
             if (child->hasFocus()) {
-                sectionTree(treeWidget_scripts)->setFocus();
+                sectionTree(treeWidget_scripts)->setFocus(Qt::ShortcutFocusReason);
                 return;
             }
         }
@@ -13310,7 +13596,7 @@ void dlgTriggerEditor::slot_previousSection()
         }
         for (auto child : mpActionsMainArea->findChildren<QWidget*>()) {
             if (child->hasFocus()) {
-                sectionTree(treeWidget_actions)->setFocus();
+                sectionTree(treeWidget_actions)->setFocus(Qt::ShortcutFocusReason);
                 return;
             }
         }
@@ -13326,7 +13612,7 @@ void dlgTriggerEditor::slot_previousSection()
         }
         for (auto child : mpKeysMainArea->findChildren<QWidget*>()) {
             if (child->hasFocus()) {
-                sectionTree(treeWidget_keys)->setFocus();
+                sectionTree(treeWidget_keys)->setFocus(Qt::ShortcutFocusReason);
                 return;
             }
         }
@@ -13342,7 +13628,7 @@ void dlgTriggerEditor::slot_previousSection()
         }
         for (auto child : mpVarsMainArea->findChildren<QWidget*>()) {
             if (child->hasFocus()) {
-                treeWidget_variables->setFocus();
+                treeWidget_variables->setFocus(Qt::ShortcutFocusReason);
                 return;
             }
         }
@@ -13548,7 +13834,8 @@ void dlgTriggerEditor::exportTriggerToClipboard()
     } else {
         // Multiple items - export them individually and let user paste multiple times
         exportMultipleTriggersToClipboard(triggersToExport);
-        statusBar()->showMessage(tr("Copied %1 triggers to clipboard").arg(triggersToExport.size()), 2000);
+        //: Status bar message after copying several triggers from the editor; %n is how many, always 2 or more
+        statusBar()->showMessage(tr("Copied %n triggers to clipboard", nullptr, triggersToExport.size()), 2000);
     }
 }
 
@@ -13604,7 +13891,8 @@ void dlgTriggerEditor::exportTimerToClipboard()
         statusBar()->showMessage(tr("Copied %1 to clipboard").arg(timerNames.first().toHtmlEscaped()), 2000);
     } else {
         exportMultipleTimersToClipboard(timersToExport);
-        statusBar()->showMessage(tr("Copied %1 timers to clipboard").arg(timersToExport.size()), 2000);
+        //: Status bar message after copying several timers from the editor; %n is how many, always 2 or more
+        statusBar()->showMessage(tr("Copied %n timers to clipboard", nullptr, timersToExport.size()), 2000);
     }
 }
 
@@ -13654,7 +13942,8 @@ void dlgTriggerEditor::exportAliasToClipboard()
         statusBar()->showMessage(tr("Copied %1 to clipboard").arg(aliasNames.first().toHtmlEscaped()), 2000);
     } else {
         exportMultipleAliasesToClipboard(aliasesToExport);
-        statusBar()->showMessage(tr("Copied %1 aliases to clipboard").arg(aliasesToExport.size()), 2000);
+        //: Status bar message after copying several aliases from the editor; %n is how many, always 2 or more
+        statusBar()->showMessage(tr("Copied %n aliases to clipboard", nullptr, aliasesToExport.size()), 2000);
     }
 }
 
@@ -13704,7 +13993,8 @@ void dlgTriggerEditor::exportActionToClipboard()
         statusBar()->showMessage(tr("Copied %1 to clipboard").arg(actionNames.first().toHtmlEscaped()), 2000);
     } else {
         exportMultipleActionsToClipboard(actionsToExport);
-        statusBar()->showMessage(tr("Copied %1 actions to clipboard").arg(actionsToExport.size()), 2000);
+        //: Status bar message after copying several actions from the editor; %n is how many, always 2 or more
+        statusBar()->showMessage(tr("Copied %n actions to clipboard", nullptr, actionsToExport.size()), 2000);
     }
 }
 
@@ -13754,7 +14044,8 @@ void dlgTriggerEditor::exportScriptToClipboard()
         statusBar()->showMessage(tr("Copied %1 to clipboard").arg(scriptNames.first().toHtmlEscaped()), 2000);
     } else {
         exportMultipleScriptsToClipboard(scriptsToExport);
-        statusBar()->showMessage(tr("Copied %1 scripts to clipboard").arg(scriptsToExport.size()), 2000);
+        //: Status bar message after copying several scripts from the editor; %n is how many, always 2 or more
+        statusBar()->showMessage(tr("Copied %n scripts to clipboard", nullptr, scriptsToExport.size()), 2000);
     }
 }
 
@@ -13804,7 +14095,8 @@ void dlgTriggerEditor::exportKeyToClipboard()
         statusBar()->showMessage(tr("Copied %1 to clipboard").arg(keyNames.first().toHtmlEscaped()), 2000);
     } else {
         exportMultipleKeysToClipboard(keysToExport);
-        statusBar()->showMessage(tr("Copied %1 keys to clipboard").arg(keysToExport.size()), 2000);
+        //: Status bar message after copying several keys from the editor; %n is how many, always 2 or more
+        statusBar()->showMessage(tr("Copied %n keys to clipboard", nullptr, keysToExport.size()), 2000);
     }
 }
 
@@ -14092,6 +14384,9 @@ void dlgTriggerEditor::placePastedItems(EditorViewType itemType, const QList<int
 
 void dlgTriggerEditor::slot_pasteXml()
 {
+    // The tree of what was pasted takes the keyboard the way the tree it was pasted from held it
+    const QWidget* pFocus = QApplication::focusWidget();
+    const QScopedValueRollback focusReason(mPanelTreeFocusReason, pFocus && pFocus->property(uiDesign::scmProp_keyboardFocus).toBool() ? Qt::ShortcutFocusReason : Qt::OtherFocusReason);
     XMLimport reader(mpHost);
 
     switch (resolveCurrentView()) {
@@ -14167,7 +14462,8 @@ void dlgTriggerEditor::slot_pasteXml()
             importedItemType = firstImportType;
             importedItemID = importedIDs.first();
 
-            statusBar()->showMessage(tr("Pasted %1 items successfully").arg(importedIDs.size()), 3000);
+            //: Status bar message after pasting items into the editor; %n is how many were pasted
+            statusBar()->showMessage(tr("Pasted %n items successfully", nullptr, importedIDs.size()), 3000);
         } else {
             // No items were imported - don't create undo action
             return;
@@ -14583,26 +14879,34 @@ void dlgTriggerEditor::runScheduledCleanReset()
     resetTrees();
 }
 
+bool dlgTriggerEditor::openScriptUnchanged()
+{
+    const TScript* pOpenScript = mCurrentView == EditorViewType::cmScriptView ? getScriptFromTreeItem(mpCurrentScriptItem) : nullptr;
+    if (!pOpenScript) {
+        return false;
+    }
+    // The chip row shows a handler a profile file names twice only once
+    QStringList storedHandlers = pOpenScript->getEventHandlerList();
+    storedHandlers.removeDuplicates();
+    return pOpenScript->getScript() == mpSourceEditorEdbeeDocument->text() && pOpenScript->getName() == mpScriptsMainArea->lineEdit_script_name->text()
+           && storedHandlers == mpChipRow_scriptEvents->items();
+}
+
+// Saving a script runs its body, so only when it was edited
+void dlgTriggerEditor::saveUnsavedEdits()
+{
+    if (!openScriptUnchanged()) {
+        saveOpenChanges();
+    }
+}
+
 void dlgTriggerEditor::resetTrees()
 {
     // A package or module change or a recompile of every script resets the editor without warning, so keep what was being typed;
-    // an item it removed is looked up by id and skipped. Saving a script runs its body, so only when it was edited.
-    const TScript* pOpenScript = mCurrentView == EditorViewType::cmScriptView ? getScriptFromTreeItem(mpCurrentScriptItem) : nullptr;
-    bool openScriptUnchanged = false;
-    if (pOpenScript) {
-        // The chip row shows a handler a profile file names twice only once
-        QStringList storedHandlers = pOpenScript->getEventHandlerList();
-        storedHandlers.removeDuplicates();
-        openScriptUnchanged = pOpenScript->getScript() == mpSourceEditorEdbeeDocument->text() && pOpenScript->getName() == mpScriptsMainArea->lineEdit_script_name->text()
-                              && storedHandlers == mpChipRow_scriptEvents->items();
-    }
-    QString saveError;
-    if (!openScriptUnchanged) {
-        mEditorSaveErrorCaptured.clear();
-        const QScopedValueRollback savingForReset(mSavingForReset, true);
-        saveOpenChanges();
-        saveError = mEditorSaveErrorCaptured;
-    }
+    // an item it removed is looked up by id and skipped
+    mEditorSaveErrorCaptured.clear();
+    saveUnsavedEdits();
+    const QString saveError = mEditorSaveErrorCaptured;
 
     // Clear all current item pointers before clearing the tree widgets
     // to prevent heap-use-after-free when the tree widgets are cleared
@@ -14715,6 +15019,11 @@ void dlgTriggerEditor::slot_profileSaveAsAction()
 
 bool dlgTriggerEditor::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == mpErrorConsole && event->type() == QEvent::Show) {
+        mpHost->markErrorsRead();
+        return false;
+    }
+
     // Before the key grab below, which swallows every event that is not a key while a key is grabbed
     if (watched == toolBar && event->type() == QEvent::Resize) {
         fitEditorToolBarToItsLength();
@@ -14884,6 +15193,9 @@ bool dlgTriggerEditor::eventFilter(QObject* watched, QEvent* event)
 
 bool dlgTriggerEditor::event(QEvent* event)
 {
+    if (event->type() == QEvent::WindowActivate && mpErrorConsole && mpErrorConsole->isVisible()) {
+        mpHost->markErrorsRead();
+    }
     if (mIsGrabKey) {
         if (event->type() == QEvent::KeyPress) {
             auto* ke = static_cast<QKeyEvent*>(event);
@@ -14904,11 +15216,17 @@ bool dlgTriggerEditor::event(QEvent* event)
             case Qt::Key_AltGr:
                 break;
 
-            default:
-                keyGrabCallback(static_cast<Qt::Key>(ke->key()), static_cast<Qt::KeyboardModifiers>(ke->modifiers()));
+            default: {
+                const auto key = static_cast<Qt::Key>(ke->key());
+                auto modifiers = ke->modifiers();
+                if (MacArrowKey::canAddKeypadModifier(*ke)) {
+                    modifiers |= Qt::KeypadModifier;
+                }
+                keyGrabCallback(key, modifiers);
                 endKeyGrab();
                 ke->accept();
                 return true;
+            }
             }
         }
     }
@@ -15015,7 +15333,7 @@ void dlgTriggerEditor::keyGrabCallback(const Qt::Key key, const Qt::KeyboardModi
             }
             QString newStateXML = exportKeyToXML(pT, SnapshotScope::ItemOnly);
 
-            showKeyTakenWarning(pItem, takenKeyWarning(mpHost, pT), true);
+            showKeyTakenWarning(pItem, pT->getKeyCode(), takenKeyWarning(mpHost, pT), true);
 
             pushKeyPropertyCommand(mpUndoStack, mpHost, keyID, pT->getName(), qsl("keyBinding"), oldStateXML, newStateXML);
         }
@@ -15325,6 +15643,27 @@ void dlgTriggerEditor::slot_changeEditorTextOptions(QTextOption::Flags state)
     config->endChanges();
 }
 
+// One undo step that does not count as the user editing the item
+void dlgTriggerEditor::replaceEditorText(const QString& text)
+{
+    auto* pController = mpSourceEditorEdbee->controller();
+    auto* pSelection = pController->textSelection();
+
+    // Unlike beginUndoGroup(), this has undo and redo restore the selection along with the text
+    mpSourceEditorEdbeeDocument->beginChanges(pController);
+    disconnect(mpSourceEditorEdbeeDocument, &edbee::TextDocument::textChanged, this, &dlgTriggerEditor::slot_itemEdited);
+    mpSourceEditorEdbeeDocument->setText(text);
+    connect(mpSourceEditorEdbeeDocument, &edbee::TextDocument::textChanged, this, &dlgTriggerEditor::slot_itemEdited);
+
+    // setText() leaves the carets where they were, which can be past the end of the new text
+    pSelection->beginChanges();
+    for (size_t i = 0; i < pSelection->rangeCount(); ++i) {
+        pSelection->range(i).forceBounds(mpSourceEditorEdbeeDocument);
+    }
+    pSelection->endChanges();
+    mpSourceEditorEdbeeDocument->endChanges(edbee::CoalesceId_None);
+}
+
 // clearDocument( edbee::TextEditorWidget* pEditorWidget)
 //
 // A temporary measure for dealing with the undo spanning over multiple documents bug,
@@ -15459,6 +15798,18 @@ void dlgTriggerEditor::clearEditorState(EditorViewType viewType, int itemId)
     if (mEditorStates.contains(viewType)) {
         mEditorStates[viewType].remove(itemId);
     }
+}
+
+void dlgTriggerEditor::refreshEditorTheme()
+{
+    const QString theme = mpHost->getEditorTheme();
+    auto* pConfig = mpSourceEditorEdbee->config();
+    if (pConfig->themeName() == theme || !mudlet::ensureEdbeeTheme(theme, mpHost->getEditorThemeFile())) {
+        return;
+    }
+
+    pConfig->setThemeName(theme);
+    mpHost->editorThemeChanged();
 }
 
 void dlgTriggerEditor::setThemeAndOtherSettings(const QString& theme)
@@ -15628,16 +15979,8 @@ void dlgTriggerEditor::slot_editorContextMenu()
         formatAction->setIcon(QIcon::fromTheme(qsl("run-build-clean"), QIcon::fromTheme(qsl("run-build-clean"))));
     }
 
-    connect(formatAction, &QAction::triggered, this, [=, this]() {
-        auto formattedText = mpHost->mLuaInterpreter.formatLuaCode(mpSourceEditorEdbeeDocument->text());
-        // workaround for crash if undo is used, see https://github.com/edbee/edbee-lib/issues/66
-        controller->beginUndoGroup();
-        disconnect(mpSourceEditorEdbeeDocument, &edbee::TextDocument::textChanged, this, &dlgTriggerEditor::slot_itemEdited);
-        mpSourceEditorEdbeeDocument->setText(formattedText);
-        connect(mpSourceEditorEdbeeDocument, &edbee::TextDocument::textChanged, this, &dlgTriggerEditor::slot_itemEdited);
-        // don't coalesce the format text action - not that it matters for us since we we only change
-        // the text once during the undo group
-        controller->endUndoGroup(edbee::CoalesceId_None, false);
+    connect(formatAction, &QAction::triggered, this, [this]() {
+        replaceEditorText(mpHost->mLuaInterpreter.formatLuaCode(mpSourceEditorEdbeeDocument->text()));
     });
 
     menu->addAction(formatAction);
@@ -17232,6 +17575,12 @@ bool dlgTriggerEditor::sidebarRowChosenByKeyboard() const
     return mpListWidget_editorSidebar->hasFocus() && !mEditorSidebarMouseDown;
 }
 
+// A view action is either a click on the sidebar or its own Ctrl+number shortcut; a row arrowed to keeps the keyboard
+Qt::FocusReason dlgTriggerEditor::viewActionFocusReason() const
+{
+    return mEditorSidebarMouseDown ? Qt::OtherFocusReason : Qt::ShortcutFocusReason;
+}
+
 // Errors, Statistics and Debug are actions, not views: they run here and the chosen row goes back to the view on show
 void dlgTriggerEditor::slot_editorSidebarItemActivated(QListWidgetItem* pItem)
 {
@@ -17449,6 +17798,7 @@ void dlgTriggerEditor::setupEditorPanel()
         pTreeWidget->setAllColumnsShowFocus(false);
         // Or a bar coming in narrows every row: the trailing counts move left and names are cut sooner
         uiDesign::keepRoomForVerticalScrollBar(pTreeWidget);
+        uiDesign::showRowFocusFromKeyboard(pTreeWidget);
     }
 
     treeWidget_searchResults->setObjectName(qsl("editorSearchResults"));
@@ -17797,6 +18147,25 @@ void dlgTriggerEditor::updateEditorItemActionToolTips()
                                           "writes it to disk now.</p>")));
 }
 
+// A new item is marked to switch on, but only its first save does that
+bool dlgTriggerEditor::savingSwitchesChosenItemOn(QTreeWidget* pTree) const
+{
+    if (!pTree || !mFolderGroupKey.isEmpty()) {
+        return false;
+    }
+    const QTreeWidgetItem* pItem = pTree->currentItem();
+    const auto* pDelegate = qobject_cast<uiDesign::EditorTreeDelegate*>(pTree->itemDelegate());
+    if (!pItem || !pDelegate) {
+        return false;
+    }
+    const QString description = pItem->data(0, Qt::AccessibleDescriptionRole).toString();
+    if (description != descNewItem && description != descNewFolder) {
+        return false;
+    }
+    const uiDesign::EditorTreeDelegate::ItemState state = pDelegate->stateOf(pTree->currentIndex());
+    return state.known && state.dot == uiDesign::EditorTreeDelegate::DotState::WantedOn;
+}
+
 // Says what a click will do to the chosen row, so neither the bar nor the menu offers to switch on what is already on
 void dlgTriggerEditor::updateEditorActivateAction()
 {
@@ -17810,18 +18179,29 @@ void dlgTriggerEditor::updateEditorActivateAction()
     const uiDesign::EditorTreeDelegate::ItemState state = pDelegate ? pDelegate->stateOf(pTree->currentIndex()) : uiDesign::EditorTreeDelegate::ItemState();
     // On but inside a group that is off still counts as on: the click switches the row's own state
     const bool switchedOn = state.known && state.dot != uiDesign::EditorTreeDelegate::DotState::Off;
+    const bool savingSwitchesOn = savingSwitchesChosenItemOn(pTree);
 
     //: Script editor toolbar button and tree right-click menu: switches the chosen trigger, alias, script, timer, key or button on
     const QString activate = tr("Activate");
     //: Script editor toolbar button and tree right-click menu: switches the chosen trigger, alias, script, timer, key or button off
     const QString deactivate = tr("Deactivate");
-    mpAction_toggleActive->setProperty(scmProp_editorToolBarWordings, QStringList{activate, deactivate});
-    mpAction_toggleActive->setText(switchedOn ? deactivate : activate);
-    const QString tip = switchedOn
-                                //: Status tip and tooltip of the script editor's Deactivate button
-                                ? tr("Switch the chosen item off. Nothing inside a group runs while the group is off.")
-                                //: Status tip and tooltip of the script editor's Activate button
-                                : tr("Switch the chosen item on.");
+    //: Script editor toolbar button and tree right-click menu, in place of Activate/Deactivate while the chosen item has never been saved: a click saves it, which switches it on
+    const QString saveToSwitchOn = tr("Save to switch on");
+    mpAction_toggleActive->setProperty(scmProp_editorToolBarWordings, QStringList{activate, deactivate, saveToSwitchOn});
+    QString tip;
+    if (savingSwitchesOn) {
+        mpAction_toggleActive->setText(saveToSwitchOn);
+        //: Status tip and tooltip of the script editor's Save to switch on button
+        tip = tr("The chosen item has not been saved yet, so it is not running. Save it to switch it on.");
+    } else if (switchedOn) {
+        mpAction_toggleActive->setText(deactivate);
+        //: Status tip and tooltip of the script editor's Deactivate button
+        tip = tr("Switch the chosen item off. Nothing inside a group runs while the group is off.");
+    } else {
+        mpAction_toggleActive->setText(activate);
+        //: Status tip and tooltip of the script editor's Activate button
+        tip = tr("Switch the chosen item on.");
+    }
     mpAction_toggleActive->setStatusTip(tip);
     mpAction_toggleActive->setToolTip(qsl("<p>%1</p><p>%2</p>").arg(mpAction_toggleActive->text(), tip));
     mpAction_toggleActive->setEnabled(state.known && mFolderGroupKey.isEmpty());
@@ -18207,72 +18587,73 @@ void dlgTriggerEditor::updateEditorItemCounts()
     }
 
     QTreeWidgetItem* pBaseItem = nullptr;
-    bool (*wantedOn)(Host*, const int) = nullptr;
+    bool (*switchedOnAndWorking)(Host*, const int) = nullptr;
     QString (*countText)(const int, const int) = nullptr;
     switch (mCurrentView) {
     case EditorViewType::cmTriggerView:
         pBaseItem = mpTriggerBaseItem;
-        wantedOn = [](Host* pHost, const int id) {
+        switchedOnAndWorking = [](Host* pHost, const int id) {
             TTrigger* pT = pHost->getTriggerUnit()->getTrigger(id);
-            return pT && pT->shouldBeActive();
+            return pT && pT->shownActive(pHost->mEmergencyStop);
         };
         countText = [](const int total, const int active) {
-            //: Editor status bar. %n is how many triggers there are in total, %1 how many of those are turned on.
+            //: Editor status bar. %n is how many triggers there are in total, %1 how many of those are switched on and free of errors.
             return tr("%n trigger(s) - %1 active", "", total).arg(active);
         };
         break;
     case EditorViewType::cmAliasView:
         pBaseItem = mpAliasBaseItem;
-        wantedOn = [](Host* pHost, const int id) {
+        switchedOnAndWorking = [](Host* pHost, const int id) {
             TAlias* pT = pHost->getAliasUnit()->getAlias(id);
-            return pT && pT->shouldBeActive();
+            return pT && pT->shownActive(pHost->mEmergencyStop);
         };
         countText = [](const int total, const int active) {
-            //: Editor status bar. %n is how many aliases there are in total, %1 how many of those are turned on.
+            //: Editor status bar. %n is how many aliases there are in total, %1 how many of those are switched on and free of errors.
             return tr("%n alias(es) - %1 active", "", total).arg(active);
         };
         break;
     case EditorViewType::cmTimerView:
         pBaseItem = mpTimerBaseItem;
-        wantedOn = [](Host* pHost, const int id) {
+        switchedOnAndWorking = [](Host* pHost, const int id) {
             TTimer* pT = pHost->getTimerUnit()->getTimer(id);
-            return pT && pT->shouldBeActive();
+            // Not isActive(): an offset timer's is false between its firings, and a timer group switched off clears its children's
+            return pT && pT->shouldBeActive() && pT->state();
         };
         countText = [](const int total, const int active) {
-            //: Editor status bar. %n is how many timers there are in total, %1 how many of those are turned on.
+            //: Editor status bar. %n is how many timers there are in total, %1 how many of those are switched on and free of errors.
             return tr("%n timer(s) - %1 active", "", total).arg(active);
         };
         break;
     case EditorViewType::cmScriptView:
         pBaseItem = mpScriptsBaseItem;
-        wantedOn = [](Host* pHost, const int id) {
+        switchedOnAndWorking = [](Host* pHost, const int id) {
             TScript* pT = pHost->getScriptUnit()->getScript(id);
-            return pT && pT->shouldBeActive();
+            return pT && pT->shownActive(pHost->mEmergencyStop);
         };
         countText = [](const int total, const int active) {
-            //: Editor status bar. %n is how many scripts there are in total, %1 how many of those are turned on.
+            //: Editor status bar. %n is how many scripts there are in total, %1 how many of those are switched on and free of errors.
             return tr("%n script(s) - %1 active", "", total).arg(active);
         };
         break;
     case EditorViewType::cmActionView:
         pBaseItem = mpActionBaseItem;
-        wantedOn = [](Host* pHost, const int id) {
+        switchedOnAndWorking = [](Host* pHost, const int id) {
             TAction* pT = pHost->getActionUnit()->getAction(id);
-            return pT && pT->shouldBeActive();
+            return pT && pT->shownActive(pHost->mEmergencyStop);
         };
         countText = [](const int total, const int active) {
-            //: Editor status bar. %n is how many buttons, menus and toolbars there are in total, %1 how many of those are turned on.
+            //: Editor status bar. %n is how many buttons, menus and toolbars there are in total, %1 how many of those are switched on and free of errors.
             return tr("%n button(s) - %1 active", "", total).arg(active);
         };
         break;
     case EditorViewType::cmKeysView:
         pBaseItem = mpKeyBaseItem;
-        wantedOn = [](Host* pHost, const int id) {
+        switchedOnAndWorking = [](Host* pHost, const int id) {
             TKey* pT = pHost->getKeyUnit()->getKey(id);
-            return pT && pT->shouldBeActive();
+            return pT && pT->shownActive(pHost->mEmergencyStop);
         };
         countText = [](const int total, const int active) {
-            //: Editor status bar. %n is how many keybindings there are in total, %1 how many of those are turned on.
+            //: Editor status bar. %n is how many keybindings there are in total, %1 how many of those are switched on and free of errors.
             return tr("%n key(s) - %1 active", "", total).arg(active);
         };
         break;
@@ -18296,8 +18677,13 @@ void dlgTriggerEditor::updateEditorItemCounts()
             pending.append(pItem->child(i));
         }
         ++total;
-        // What the user switched on, not what runs: a trigger in a closed filter chain is off through no choice of theirs
-        if (wantedOn(mpHost, pItem->data(0, Qt::UserRole).toInt())) {
+        // Its own state, not its groups': a trigger in a closed filter chain is off through no choice of theirs. A new
+        // item not yet saved, or one an error stops, is switched on but does not run.
+        const QString description = pItem->data(0, Qt::AccessibleDescriptionRole).toString();
+        if (description == descNewItem || description == descNewFolder) {
+            continue;
+        }
+        if (switchedOnAndWorking(mpHost, pItem->data(0, Qt::UserRole).toInt())) {
             ++active;
         }
     }
@@ -18529,6 +18915,9 @@ void dlgTriggerEditor::slot_itemsChanged(EditorViewType viewType, QList<int> aff
         default:
             break;
         }
+    } else if (QTreeWidgetItem* pOpenItem = currentItemOf(viewType); pOpenItem && !affectedItemIDs.contains(pOpenItem->data(0, Qt::UserRole).toInt())) {
+        // Changing the view saved the open item; staying in it reloads the form too
+        saveUnsavedEdits();
     }
 
     switch (viewType) {
@@ -19509,7 +19898,7 @@ void dlgTriggerEditor::slot_saveProperty_AliasPattern()
         return;
     }
 
-    // Mirror the explicit-save guard: refuse a pattern that would make the alias loop.
+    // Against the command in the field, which may not be saved yet
     const QString substitution = mpAliasMainArea->lineEdit_alias_command->text();
     if (TAlias::substitutionLoops(newPattern, substitution)) {
         showAliasLoopWarning(mpCurrentAliasItem, pT->getName());
@@ -19519,7 +19908,11 @@ void dlgTriggerEditor::slot_saveProperty_AliasPattern()
     QString oldStateXML = exportAliasToXML(pT, SnapshotScope::ItemOnly);
     const QString typedName = mpAliasMainArea->lineEdit_alias_name->text().trimmed();
     const QString name = aliasNameForPattern(pT, typedName, newPattern);
+    const bool wasBroken = !pT->state();
     pT->setRegexCode(newPattern);
+    if (wasBroken && pT->state() && pT->shouldBeActive() && !mpHost->mEmergencyStop) {
+        pT->setIsActive(true);
+    }
     if (name != typedName) {
         pT->setName(name);
         mpCurrentAliasItem->setText(0, name);
@@ -19531,6 +19924,9 @@ void dlgTriggerEditor::slot_saveProperty_AliasPattern()
 
     // Surface a faulty regex the same way the explicit Save button does.
     applyAliasState(mpCurrentAliasItem, pT);
+    if (wasBroken && pT->state() && pT->shouldBeActive()) {
+        showRepairedNotice(pT->getName(), pT->ancestorsShownActive(mpHost->mEmergencyStop));
+    }
 }
 
 void dlgTriggerEditor::slot_saveProperty_AliasCommand()
@@ -20096,6 +20492,29 @@ QTreeWidget* dlgTriggerEditor::treeForView(const EditorViewType view) const
     return nullptr;
 }
 
+QTreeWidgetItem* dlgTriggerEditor::currentItemOf(const EditorViewType view) const
+{
+    switch (view) {
+    case EditorViewType::cmTriggerView:
+        return mpCurrentTriggerItem;
+    case EditorViewType::cmAliasView:
+        return mpCurrentAliasItem;
+    case EditorViewType::cmScriptView:
+        return mpCurrentScriptItem;
+    case EditorViewType::cmTimerView:
+        return mpCurrentTimerItem;
+    case EditorViewType::cmKeysView:
+        return mpCurrentKeyItem;
+    case EditorViewType::cmActionView:
+        return mpCurrentActionItem;
+    case EditorViewType::cmVarsView:
+        return mpCurrentVarItem;
+    case EditorViewType::cmUnknownView:
+        break;
+    }
+    return nullptr;
+}
+
 void dlgTriggerEditor::selectItemInView(const EditorViewType view, QTreeWidgetItem* pItem)
 {
     switch (view) {
@@ -20196,6 +20615,88 @@ QString dlgTriggerEditor::moduleOfMasterFolder(const EditorViewType view, const 
         break;
     }
     return {};
+}
+
+QString dlgTriggerEditor::moduleLoadedFrom(const EditorViewType view, const int id) const
+{
+    switch (view) {
+    case EditorViewType::cmTriggerView:
+        if (auto* pTrigger = mpHost->getTriggerUnit()->getTrigger(id)) {
+            return pTrigger->mLoadedFromModule;
+        }
+        break;
+    case EditorViewType::cmAliasView:
+        if (auto* pAlias = mpHost->getAliasUnit()->getAlias(id)) {
+            return pAlias->mLoadedFromModule;
+        }
+        break;
+    case EditorViewType::cmScriptView:
+        if (auto* pScript = mpHost->getScriptUnit()->getScript(id)) {
+            return pScript->mLoadedFromModule;
+        }
+        break;
+    case EditorViewType::cmTimerView:
+        if (auto* pTimer = mpHost->getTimerUnit()->getTimer(id)) {
+            return pTimer->mLoadedFromModule;
+        }
+        break;
+    case EditorViewType::cmKeysView:
+        if (auto* pKey = mpHost->getKeyUnit()->getKey(id)) {
+            return pKey->mLoadedFromModule;
+        }
+        break;
+    case EditorViewType::cmActionView:
+        if (auto* pAction = mpHost->getActionUnit()->getAction(id)) {
+            return pAction->mLoadedFromModule;
+        }
+        break;
+    case EditorViewType::cmVarsView:
+    case EditorViewType::cmUnknownView:
+        break;
+    }
+    return {};
+}
+
+// Nothing rewrites the file of a module that is not synced, and the profile save leaves out what sits in a
+// module's folder, so an item moved in from anywhere but that file would be saved nowhere
+QString dlgTriggerEditor::moveIntoModuleRefusal(const EditorViewType view, QTreeWidgetItem* pItem, QTreeWidgetItem* pNewParent) const
+{
+    // A module's folder, or one of its items moved out of it, is a row straight under the tree's heading
+    QTreeWidgetItem* pTop = pNewParent;
+    while (pTop && pTop->parent() && pTop->parent()->parent()) {
+        pTop = pTop->parent();
+    }
+    if (!pItem || !pTop || !pTop->parent()) {
+        return {};
+    }
+    const int topID = pTop->data(0, Qt::UserRole).toInt();
+    QString moduleName = moduleOfMasterFolder(view, topID);
+    if (moduleName.isEmpty()) {
+        // Only an item its unsynced module's file still holds keeps this name at the top level
+        moduleName = moduleLoadedFrom(view, topID);
+    }
+    if (moduleName.isEmpty() || mpHost->moduleSavesBack(moduleName)) {
+        return {};
+    }
+    // A folder of the module may have taken in other items while it was elsewhere, which the module's file does not hold
+    std::function<bool(QTreeWidgetItem*)> heldByModuleFile = [&](QTreeWidgetItem* pRow) {
+        if (moduleLoadedFrom(view, pRow->data(0, Qt::UserRole).toInt()) != moduleName) {
+            return false;
+        }
+        for (int i = 0, total = pRow->childCount(); i < total; ++i) {
+            if (!heldByModuleFile(pRow->child(i))) {
+                return false;
+            }
+        }
+        return true;
+    };
+    if (heldByModuleFile(pItem)) {
+        return {};
+    }
+    //: Shown when the user tries to move an item into the folder of a module that is not synced; %1 is the item's name, %2 the module's
+    return tr("%1 can't be moved into the module \"%2\": the module is not set to sync, so the item would not be saved. "
+              "Turn on Sync for the module in the Module Manager first.")
+            .arg(pItem->text(0), moduleName);
 }
 
 void dlgTriggerEditor::offerToUninstallModule(const QString& moduleName)

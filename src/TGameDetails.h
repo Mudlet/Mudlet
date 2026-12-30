@@ -23,6 +23,7 @@
 
 #include <QString>
 #include <QList>
+#include <QPair>
 #include <QStringList>
 
 struct GameDetail
@@ -80,6 +81,20 @@ public:
             }
         }
         return GameDetail::OwnUi::None;
+    }
+
+    // What a profile's folder leaves to the catalog, by the name of the profile data item that would hold it
+    inline static QList<QPair<QString, QString>> profileData(const QString& name)
+    {
+        const auto it = findGame(name);
+        if (it == scmDefaultGames.constEnd()) {
+            return {};
+        }
+        return {{qsl("url"), (*it).hostUrl},
+                {qsl("port"), QString::number((*it).port)},
+                {qsl("ssl_tsl"), QString::number((*it).tlsEnabled ? Qt::Checked : Qt::Unchecked)},
+                {qsl("description"), (*it).description},
+                {qsl("website"), (*it).websiteInfo}};
     }
 
     // clang-format off
@@ -638,7 +653,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
 
             // Deliberately without artwork: the connection dialog draws an entry only as its artwork, so this
             // testing aid (it needs Busted, which players lack) is listed and selectable yet invisible, while a
-            // developer can reach it with --profile="Mudlet self-test" or from "My games" in a debug build.
+            // developer can reach it with --profile="Mudlet self-test" or the keyboard in "My games" in a debug build.
             // An icon or a generated name plate would show it to everybody.
             // See https://github.com/Mudlet/Mudlet/issues/6443
             {qsl("Mudlet self-test"),
@@ -1085,6 +1100,36 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "blindmud.de instead, which starts in a screen-reader friendly mode. A "
                  "channel is mirrored to Discord, and the MUD is connected to Intermud 2 "
                  "and 3. Players should understand German."),
+             GameDetail::OwnUi::ClientGui},
+            {qsl("Vampire Wars - The Final Sunset"),
+             qsl("godwars.net"),
+             4888,
+             false,
+             qsl("<a href='https://www.godwars.net/~caine/vw/'>Website</a><br>"
+                 "<a href='https://www.godwars.net/~caine/vw/play/'>Play in the browser</a><br>"
+                 "<a href='https://discord.gg/u8AKcMs46J'>Discord</a>"),
+             qsl(":/icons/vampirewars_480x120.png"),
+             qsl("Vampire Wars: The Final Sunset is a free player-killing MUD of vampires and "
+                 "the Knights who hunt them, set in the 1920s and running since 2001."
+                 "\n\n"
+                 "Start in Chicago and ride the trains and steamships to New York, New Orleans, "
+                 "London, Paris, Rome, Berlin, Shanghai, Yokohama and beyond. Join one of eight "
+                 "vampire clans or take the Knight's vows, and fight for heads, generation and "
+                 "territory."
+                 "\n\n"
+                 "Between wars there are world bosses, Mythical quests tied to the crafting "
+                 "professions, rum runs past Prohibition agents, a new story every month, a "
+                 "nightly newspaper, card tables in the speakeasies, achievements and a monthly "
+                 "ladder. New players start with a guided walk through Union Station and can "
+                 "find a mentor."
+                 "\n\n"
+                 "In Mudlet the game's own interface installs and updates itself through GMCP "
+                 "Client.GUI: a character card, health, mana, move and blood gauges, daily "
+                 "tasks, tabbed chat, and a mapper fed by GMCP Room.Info with the starting rooms "
+                 "already drawn and double-click to walk. GA is sent after every prompt, and gui "
+                 "off turns the interface off again."
+                 "\n\n"
+                 "New players welcome."),
              GameDetail::OwnUi::ClientGui},
             };
     // clang-format on

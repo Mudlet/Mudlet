@@ -119,6 +119,7 @@ dlgPackageManager::dlgPackageManager(QWidget* parent, Host* pHost)
 
     mpPackageItemDelegate = new PackageItemDelegate(this);
     packageList->setItemDelegate(mpPackageItemDelegate);
+    uiDesign::showRowFocusFromKeyboard(packageList);
 
     buildShell();
 

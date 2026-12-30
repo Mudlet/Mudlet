@@ -183,13 +183,8 @@ void Updater::checkUpdatesOnStart()
                         return;
                     }
 
-                    if (!updateAutomatically()) {
-                        emit signal_updateAvailable(updates.size());
-                        return;
-                    }
-
-                    if (!downloadReleaseIfValid(updates.first())) {
-                        emit signal_updateAvailable(updates.size());
+                    if (!updateAutomatically() || !downloadReleaseIfValid(updates.first())) {
+                        emit signal_updateAvailable();
                     }
                 },
                 [](const QString& error) {
@@ -297,10 +292,21 @@ void Updater::showDialogManually() const
     updateDialog->show();
 }
 
-void Updater::showChangelog() const
+// The changelog does not block the main window, so it can be asked for again while one is open.
+// Parented so that it neither outlives nor keeps alive the main window once that closes.
+dblsqd::UpdateDialog* Updater::replaceChangelogDialog()
 {
-    auto changelogDialog = new dblsqd::UpdateDialog(feed.get(), dblsqd::UpdateDialog::ManualChangelog, mSettings);
-    changelogDialog->setAttribute(Qt::WA_DeleteOnClose);
+    if (mpChangelogDialog) {
+        mpChangelogDialog->close();
+    }
+    mpChangelogDialog = new dblsqd::UpdateDialog(feed.get(), dblsqd::UpdateDialog::ManualChangelog, mSettings, mudlet::self());
+    mpChangelogDialog->setAttribute(Qt::WA_DeleteOnClose);
+    return mpChangelogDialog;
+}
+
+void Updater::showChangelog()
+{
+    auto changelogDialog = replaceChangelogDialog();
     changelogDialog->setPreviousVersion(getPreviousVersion());
     changelogDialog->show();
 }
@@ -341,8 +347,7 @@ void Updater::showFullChangelog()
         return;
     }
 
-    auto changelogDialog = new dblsqd::UpdateDialog(feed.get(), dblsqd::UpdateDialog::ManualChangelog, mSettings);
-    changelogDialog->setAttribute(Qt::WA_DeleteOnClose);
+    auto changelogDialog = replaceChangelogDialog();
     auto releases = feed->getReleases();
     if (!releases.isEmpty()) {
         changelogDialog->setMinVersion(releases.constLast().getVersion());
@@ -394,9 +399,7 @@ void Updater::setupOnMacOS()
 {
     // don't need to explicitly check for updates - sparkle will do so on its own
     msparkleUpdater = new SparkleUpdater(this);
-    connect(msparkleUpdater, &SparkleUpdater::signal_updateReadyToInstall, this, [this]() {
-        emit signal_updateAvailable(1);
-    });
+    connect(msparkleUpdater, &SparkleUpdater::signal_updateReadyToInstall, this, &Updater::signal_updateAvailable);
 }
 #endif // Q_OS_MACOS
 
@@ -414,7 +417,7 @@ void Updater::setupPlatformUpdater()
         if (updates.isEmpty()) {
             return;
         }
-        emit signal_updateAvailable(updates.size());
+        emit signal_updateAvailable();
     });
 
     connect(feed.get(), &dblsqd::Feed::downloadError, this, [this](const QString& error) {

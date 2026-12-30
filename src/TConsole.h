@@ -136,6 +136,9 @@ public:
     // The main console's foot and find bar in the input line's colours, the debug console's find bar in the application's. Run again
     // when a script's sheet changes: one that names QToolButton or QLineEdit takes those controls from the design
     void applyFootStyle();
+    // Only when the input line's font differs from the last run's: styling the foot sends the input line another font
+    // change, and comparing with the search field's font never settles when a sheet gives that its own
+    void applyFootStyleForFont();
     // Whether a wheel turn that way is the console's: never with scrolling disabled; always while scrolled back, so it
     // keeps the wheel until back at its bottom; otherwise only up, with lines above the screen. False lets it go on to the parent
     bool usesWheel(bool up);
@@ -185,6 +188,10 @@ public:
     // False only when a scale failed; no source or an unsized widget defers to the next resize
     bool updateWindowBackgroundCoverPixmap();
     static QRect coverSourceRect(const QSize& sourceSize, const QSize& targetSize);
+
+#if defined(Q_OS_MACOS)
+    static void refreshNativeScrollBarAppearance();
+#endif
     void setBorderColor(const QColor&);
     QColor borderColor() const { return mBorderColor; }
     void lowerMainDisplay();
@@ -383,6 +390,8 @@ private:
     void applyTextSize(int size, const QString& notice);
     void raiseFontChangeEvent();
     void raiseResizeEvents(const int overallWidth, const int overallHeight);
+    void raiseConsoleSizeEvent();
+    bool mustHoldResizeEvents() const;
     void restoreCommandSearchSettings();
     void updateScrollBarStyle();
     void applyFootSeamColour();
@@ -395,6 +404,8 @@ private:
     ConsoleType mType = UnknownType;
     // the size the last resize reported to Lua
     QSize mOldSize;
+    // The size resizeEvent() last dealt with; the panes are resized before it runs
+    QSize mLaidOutSize;
     // MainConsole only: a hidden profile is resized at most every 100 ms, however fast a drag steps
     QTimer* mpHiddenSyncTimer = nullptr;
     // only ever written from a size that was really measured, so what
@@ -414,6 +425,8 @@ private:
     // MainConsole only: the narrowest the field shows its clear cross at, with room beside it for the Aa switch and four
     // typed characters
     int mSearchWidthForClearCross = 0;
+    // MainConsole only: the input line's font applyFootStyle() last ran with
+    QFont mFootFont;
     bool& mScrollingEnabled;
     bool mF3SearchEnabled = false;
     QPointer<QShortcut> mpSearchNextShortcut;

@@ -1798,6 +1798,9 @@ function BaseUI.maybeRequestScore()
   if hp and (hp.max or hp.percent) then
     return
   end
+  if BaseUI.guiInstallPending then
+    return
+  end
   local _, _, connected = getConnectionInfo()
   if not connected then
     return
@@ -2181,11 +2184,18 @@ end
 -- Not in a client's phone layout, though, for an interface that does not say
 -- it fits a phone: the client leaves that one out, which would leave none.
 function BaseUI.standAside(_, packageName)
-  BaseUI.endGuiInstallWait()
   if getConfig("mobileLayout") == true and not fitsPhone(packageName) then
-    BaseUI.syncMapButton()
-    BaseUI.syncMapPoll()
+    -- a decline names no package, and can come with a download that is still going
+    if packageName then
+      BaseUI.finishGuiInstallWait()
+    end
     return
+  end
+  BaseUI.endGuiInstallWait()
+  BaseUI.forgetDeferred()
+  if BaseUI.settleTimerId then
+    killTimer(BaseUI.settleTimerId)
+    BaseUI.settleTimerId = nil
   end
   BaseUI.settings.standingAside = packageName or "the game's interface"
   declareAdaptive(false)
@@ -2304,11 +2314,21 @@ function BaseUI.serverGuiRemoved(_, packageName)
     return
   end
   BaseUI.settleTimerId = tempTimer(10, function()
+    BaseUI.settleTimerId = nil
+    -- the upgrade is still downloading
+    if BaseUI.guiInstallPending then
+      BaseUI.serverGuiRemoved(nil, packageName)
+      return
+    end
     local aside = BaseUI.settings.standingAside
     if not aside or table.contains(getPackages(), aside) then
       return
     end
     BaseUI.settings.standingAside = nil
+    if BaseUI.settings.hidden then
+      BaseUI.saveSettings()
+      return
+    end
     declareAdaptive(true)
     applyBackdrop()
     BaseUI.saveSettings()
@@ -2447,18 +2467,86 @@ function BaseUI.mapButtonPressed()
   BaseUI.syncMapPoll()
 end
 
+local function writeChatMessage(message)
+  local text = ansi2decho(message.text) .. "\n"
+  BaseUI.chats.all:decho(text)
+  BaseUI.noteChatActivity("all")
+  local channel = type(message.channel) == "string" and message.channel:lower() or ""
+  -- anchored: a name only containing "tell" is a channel of its own, such as
+  -- Achaea's army channel "armytell"
+  local family = channel:find("^g?tell") and "tells" or "channels"
+  BaseUI.chats[family]:decho(text)
+  BaseUI.noteChatActivity(family)
+end
+
+-- The table a GMCP offer arrived in, by the name of its event. ATCP leaves none.
+local function offerTable(event)
+  local first, second = tostring(event):match("^gmcp%.(%a+)%.(%a+)$")
+  local client = first and type(gmcp) == "table" and gmcp[first]
+  local offer = type(client) == "table" and client[second]
+  return type(offer) == "table" and offer or nil
+end
+
+-- An offer without a version or a url is not downloaded, nor is one of a package
+-- still installed now: an upgrade has uninstalled the old copy before its event
+local function offerInstallsNothing(offer)
+  local version, url = offer.version, offer.url
+  if (type(version) ~= "string" and type(version) ~= "number") or version == "" or type(url) ~= "string" or url == "" then
+    return true
+  end
+  -- named as the client names it
+  local name = url:match("[^/]*$")
+  for _, extension in ipairs({ "%.[zZ][iI][pP]", "%.[tT][rR][iI][gG][gG][eE][rR]", "%.[xX][mM][lL]", "%.[mM][pP][aA][cC][kK][aA][gG][eE]" }) do
+    name = name:gsub(extension, "")
+  end
+  return table.contains(getPackages(), (name:gsub("[\\.]", "")))
+end
+
 -- The game's interface is downloaded after this and installed later still.
--- sysServerGuiInstalled says when that is over, but an offer that installs nothing,
--- such as of the version already there, says nothing, so the wait has an end.
-function BaseUI.serverGuiOffered()
+-- sysServerGuiInstalled says when that is over, but a download that fails or is
+-- cancelled says nothing, so the wait has an end.
+function BaseUI.serverGuiOffered(event)
+  local offer = offerTable(event)
+  if offer and offerInstallsNothing(offer) then
+    return
+  end
   BaseUI.endGuiInstallWait()
   BaseUI.guiInstallPending = tempTimer(60, function()
-    BaseUI.endGuiInstallWait()
-    BaseUI.syncMapButton()
-    BaseUI.syncMapPoll()
+    BaseUI.finishGuiInstallWait()
   end)
   BaseUI.syncMapButton()
   BaseUI.syncMapPoll()
+end
+
+-- The wait is over and no interface took this one's place
+function BaseUI.finishGuiInstallWait()
+  BaseUI.endGuiInstallWait()
+  if BaseUI.dormant() then
+    BaseUI.forgetDeferred()
+    return
+  end
+  BaseUI.buildDeferred()
+  BaseUI.checkMapData()
+  BaseUI.syncMapButton()
+  BaseUI.syncMapPoll()
+end
+
+-- Builds the dock if something called for it during the wait, with what came in
+function BaseUI.buildDeferred()
+  local wanted, messages = BaseUI.dockWanted, BaseUI.heldChat or {}
+  BaseUI.forgetDeferred()
+  if wanted then
+    BaseUI.build()
+  end
+  BaseUI.renderVitals()
+  for _, message in ipairs(messages) do
+    writeChatMessage(message)
+  end
+end
+
+function BaseUI.forgetDeferred()
+  BaseUI.dockWanted = nil
+  BaseUI.heldChat = nil
 end
 
 function BaseUI.endGuiInstallWait()
@@ -2489,6 +2577,9 @@ function BaseUI.checkMapData(event)
         placeholder:echo(text, theme.textDim)
       end
     end
+    return
+  end
+  if BaseUI.guiInstallPending then
     return
   end
   -- a game's Client.GUI package opens or loads the map while it is being installed,
@@ -2614,8 +2705,8 @@ local function fitDockWidth()
   refitChatWelcome()
 end
 
--- Answers both a resize and sysMainWindowClassChanged: a resize can take the
--- main window into another size class, and the class can change without a resize
+-- Answers a resize, a main console font change and sysMainWindowClassChanged: a
+-- resize can take the main window into another size class, and the class can change without a resize
 -- (a frontend that scales Mudlet's pixels can change how many it gives a logical one)
 function BaseUI.fitDock()
   if BaseUI.laidOutCompact or BaseUI.compactWindow() then
@@ -2635,8 +2726,21 @@ function BaseUI.windowResized()
   BaseUI.fitWrap()
 end
 
+-- the dock and the wrap are both measured in columns of the main console's text
+function BaseUI.fontChanged(_, console)
+  if console == "main" then
+    BaseUI.windowResized()
+  end
+end
+
 function BaseUI.build()
   if BaseUI.container then
+    return
+  end
+  -- the game's own interface is on its way: finishGuiInstallWait() builds this one
+  -- if that never arrives
+  if BaseUI.guiInstallPending then
+    BaseUI.dockWanted = true
     return
   end
   local compact = BaseUI.compactWindow()
@@ -3735,6 +3839,7 @@ end
 -- are all per-connection state. The gauges are blanked until fresh data arrives.
 function BaseUI.handleDisconnect()
   BaseUI.vitalsData = {}
+  BaseUI.forgetDeferred()
   -- gmcp keeps the last game's tables across a reconnect
   BaseUI.roomsThisConnection = false
   BaseUI.conditionSightings = {}
@@ -3777,6 +3882,14 @@ function BaseUI.addChatMessage()
     return
   end
   BaseUI.build()
+  if not BaseUI.chats then
+    BaseUI.heldChat = BaseUI.heldChat or {}
+    table.insert(BaseUI.heldChat, { text = message.text, channel = message.channel })
+    if #BaseUI.heldChat &gt; 50 then
+      table.remove(BaseUI.heldChat, 1)
+    end
+    return
+  end
   -- the first GMCP messages race their own plain-text echoes: an echo can be
   -- trigger-captured moments before this handler learns the game speaks GMCP
   -- chat, so drop a message whose text was just captured as a line
@@ -3793,15 +3906,7 @@ function BaseUI.addChatMessage()
       end
     end
   end
-  local text = ansi2decho(message.text) .. "\n"
-  BaseUI.chats.all:decho(text)
-  BaseUI.noteChatActivity("all")
-  local channel = type(message.channel) == "string" and message.channel:lower() or ""
-  -- anchored: a name only containing "tell" is a channel of its own, such as
-  -- Achaea's army channel "armytell"
-  local family = channel:find("^g?tell") and "tells" or "channels"
-  BaseUI.chats[family]:decho(text)
-  BaseUI.noteChatActivity(family)
+  writeChatMessage(message)
 end
 
 -- ask the game to send channel text over GMCP (not all games do so unprompted)
@@ -3883,6 +3988,7 @@ end
 
 function BaseUI.hide()
   BaseUI.settings.hidden = true
+  BaseUI.forgetDeferred()
   declareAdaptive(false)
   -- before the save, so the tint it gives back is what gets remembered
   applyBackdrop()
@@ -3896,6 +4002,7 @@ function BaseUI.hide()
 end
 
 function BaseUI.show()
+  BaseUI.endGuiInstallWait()
   BaseUI.settings.hidden = false
   BaseUI.settings.standingAside = nil
   declareAdaptive(true)
@@ -3912,7 +4019,7 @@ function BaseUI.show()
   BaseUI.armChatTriggers()
   BaseUI.createVitalsTriggers()
   BaseUI.createConditionTrigger()
-  BaseUI.renderVitals()
+  BaseUI.buildDeferred()
   if not BaseUI.container and BaseUI.settings.built then
     BaseUI.build()
   end
@@ -4113,6 +4220,7 @@ onEvent("sysDataSendRequest", "BaseUI.noteCommandSent")
 onEvent("AdjustableContainerRepositionFinish", "BaseUI.sectionDropped")
 onEvent("sysWindowResizeEvent", "BaseUI.windowResized")
 onEvent("sysMainWindowClassChanged", "BaseUI.windowResized")
+onEvent("sysFontChangeEvent", "BaseUI.fontChanged")
 onEvent("sysServerGuiInstalled", "BaseUI.standAside")
 onEvent("sysUninstallPackage", "BaseUI.packageRemoved")
 onEvent("sysInstallPackage", "BaseUI.mapperInstalled")

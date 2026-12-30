@@ -303,6 +303,8 @@ void cTelnet::reset()
     mAutoLoginPasswordOutstanding = false;
     mAutoLoginPasswordMaskWithdrawn = false;
     mAutoLoginPasswordOutstandingSince.invalidate();
+    mTimerLogin->stop();
+    mTimerPass->stop();
     // Stop any pending password mode timeout
     if (mTimerPasswordModeTimeout) {
         mTimerPasswordModeTimeout->stop();
@@ -1609,8 +1611,13 @@ void cTelnet::announceConnection()
     mTypedCommandNotSentReported = false;
     mpHost->mLuaInterpreter.call(qsl("onConnect"), QString());
     mConnectionTimer.start();
-    mTimerLogin->start(autoLoginDelay(qsl("autoLoginUsernameDelay"), AUTO_LOGIN_USERNAME_DELAY_MS));
-    setAutoLoginPending(mpHost->hasAutoLoginCredentials());
+    if (savedLoginIsForThisGame()) {
+        mTimerLogin->start(autoLoginDelay(qsl("autoLoginUsernameDelay"), AUTO_LOGIN_USERNAME_DELAY_MS));
+        setAutoLoginPending(mpHost->hasAutoLoginCredentials());
+    } else if (!mpHost->getLogin().isEmpty()) {
+        //: Shown when a script or a link connects a profile to a different game than its own. %1 is the address of the profile's own game and %2 its port
+        postMessage(tr("[ INFO ]  - Not logging in automatically, as this profile's login details are for %1:%2.").arg(mpHost->getUrl(), QString::number(mpHost->getPort())));
+    }
 
     emit signal_connected(mpHost);
 
@@ -2776,6 +2783,8 @@ void cTelnet::slot_replyFinished(QNetworkReply* reply)
         reply->deleteLater();
     } else {
         emit signal_packageDownloadFinished();
+        // Queued: the same package offered again aborts this reply on its way to starting its own download
+        QMetaObject::invokeMethod(this, &cTelnet::startNextGUIPackageDownload, Qt::QueuedConnection);
 
         // don't process if download was aborted
         if (reply->error() != QNetworkReply::NoError) {
@@ -2853,12 +2862,15 @@ void cTelnet::installDownloadedGUIPackage(const QString& packagePath, const QStr
     // installPackage() would postpone the install past a running save and answer true at once,
     // so the version would be recorded and the package announced before it was installed, or at all
     if (mpHost->currentlySavingProfile()) {
+        mGUIPackageAwaitsInstall = true;
         connect(
                 mpHost,
                 &Host::profileSaveFinished,
                 this,
                 [this, packagePath, packageVersion]() {
+                    mGUIPackageAwaitsInstall = false;
                     installDownloadedGUIPackage(packagePath, packageVersion);
+                    startNextGUIPackageDownload();
                 },
                 static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
         return;
@@ -3090,6 +3102,17 @@ std::tuple<QString, int, bool> cTelnet::getConnectionInfo() const
     }
 
     return {mHostUrl, mHostPort, connected};
+}
+
+bool cTelnet::dialledProfilesGame() const
+{
+    const auto [url, port, connected] = getConnectionInfo();
+    return url.compare(mpHost->getUrl(), Qt::CaseInsensitive) == 0 && port == mpHost->getPort();
+}
+
+bool cTelnet::savedLoginIsForThisGame() const
+{
+    return mpHost->getUrl().isEmpty() || dialledProfilesGame();
 }
 
 // escapes data to be send over NEW ENVIRON and MNES
@@ -5035,29 +5058,7 @@ void cTelnet::processTelnetCommand(const std::string& telnetCommand)
                 packageName.remove(QLatin1Char('\\'));
                 packageName.remove(QLatin1Char('.'));
 
-                // Check if the package is installed
-                if (!mpHost->mInstalledPackages.contains(packageName)) {
-                    // Package is not installed, initiate the download
-                    mServerPackageVersion = version;
-                    downloadAndInstallGUIPackage(packageName, fileName, url);
-                } else if (mpHost->mServerGUI_Package_version != version) {
-                    // Check if the version is different and handle the upgrade
-                    postMessage(tr("[ INFO ]  - Upgrading the GUI to new version '%1' from version '%2'\n"
-                                   "(url='%3').")
-                                        .arg(version, mpHost->mServerGUI_Package_version, url));
-
-                    // The installed copy of the offered package is what has to go: removing any other leaves this
-                    // one in place, and installing over it fails as "already installed" at every offer
-                    const bool clearedTheWay = mpHost->uninstallPackage(packageName, enums::PackageModuleType::Package);
-                    if (clearedTheWay) {
-                        // Download and install the new version
-                        mServerPackageVersion = version;
-                        downloadAndInstallGUIPackage(packageName, fileName, url);
-                    } else {
-                        //: %1 is the name of the GUI package the game offered to upgrade
-                        postMessage(tr("[ WARN ]  - Could not remove \"%1\" to upgrade it while the profile is being saved. The game will offer the upgrade again.").arg(packageName));
-                    }
-                }
+                handleGUIPackageOffer({packageName, fileName, url, version});
             }
             return;
         }
@@ -5410,14 +5411,49 @@ bool cTelnet::parseGUIUpgradeDeclinedFromJSON(const QJsonObject& json)
     return upgradeJSON.isString() && !upgradeJSON.toString().trimmed().compare(qsl("false"), Qt::CaseInsensitive);
 }
 
-// Helper function to download and install the GUI package
-void cTelnet::downloadAndInstallGUIPackage(const QString& packageName, const QString& fileName, const QString& url)
+void cTelnet::handleGUIPackageOffer(const GUIPackageOffer& offer)
 {
+    // Whatever the game offered before for this package, the latest offer stands
+    mWaitingGUIPackages.removeIf([&offer](const GUIPackageOffer& waiting) {
+        return waiting.fileName == offer.fileName;
+    });
+
+    if (mpHost->mInstalledPackages.contains(offer.packageName) && (offer.upgradeDeclined || mpHost->mServerGUI_Package_version == offer.version)) {
+        return;
+    }
+
+    if (mpPackageDownloadReply && mServerPackage == MudletApp::getMudletPath(enums::profileDataItemPath, mProfileName, offer.fileName)) {
+        downloadAndInstallGUIPackage(offer);
+        return;
+    }
+    // A game may offer several packages at once, say its interface and a mapper
+    mWaitingGUIPackages.append(offer);
+    startNextGUIPackageDownload();
+}
+
+void cTelnet::downloadAndInstallGUIPackage(const GUIPackageOffer& offer)
+{
+    const auto& [packageName, fileName, url, version, upgradeDeclined] = offer;
+    if (mpHost->mInstalledPackages.contains(packageName)) {
+        postMessage(tr("[ INFO ]  - Upgrading the GUI to new version '%1' from version '%2'\n"
+                       "(url='%3').")
+                            .arg(version, mpHost->mServerGUI_Package_version, url));
+
+        // The installed copy of the offered package is what has to go: removing any other leaves this
+        // one in place, and installing over it fails as "already installed" at every offer
+        if (!mpHost->uninstallPackage(packageName, enums::PackageModuleType::Package)) {
+            //: %1 is the name of the GUI package the game offered to upgrade
+            postMessage(tr("[ WARN ]  - Could not remove \"%1\" to upgrade it while the profile is being saved. The game will offer the upgrade again.").arg(packageName));
+            return;
+        }
+    }
+
     postMessage(tr("[ INFO ]  - Downloading and installing package '%1'\n"
                    "(url='%2').")
                         .arg(packageName, url));
 
     mServerPackage = MudletApp::getMudletPath(enums::profileDataItemPath, mProfileName, fileName);
+    mServerPackageVersion = version;
     mpHost->updateProxySettings(mpDownloader);
 
     // Abort any in-flight predecessor while mpPackageDownloadReply still points
@@ -5438,6 +5474,26 @@ void cTelnet::downloadAndInstallGUIPackage(const QString& packageName, const QSt
     // back to slot_cancelPackageDownload(). Keeping the strings here preserves
     // their existing translation context.
     emit signal_packageDownloadStarted(tr("Downloading game GUI from server..."), tr("Cancel"));
+}
+
+void cTelnet::startNextGUIPackageDownload()
+{
+    if (!mpHost->mAcceptServerGUI || mpHost->closeStarted()) {
+        mWaitingGUIPackages.clear();
+    }
+    while (!mpPackageDownloadReply && !mGUIPackageAwaitsInstall && !mWaitingGUIPackages.isEmpty()) {
+        const bool upgrade = mpHost->mInstalledPackages.contains(mWaitingGUIPackages.constFirst().packageName);
+        // The old copy of an upgraded package cannot be removed while the profile is being saved, as it is after an install
+        if (upgrade && mpHost->currentlySavingProfile()) {
+            connect(mpHost, &Host::profileSaveFinished, this, &cTelnet::startNextGUIPackageDownload, static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
+            return;
+        }
+        const GUIPackageOffer next = mWaitingGUIPackages.takeFirst();
+        // It may have been installed some other way while it waited
+        if (!upgrade || !next.upgradeDeclined) {
+            downloadAndInstallGUIPackage(next);
+        }
+    }
 }
 
 // Main logic for handling GUI package installation and upgrades
@@ -5469,29 +5525,7 @@ void cTelnet::handleGUIPackageInstallationAndUpgrade(QJsonDocument document)
     packageName.remove(QLatin1Char('\\'));
     packageName.remove(QLatin1Char('.'));
 
-    // Check if the package is installed
-    if (!mpHost->mInstalledPackages.contains(packageName)) {
-        // Package is not installed, initiate the download
-        mServerPackageVersion = version;
-        downloadAndInstallGUIPackage(packageName, fileName, url);
-    } else if (mpHost->mServerGUI_Package_version != version && !parseGUIUpgradeDeclinedFromJSON(json)) {
-        // Check if the version is different and handle the upgrade
-        postMessage(tr("[ INFO ]  - Upgrading the GUI to new version '%1' from version '%2'\n"
-                       "(url='%3').")
-                            .arg(version, mpHost->mServerGUI_Package_version, url));
-
-        // The installed copy of the offered package is what has to go: removing any other leaves this
-        // one in place, and installing over it fails as "already installed" at every offer
-        const bool clearedTheWay = mpHost->uninstallPackage(packageName, enums::PackageModuleType::Package);
-        if (clearedTheWay) {
-            // Download and install the new version
-            mServerPackageVersion = version;
-            downloadAndInstallGUIPackage(packageName, fileName, url);
-        } else {
-            //: %1 is the name of the GUI package the game offered to upgrade
-            postMessage(tr("[ WARN ]  - Could not remove \"%1\" to upgrade it while the profile is being saved. The game will offer the upgrade again.").arg(packageName));
-        }
-    }
+    handleGUIPackageOffer({packageName, fileName, url, version, parseGUIUpgradeDeclinedFromJSON(json)});
 }
 
 // Decodes as QString::fromUtf8() does, except that a leading BOM is kept as the
@@ -5859,9 +5893,11 @@ void cTelnet::slot_tlsUpgradeResponse(const bool accepted)
             qWarning() << "cTelnet::slot_tlsUpgradeResponse() WARNING - the connection that advertised a secure port has been replaced, so there is no port to move to; discarding the user's answer.";
             return;
         }
-        // connectToServer() or a game's link can have dialled another game than the profile's, even one on the same host
-        const bool profilesOwnGame = mHostUrl.compare(mpHost->getUrl(), Qt::CaseInsensitive) == 0 && mHostPort == mpHost->getPort();
-        disconnectIt();
+        const bool profilesOwnGame = dialledProfilesGame();
+        {
+            const QScopedValueRollback redialFollows(mRedialFollows, true);
+            disconnectIt();
+        }
         mHostPort = securePort;
         if (profilesOwnGame) {
             mpHost->setPort(mHostPort);
@@ -5873,7 +5909,10 @@ void cTelnet::slot_tlsUpgradeResponse(const bool accepted)
         }
         connectIt(mHostUrl, mHostPort);
     } else {
-        disconnectIt();
+        {
+            const QScopedValueRollback redialFollows(mRedialFollows, true);
+            disconnectIt();
+        }
         mpHost->mAskTlsAvailable = false; // Don't ask next time
         reconnect();                      // A no-op (;) is desired, but read buffer does not flush
     }

@@ -266,6 +266,9 @@ public:
     static QString clientName();
     static bool release();
     static bool publicTest();
+    // The desktop entry Mudlet's windows belong to, without ".desktop": taskbars find its name and
+    // icon by this, which otherwise falls back to the executable's file name. Flatpak renames the entry.
+    static QString desktopFileName();
     static bool development();
     static void setNetworkRequestDefaults(const QUrl& url, QNetworkRequest& request);
 
@@ -275,10 +278,13 @@ public:
     static constexpr QLatin1String scmEditorThemeFileLight{"Mudlet Light.tmTheme"};
     static constexpr QLatin1String scmEditorThemeNameDark{"Mudlet Dark"};
     static constexpr QLatin1String scmEditorThemeFileDark{"Mudlet Dark.tmTheme"};
-    // The light theme's names before the pair existed; profiles saved then still carry them
+    // The light theme's names before the pair existed, and still the ones a profile is saved with:
+    // 5.1 and older resolve no other name to their bundled theme
     static constexpr QLatin1String scmEditorThemeNameLegacy{"Mudlet"};
     static constexpr QLatin1String scmEditorThemeFileLegacy{"Mudlet.tmTheme"};
     static void migrateBundledEditorTheme(QString& themeName, QString& themeFile);
+    static QString savedEditorThemeName(const QString& themeName);
+    static QString savedEditorThemeFile(const QString& themeFile);
     static bool editorThemeResolves(const QString& themeFile);
 
 private:
@@ -296,6 +302,8 @@ private:
     friend class FeedChecksumRaceTest;
     // A fresh scratch config reads as a first launch, which never shows callouts
     friend class FeatureCalloutTest;
+    // A fresh scratch config reads as a first launch, which hides what a returning player sees
+    friend class EditorAliasAnchorNoticeTest;
     // Sets the password preference as Mudlet.ini would, with no main window and no pool
     friend class CredentialManagerKeychainTest;
     friend class HeadlessSessionTest;

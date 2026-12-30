@@ -295,6 +295,7 @@ private:
     void disableHostDetails();
     void enableHostDetails();
     void clearHostDetails();
+    void showInPreview(const QString& script);
     void disconnectHostRelatedControls();
     void generateMapGlyphDisplay();
     void generateDiscordTooltips();
@@ -311,7 +312,9 @@ private:
     void cancelShortcutCaptures();
     void updateShortcutConflictWarning();
     void updateCaretKeyClashNote();
-    void switchEditorTheme(const QString& themeName);
+    void saveEditorThemeSelection();
+    void syncEditorTheme(bool dark);
+    void previewEditorTheme(const QString& name, const QString& file);
     static QString dictionaryDisplayName(const QString&);
     static QString findThemeCounterpart(const QString& themeName, const QComboBox* themeComboBox, bool toDark);
 
@@ -683,6 +686,7 @@ private:
     // sheet on the shell rather than a reading taken around the call that
     // changed it.
     bool mShellStyledForDarkPage = false;
+    bool mEditorThemeForDarkMode = false;
     // How many times the shell has been restyled, so that a test can hold an
     // appearance change to one pass: the slot is re-entered through that same
     // signal, and a second pass would be invisible from the outside.

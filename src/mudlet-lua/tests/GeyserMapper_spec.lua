@@ -5,8 +5,9 @@
 -- is not on screen and so doubles as a visibility probe.
 --
 -- Every mapper here is created with embedded = false or a dock position, which
--- is the map widget rather than a mapper drawn into the main console: see the
--- pending below for why the embedded form cannot be exercised in this suite.
+-- is the map widget rather than a mapper drawn into the main console, except
+-- where createMapper() is replaced: see the pending below for why a real
+-- embedded mapper cannot be created in this suite.
 --
 -- Host::closeMapWidget() hides the dock widget and records the close, so the map
 -- window functions answer as they do for a profile that never opened one; what
@@ -162,6 +163,110 @@ describe("Tests functionality of Geyser.Mapper", function()
       local closed, message = closeMapWidget()
       assert.is_nil(closed)
       assert.is_truthy(message:find("already closed", 1, true))
+    end)
+  end)
+
+  -- createMapper() is replaced, as a real embedded mapper cannot be undone: see the pending below
+  describe("Geyser.Mapper embedded mappers sharing the one map", function()
+    local realCreateMapper, onScreen
+
+    before_each(function()
+      realCreateMapper = createMapper
+      onScreen = nil
+      _G.createMapper = function(_, x, y, width, height)
+        onScreen = width > 0 and height > 0 and {x, y, width, height} or nil
+        return true
+      end
+    end)
+
+    after_each(function()
+      for _, object in ipairs(created) do
+        if alive(object) then
+          object:delete()
+        end
+      end
+      _G.createMapper = realCreateMapper
+    end)
+
+    local function embedded(name, x, container)
+      return track(Geyser.Mapper:new({name = name, x = x, y = 0, width = 100, height = 80}, container))
+    end
+
+    it("leaves the map where another mapper put it", function()
+      local first = embedded("gmpFirst", 10)
+      embedded("gmpSecond", 200)
+      first:hide()
+      assert.is_true(first.hidden)
+      assert.are.same({200, 0, 100, 80}, onScreen)
+    end)
+
+    it("leaves the map alone when the container of another mapper is hidden", function()
+      local container = track(Geyser.Container:new({name = "gmpHiddenBox", x = 0, y = 0, width = 150, height = 100}))
+      embedded("gmpBoxed", 10, container)
+      embedded("gmpOutside", 200)
+      container:hide()
+      assert.are.same({200, 0, 100, 80}, onScreen)
+    end)
+
+    it("leaves the map alone when a mapper that was refused it is hidden", function()
+      local first = embedded("gmpPlaced", 200)
+      local place = createMapper
+      _G.createMapper = function() return nil, "refused" end
+      local refused = embedded("gmpRefused", 10)
+      _G.createMapper = place
+      refused:hide()
+      assert.are.same({200, 0, 100, 80}, onScreen)
+      first:hide()
+      assert.is_nil(onScreen)
+    end)
+
+    it("leaves the map alone when a mapper is created hidden", function()
+      embedded("gmpVisible", 200)
+      local second = track(Geyser.Mapper:new({name = "gmpBornHidden", x = 10, y = 0, width = 100, height = 80, hidden = true}))
+      assert.are.same({200, 0, 100, 80}, onScreen)
+      second:show()
+      assert.are.same({10, 0, 100, 80}, onScreen)
+    end)
+
+    it("leaves the map alone when a mapper is created in a hidden container", function()
+      embedded("gmpVisible", 200)
+      local container = track(Geyser.Container:new({name = "gmpHiddenBox", x = 0, y = 0, width = 150, height = 100}))
+      container:hide()
+      embedded("gmpBoxed", 10, container)
+      assert.are.same({200, 0, 100, 80}, onScreen)
+      container:show()
+      assert.are.same({10, 0, 100, 80}, onScreen)
+    end)
+
+    it("creates the map without ever showing it when the first mapper is created hidden", function()
+      local sizes = {}
+      _G.createMapper = function(_, _, _, width, height)
+        sizes[#sizes + 1] = {width, height}
+        return true
+      end
+      track(Geyser.Mapper:new({name = "gmpFirstHidden", x = 10, y = 0, width = 100, height = 80, hidden = true}))
+      assert.are.same({{0, 0}}, sizes)
+    end)
+
+    it("takes the map off the screen when the mapper showing it is hidden", function()
+      local first = embedded("gmpBefore", 10)
+      local second = embedded("gmpShowing", 200)
+      second:hide()
+      assert.is_nil(onScreen)
+      first:hide()
+      first:show()
+      assert.are.same({10, 0, 100, 80}, onScreen)
+      first:hide()
+      assert.is_nil(onScreen)
+    end)
+
+    it("hides a map placed with createMapper after the last mapper was hidden", function()
+      local first = embedded("gmpKept", 10)
+      local second = embedded("gmpGone", 200)
+      second:hide()
+      createMapper("main", 5, 5, 50, 50)
+      first:hide()
+      assert.is_nil(onScreen)
     end)
   end)
 

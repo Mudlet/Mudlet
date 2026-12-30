@@ -1478,6 +1478,7 @@ void mudlet::init()
     mDefaultStyle = qApp->style()->objectName();
     // ... which is applied here:
     setAppearance(mAppearance, true);
+    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &mudlet::queueSystemAppearanceUpdate);
 
     scanForMudletTranslations(qsl(":/lang"));
     scanForQtTranslations(MudletApp::getMudletPath(enums::qtTranslationsPath));
@@ -1648,6 +1649,8 @@ void mudlet::init()
     mpButtonMute = new QToolButton(this);
     //: Label under the main toolbar button that mutes and unmutes all media; the button's icon shows the current state
     mpButtonMute->setText(tr("Sound"));
+    //: Accessible name for the main toolbar button while all media is audible
+    mpButtonMute->setAccessibleName(tr("Mute all media"));
     mpButtonMute->setObjectName(qsl("mute"));
     mpButtonMute->setContextMenuPolicy(Qt::ActionsContextMenu);
     mpButtonMute->setPopupMode(QToolButton::MenuButtonPopup);
@@ -3889,6 +3892,7 @@ void mudlet::addConsoleForNewHost(Host* pH)
     connect(&pH->mTelnet, &cTelnet::signal_packageDownloadProgress, pConsole, &TMainConsole::updatePackageDownloadProgress, Qt::UniqueConnection);
     connect(&pH->mTelnet, &cTelnet::signal_packageDownloadFinished, pConsole, &TMainConsole::closePackageDownloadProgress, Qt::UniqueConnection);
 
+    connect(pH, &Host::signal_unreadErrorsChanged, this, &mudlet::updateShowErrorsAction, Qt::UniqueConnection);
     connect(pH, &Host::signal_showMapperScriptReminder, pConsole, &TMainConsole::showMapperScriptReminder, Qt::UniqueConnection);
     connect(pH, &Host::signal_showUnpackingProgress, pConsole, &TMainConsole::showUnpackingProgress, Qt::UniqueConnection);
     connect(pH, &Host::signal_hideUnpackingProgress, pConsole, &TMainConsole::closeUnpackingProgress, Qt::UniqueConnection);
@@ -4149,6 +4153,7 @@ void mudlet::disableToolbarButtons()
     dactionExportToMudletWeb->setEnabled(false);
 
     dactionToggleTimeStamp->setEnabled(false);
+    dactionToggleTimeStamp->setChecked(false);
     dactionToggleReplay->setEnabled(false);
     dactionToggleLogging->setEnabled(false);
     dactionToggleEmergencyStop->setEnabled(false);
@@ -4178,6 +4183,22 @@ void mudlet::disableToolbarButtons()
     updateMainWindowTabIndicators();
 }
 
+void mudlet::updateShowErrorsAction()
+{
+    // The menu's own words, as the .ui file gives them
+    const QString showErrors = QCoreApplication::translate("main_window", "Show errors");
+    // Not the active host: a detached window makes its own profile active while it opens the editor
+    Host* pHost = addonShownProfileIn(this);
+    const int count = pHost ? pHost->unreadErrorCount() : 0;
+    //: The "Show errors" item in the "Toolbox" menu while the profile's scripts have had errors the player has not seen yet; %1 is "Show errors"
+    dactionShowErrors->setText(count > 0 ? tr("%1 (%n new)", nullptr, count).arg(showErrors) : showErrors);
+    for (const auto& pDetachedWindow : std::as_const(mDetachedWindows)) {
+        if (pDetachedWindow) {
+            pDetachedWindow->updateShowErrorsAction();
+        }
+    }
+}
+
 void mudlet::updateMainWindowToolbarState()
 {
     // Update toolbar buttons based on whether the main window has any active profiles
@@ -4192,6 +4213,8 @@ void mudlet::updateMainWindowToolbarState()
         // Check if the active host is NOT in a detached window
         hasActiveProfileInMainWindow = !mDetachedWindows.contains(activeHostName);
     }
+
+    updateShowErrorsAction();
 
     // Profile-specific actions should only be enabled if there's an active profile in the main window
     mpActionCloseProfile->setEnabled(hasActiveProfileInMainWindow);
@@ -4491,11 +4514,7 @@ bool mudlet::loadWindowLayout()
             }
             mRestoringLayout = false;
             // Before mIsLoadingLayout drops, so a handler run from here is still refused a nested load or a save
-            for (const auto& [context, callback] : std::exchange(mCallsAfterLayoutRestore, {})) {
-                if (context) {
-                    callback();
-                }
-            }
+            runCallsAfterDockLayout();
             mIsLoadingLayout = false;
 
             return rv;
@@ -4504,9 +4523,25 @@ bool mudlet::loadWindowLayout()
     return false;
 }
 
-void mudlet::callAfterLayoutRestore(QObject* context, std::function<void()> callback)
+void mudlet::callAfterDockLayout(QObject* context, std::function<void()> callback)
 {
-    mCallsAfterLayoutRestore.append({context, std::move(callback)});
+    if (mCallsAfterDockLayout.isEmpty()) {
+        // Nothing says when Qt has finished a layout it began itself, but it does so before the event loop runs again
+        QMetaObject::invokeMethod(this, &mudlet::runCallsAfterDockLayout, Qt::QueuedConnection);
+    }
+    mCallsAfterDockLayout.append({context, std::move(callback)});
+}
+
+void mudlet::runCallsAfterDockLayout()
+{
+    if (mRestoringLayout) {
+        return;
+    }
+    for (const auto& [context, callback] : std::exchange(mCallsAfterDockLayout, {})) {
+        if (context) {
+            callback();
+        }
+    }
 }
 
 void mudlet::commitLayoutUpdates(bool flush)
@@ -4712,6 +4747,13 @@ void mudlet::showEvent(QShowEvent* event)
     }
 }
 
+void mudlet::resizeEvent(QResizeEvent* event)
+{
+    QMainWindow::resizeEvent(event);
+    // Qt lays out the docks before it delivers this
+    runCallsAfterDockLayout();
+}
+
 void mudlet::hideEvent(QHideEvent* event)
 {
     mWindowMinimized = true;
@@ -4902,6 +4944,12 @@ void mudlet::setCompactInputLineChecked(Host* pHost, bool checked)
     }
 }
 
+void mudlet::syncTimeStampAction()
+{
+    Host* pHost = getActiveHost();
+    dactionToggleTimeStamp->setChecked(pHost && pHost->mainConsoleView()->showTimeStamps());
+}
+
 bool mudlet::showNotification(const QString& title, const QString& text, std::optional<int> msecs)
 {
     mTrayIcon.show();
@@ -4955,6 +5003,23 @@ void mudlet::closeEvent(QCloseEvent* event)
     if (modalDialogBlocksClose()) {
         qWarning() << "mudlet::closeEvent(...) WARNING - not closing while a modal dialog is open.";
         event->ignore();
+        return;
+    }
+
+    bool mapOperationRunning = false;
+    for (auto pHost : mHostManager) {
+        if (pHost->mpMap->mapOperationInProgress()) {
+            pHost->mpMap->requestMapOperationAbort();
+            mapOperationRunning = true;
+        }
+    }
+    // The operation's own event loop delivered this close, and its next turn
+    // would delete the window with the profile the operation is still using
+    if (mapOperationRunning) {
+        event->ignore();
+        QTimer::singleShot(50ms, this, [this]() {
+            close();
+        });
         return;
     }
 
@@ -6769,6 +6834,7 @@ void mudlet::slot_showMapperDialog()
     // Create a new docked mapper widget for this profile in the main window
     auto newMapDockWidget = new QDockWidget(tr("Map - %1").arg(profileName), this);
     newMapDockWidget->setObjectName(qsl("dockMap_%1_main").arg(profileName));
+    newMapDockWidget->setAttribute(Qt::WA_ShowWithoutActivating);
 
     // Store the host's default mapper temporarily so we can restore it later
     QPointer<dlgMapper> hostMapper = pMap->mapper();
@@ -7438,7 +7504,6 @@ void mudlet::connectFromGameLink(const QString& uri)
     if (Host* pHost = mHostManager.getHost(profileName)) {
         if (pHost->mTelnet.getConnectionState() == QAbstractSocket::UnconnectedState) {
             pHost->mUseTlsThisSession = uriData->useTls;
-            // The address asked about: connectToServer() can save one the open profile is not using
             pHost->mTelnet.connectIt(uriData->host, uriData->port);
         }
     } else {
@@ -7619,12 +7684,14 @@ void mudlet::slot_muteSet(const bool apiNotGame, const bool muted)
         toolbarAction->setText(muted ? tr("Unmute sounds from the game (MCMP, MSP)") : tr("Mute sounds from the game (MCMP, MSP)"));
     }
 
-    // Action text is what menus and screen readers read; the button stays "Sound" and its glyph shows the state
+    // Action text is what menus read; the button's accessible name follows the action while its caption stays "Sound".
     const bool isMediaMuted = mHostManager.media().allMuted();
     mpActionMuteMedia->setText(isMediaMuted ? tr("Unmute all media") : tr("Mute all media"));
     mpActionMuteMedia->setChecked(isMediaMuted);
     dactionMuteMedia->setChecked(isMediaMuted);
     mpButtonMute->setChecked(isMediaMuted);
+    //: Accessible name for the main toolbar button that mutes and unmutes all media
+    mpButtonMute->setAccessibleName(isMediaMuted ? tr("Unmute all media") : tr("Mute all media"));
     mpButtonMute->setEnabled(true);
 
     // Notify when all media is muted or all media is unmuted. Helps if the shortcut is hit accidentally.
@@ -7694,6 +7761,10 @@ void mudlet::slot_compactInputLine(const bool state)
 
 mudlet::~mudlet()
 {
+    // A profile's sysExitEvent below can pump the event loop during teardown.
+    disconnect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &mudlet::queueSystemAppearanceUpdate);
+    mPendingSystemColorScheme = Qt::ColorScheme::Unknown;
+
 #ifdef INCLUDE_MCPSERVER
     // Stop taking requests before the rest of the teardown runs. ~TMCPServer does this too,
     // but only once this destructor body has finished.
@@ -7912,7 +7983,9 @@ void mudlet::synchronizeToolBarVisibility(bool visible)
 
 void mudlet::slot_showTabContextMenu(const QPoint& position)
 {
-    QMenu contextMenu(this);
+    // On the heap: a script can destroy this window while the menu is open
+    auto* contextMenu = new QMenu(this);
+    contextMenu->setAttribute(Qt::WA_DeleteOnClose);
 
     // Find which tab was right-clicked
     int tabIndex = -1;
@@ -7930,18 +8003,18 @@ void mudlet::slot_showTabContextMenu(const QPoint& position)
         const QString profileName = mpTabBar->tabData(tabIndex).toString();
 
         //: This is an item in the context menu shown when right-clicking a tab in Mudlet's main window. %1 is the name of the profile.
-        QAction* detachTabAction = new QAction(tr("Detach Tab \"%1\"").arg(addonLabel(profileName)), &contextMenu);
+        QAction* detachTabAction = new QAction(tr("Detach Tab \"%1\"").arg(addonLabel(profileName)), contextMenu);
         detachTabAction->setIcon(QIcon(":/icons/window-new.png"));
         connect(detachTabAction, &QAction::triggered, this, [this, tabIndex]() {
             detachTab(tabIndex, std::nullopt);
         });
 
-        contextMenu.addAction(detachTabAction);
-        contextMenu.addSeparator();
+        contextMenu->addAction(detachTabAction);
+        contextMenu->addSeparator();
     }
 
     //: Toggle action in the tab bar context menu to show/hide the main toolbar
-    QAction* toggleToolbarAction = new QAction(tr("Main Toolbar"), &contextMenu);
+    QAction* toggleToolbarAction = new QAction(tr("Main Toolbar"), contextMenu);
     toggleToolbarAction->setCheckable(true);
     toggleToolbarAction->setChecked(mpMainToolBar->isVisible());
     if (mpMainToolBar->isVisible() && !canHideToolBar()) {
@@ -7949,21 +8022,21 @@ void mudlet::slot_showTabContextMenu(const QPoint& position)
     }
     connect(toggleToolbarAction, &QAction::triggered, this, &mudlet::slot_toolbarToggleActionTriggered);
 
-    contextMenu.addAction(toggleToolbarAction);
+    contextMenu->addAction(toggleToolbarAction);
 
     // Add connection indicator toggle
-    QAction* connectionIndicatorToggleAction = new QAction(tr("Show Connection Indicators on Tabs"), &contextMenu);
+    QAction* connectionIndicatorToggleAction = new QAction(tr("Show Connection Indicators on Tabs"), contextMenu);
     connectionIndicatorToggleAction->setCheckable(true);
     connectionIndicatorToggleAction->setChecked(showTabConnectionIndicators());
     connect(connectionIndicatorToggleAction, &QAction::triggered, this, [this](bool checked) {
         setShowTabConnectionIndicators(checked);
     });
-    contextMenu.addAction(connectionIndicatorToggleAction);
+    contextMenu->addAction(connectionIndicatorToggleAction);
 
-    contextMenu.addSeparator();
+    contextMenu->addSeparator();
 
     // Show the context menu at the global position
-    contextMenu.exec(mpTabBar->mapToGlobal(position));
+    contextMenu->popup(mpTabBar->mapToGlobal(position));
 }
 
 void mudlet::slot_replayStarted()
@@ -8428,30 +8501,27 @@ void mudlet::slot_reportIssue()
     QDesktopServices::openUrl(QUrl(qsl("https://github.com/Mudlet/Mudlet/issues/new")));
 }
 
-void mudlet::slot_updateAvailable(const int updateCount)
+// No count: GitHub keeps only the newest PTB and Sparkle reports none, so it would be wrong there
+void mudlet::slot_updateAvailable()
 {
     /*:
     This is the tooltip text for the 'About' Mudlet main toolbar button when it has been changed by adding a menu which now contains the original 'About Mudlet' action
     and a new one to access the manual update process
     */
     QMenu* pUpdateMenu = replaceAboutWithUpdateButton(tr("<p>About Mudlet</p>"
-                                                         "<p><i>%n update(s) is/are now available!</i><p>",
-                                                         // Intentional comment
-                                                         nullptr,
-                                                         updateCount));
-    // We can then add in the new item to give access the update(s)
-    //: Review update(s) menu item, %n is the count of how many updates are available
-    auto pActionReview = pUpdateMenu->addAction(tr("Review %n update(s)...", nullptr, updateCount), this, &mudlet::slot_manualUpdateCheck);
-    //: Tool-tip for review update(s) menu item, given that the count of how many updates are available is already shown in the menu, the %n parameter that is that number need not be used here
-    pActionReview->setToolTip(utils::richText(tr("Review the update(s) available...", nullptr, updateCount)));
+                                                         "<p><i>An update is now available!</i></p>"));
+    //: Menu item that opens the update dialog, shown when a newer version of Mudlet is available
+    auto pActionReview = pUpdateMenu->addAction(tr("Review update..."), this, &mudlet::slot_manualUpdateCheck);
+    //: Tool-tip for the menu item that opens the update dialog, shown when a newer version of Mudlet is available
+    pActionReview->setToolTip(utils::richText(tr("See what is new and install the update")));
 
     // The feed still lists an update that has been installed but not yet
     // restarted into, so later checks must not hide the restart prompt:
     if (mUpdateInstalled) {
         return;
     }
-    //: Review update(s) menu item, %n is the count of how many updates are available
-    dactionUpdate->setText(tr("Review %n update(s)...", nullptr, updateCount));
+    //: Menu item that opens the update dialog, shown when a newer version of Mudlet is available
+    dactionUpdate->setText(tr("Review update..."));
 }
 
 void mudlet::slot_updateInstalled()
@@ -8494,8 +8564,7 @@ Host* mudlet::loadProfile(const QString& profile_name, const bool playOnline, co
     if (pHost) {
         if (playOnline) {
             // Session-only TLS belongs to the game a link or a secure port offer last dialled, which may not be the saved one
-            const auto dialled = pHost->mTelnet.getConnectionInfo();
-            if (std::get<0>(dialled).compare(pHost->getUrl(), Qt::CaseInsensitive) != 0 || std::get<1>(dialled) != pHost->getPort()) {
+            if (!pHost->mTelnet.dialledProfilesGame()) {
                 pHost->mUseTlsThisSession = false;
             }
             pHost->mTelnet.connectIt(pHost->getUrl(), pHost->getPort());
@@ -8891,10 +8960,54 @@ void mudlet::setAppearance(const enums::Appearance state, const bool& loading)
     // Only read the scheme after the override above has been replaced -
     // before that, colorScheme() still reports the previous explicit
     // choice, so systemSetting would inherit it instead of the OS setting.
-    MudletApp::setDarkMode(state == enums::Appearance::dark || (state == enums::Appearance::systemSetting && QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark));
+    const bool dark = state == enums::Appearance::dark || (state == enums::Appearance::systemSetting && QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark);
+    // The preference change already accounts for the current Qt scheme.
+    mPendingSystemColorScheme = Qt::ColorScheme::Unknown;
+    applyAppearance(state, dark);
+}
+
+void mudlet::queueSystemAppearanceUpdate(Qt::ColorScheme scheme)
+{
+    if (mAppearance != enums::Appearance::systemSetting || mIsGoingDown) {
+        return;
+    }
+
+    // GNOME reports no preference, not light, when its dark style is switched off
+    if (scheme == Qt::ColorScheme::Unknown) {
+        scheme = Qt::ColorScheme::Light;
+    }
+
+    mPendingSystemColorScheme = scheme;
+    if (mSystemAppearanceUpdateQueued || (scheme == Qt::ColorScheme::Dark) == MudletApp::darkMode()) {
+        return;
+    }
+
+    // Qt still has the old palette when it emits colorSchemeChanged.
+    mSystemAppearanceUpdateQueued = true;
+    QMetaObject::invokeMethod(
+            this,
+            [this]() {
+                mSystemAppearanceUpdateQueued = false;
+                const auto pendingScheme = std::exchange(mPendingSystemColorScheme, Qt::ColorScheme::Unknown);
+                if (mAppearance != enums::Appearance::systemSetting || mIsGoingDown || pendingScheme == Qt::ColorScheme::Unknown) {
+                    return;
+                }
+
+                // Qt may have repolished widgets in an intermediate palette, even if the scheme has already flipped back.
+                applyAppearance(enums::Appearance::systemSetting, pendingScheme == Qt::ColorScheme::Dark);
+            },
+            Qt::QueuedConnection);
+}
+
+void mudlet::applyAppearance(const enums::Appearance state, bool dark)
+{
+#if defined(Q_OS_MACOS)
+    const bool schemeChanged = MudletApp::darkMode() != dark;
+#endif
+    MudletApp::setDarkMode(dark);
 
     if (needsCustomDarkTheme()) {
-        if (MudletApp::darkMode()) {
+        if (dark) {
             // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
             qApp->setStyle(new DarkTheme);
         } else {
@@ -8913,12 +9026,24 @@ void mudlet::setAppearance(const enums::Appearance state, const bool& loading)
         qApp->setStyle(new MudletProxyStyle(mDefaultStyle));
     }
 
+#if defined(Q_OS_MACOS)
+    if (schemeChanged) {
+        TConsole::refreshNativeScrollBarAppearance();
+    }
+#endif
     refreshTabBarsAfterStyleChange();
 
     mHostManager.changeAllHostColour(getActiveHost());
     restyleToolBarIcons();
     mAppearance = state;
     emit signal_appearanceChanged(state);
+
+    // Preferences can save a pending choice and pair themes while handling the signal.
+    for (const auto& pHost : mHostManager.hostList()) {
+        if (const auto* pDialogs = HostDialogs::find(pHost.data()); pDialogs && pDialogs->mpEditorDialog) {
+            pDialogs->mpEditorDialog->refreshEditorTheme();
+        }
+    }
 }
 
 void mudlet::setAppStyleSheet(const QString& styleSheet)
@@ -8931,8 +9056,8 @@ void mudlet::setAppStyleSheet(const QString& styleSheet)
     emit signal_appStyleSheetChanged();
 }
 
-// The application style object is replaced in two places - setAppearance()
-// and Lua's setAppStyleSheet() - and the tab bars miss the StyleChange
+// Applying an appearance and Lua's setAppStyleSheet() can replace the
+// application style object, and the tab bars miss the StyleChange
 // broadcast both times (see TTabBar::refreshAfterApplicationStyleChange()).
 void mudlet::refreshTabBarsAfterStyleChange()
 {
@@ -9112,6 +9237,7 @@ void mudlet::activateProfile(Host* pHost)
     updateMainWindowTitle();
 
     dactionInputLine->setChecked(mpCurrentActiveHost->getCompactInputLine());
+    syncTimeStampAction();
 
     updateDiscordNamedIcon();
 

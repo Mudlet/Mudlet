@@ -333,11 +333,15 @@ void TDetachedWindow::createMenus()
     toolboxMenu->addAction(mpMenuScriptEditorAction);
 
     //: This is an item in the "Toolbox" menu in the menubar of a detached Mudlet window. Its "&" letter must differ from the other items in that menu, "Package exporter" among them.
-    auto showErrorsAction = new QAction(tr("Show &errors"), this);
+    mpMenuShowErrorsAction = new QAction(tr("Show &errors"), this);
     //: This explains the "Show errors" item in the "Toolbox" menu in the menubar of a detached Mudlet window.
-    showErrorsAction->setStatusTip(tr("Show errors from scripts that you have running"));
-    connect(showErrorsAction, &QAction::triggered, this, &TDetachedWindow::slot_showEditorDialog);
-    toolboxMenu->addAction(showErrorsAction);
+    mpMenuShowErrorsAction->setStatusTip(tr("Show errors from scripts that you have running"));
+    connect(mpMenuShowErrorsAction, &QAction::triggered, this, [this]() {
+        showScriptEditorDialog([](dlgTriggerEditor* pEditor) {
+            pEditor->mpErrorConsole->setVisible(true);
+        });
+    });
+    toolboxMenu->addAction(mpMenuShowErrorsAction);
 
     //: This is an item in the "Toolbox" menu in the menubar of a detached Mudlet window. Its "&" letter must differ from the other items in that menu, "Module manager" among them.
     mpMenuShowMapAction = new QAction(tr("Show &map"), this);
@@ -438,6 +442,10 @@ void TDetachedWindow::createMenus()
     mpMenuToggleTimeStampAction = new QAction(tr("&Timestamps"), this);
     //: This explains the "Timestamps" item in the "Options" menu in the menubar of a detached Mudlet window.
     mpMenuToggleTimeStampAction->setStatusTip(tr("Toggle time stamps on the main console."));
+    mpMenuToggleTimeStampAction->setCheckable(true);
+    mpMenuToggleTimeStampAction->setObjectName(qsl("menuToggleTimeStamps"));
+    // A script, the console button or the shortcut can change it, so the checkmark is read when the menu opens
+    connect(optionsMenu, &QMenu::aboutToShow, this, &TDetachedWindow::syncTimeStampAction);
     connect(mpMenuToggleTimeStampAction, &QAction::triggered, this, &TDetachedWindow::slot_toggleTimeStamp);
     optionsMenu->addAction(mpMenuToggleTimeStampAction);
 
@@ -799,39 +807,41 @@ void TDetachedWindow::showTabContextMenu(const QPoint& position)
 
     QString profileName = mpTabBar->tabData(tabIndex).toString();
 
-    QMenu contextMenu(this);
+    // On the heap: a script can destroy this window while the menu is open
+    auto* contextMenu = new QMenu(this);
+    contextMenu->setAttribute(Qt::WA_DeleteOnClose);
 
-    auto reattachAction = contextMenu.addAction(QIcon(qsl(":/icons/view-restore.png")),
-                                                //: This is an item in the context menu when clicked on a detached tab, and %1 is the name of the profile.
-                                                tr("Reattach '%1' to Main Window").arg(menuItemSafe(profileName)));
+    auto reattachAction = contextMenu->addAction(QIcon(qsl(":/icons/view-restore.png")),
+                                                 //: This is an item in the context menu when clicked on a detached tab, and %1 is the name of the profile.
+                                                 tr("Reattach '%1' to Main Window").arg(menuItemSafe(profileName)));
     connect(reattachAction, &QAction::triggered, [this, profileName] {
         // Switch to this profile first, then reattach
         switchToProfile(profileName);
         onReattachAction();
     });
 
-    contextMenu.addSeparator();
+    contextMenu->addSeparator();
 
-    auto closeTabAction = contextMenu.addAction(QIcon(qsl(":/icons/profile-close.png")),
-                                                //: This is an item in the context menu when clicked on a detached tab, and %1 is the name of the profile.
-                                                tr("Close Profile '%1'").arg(menuItemSafe(profileName)));
+    auto closeTabAction = contextMenu->addAction(QIcon(qsl(":/icons/profile-close.png")),
+                                                 //: This is an item in the context menu when clicked on a detached tab, and %1 is the name of the profile.
+                                                 tr("Close Profile '%1'").arg(menuItemSafe(profileName)));
     connect(closeTabAction, &QAction::triggered, [this, tabIndex] {
         closeProfileByIndex(tabIndex);
     });
 
     if (mProfileConsoleMap.size() > 1) {
-        contextMenu.addSeparator();
+        contextMenu->addSeparator();
 
-        auto closeWindowAction = contextMenu.addAction(QIcon(qsl(":/icons/dialog-close.png")),
-                                                       //: This is an item in the context menu when clicked on a detached tab.
-                                                       tr("Close Window (All Profiles)"));
+        auto closeWindowAction = contextMenu->addAction(QIcon(qsl(":/icons/dialog-close.png")),
+                                                        //: This is an item in the context menu when clicked on a detached tab.
+                                                        tr("Close Window (All Profiles)"));
         connect(closeWindowAction, &QAction::triggered, this, &QWidget::close);
     }
 
-    contextMenu.addSeparator();
+    contextMenu->addSeparator();
 
     //: This is a checkable toggle item in the context menu shown when right-clicking a tab in a detached window, to show or hide the toolbar. It appears with a checkmark when the toolbar is visible.
-    auto toolbarToggleAction = contextMenu.addAction(tr("Main Toolbar"));
+    auto toolbarToggleAction = contextMenu->addAction(tr("Main Toolbar"));
     toolbarToggleAction->setCheckable(true);
     toolbarToggleAction->setChecked(mpToolBar && mpToolBar->isVisible());
     // Disabled when hiding would cause lockout (menu bar also never shown)
@@ -842,7 +852,7 @@ void TDetachedWindow::showTabContextMenu(const QPoint& position)
 
     // Add connection indicator toggle
     //: This is an item in the context menu when clicked on a detached tab.
-    auto connectionIndicatorToggleAction = contextMenu.addAction(tr("Show Connection Indicators on Tabs"));
+    auto connectionIndicatorToggleAction = contextMenu->addAction(tr("Show Connection Indicators on Tabs"));
     connectionIndicatorToggleAction->setCheckable(true);
     if (auto pMudlet = mudlet::self()) {
         connectionIndicatorToggleAction->setChecked(pMudlet->showTabConnectionIndicators());
@@ -853,7 +863,7 @@ void TDetachedWindow::showTabContextMenu(const QPoint& position)
         connectionIndicatorToggleAction->setVisible(false);
     }
 
-    contextMenu.exec(mpTabBar->mapToGlobal(position));
+    contextMenu->popup(mpTabBar->mapToGlobal(position));
 }
 
 void TDetachedWindow::saveWindowGeometry()
@@ -1323,6 +1333,19 @@ void TDetachedWindow::updateMenuShortcuts()
 #endif
 }
 
+void TDetachedWindow::updateShowErrorsAction()
+{
+    if (!mpMenuShowErrorsAction) {
+        return;
+    }
+    auto* pHostManager = HostManager::self();
+    const Host* pHost = pHostManager && !mCurrentProfileName.isEmpty() ? pHostManager->getHost(mCurrentProfileName) : nullptr;
+    const int count = pHost ? pHost->unreadErrorCount() : 0;
+    const QString showErrors = tr("Show &errors");
+    //: The "Show errors" item in the "Toolbox" menu of a detached Mudlet window while the profile's scripts have had errors the player has not seen yet; %1 is "Show &errors"
+    mpMenuShowErrorsAction->setText(count > 0 ? tr("%1 (%n new)", nullptr, count).arg(showErrors) : showErrors);
+}
+
 void TDetachedWindow::updateToolBarActions()
 {
     Host* pHost = nullptr;
@@ -1333,6 +1356,7 @@ void TDetachedWindow::updateToolBarActions()
     }
 
     bool hasActiveProfile = (pHost != nullptr);
+    updateShowErrorsAction();
 
     // Enable/disable actions based on profile state
     mpActionTriggers->setEnabled(hasActiveProfile);
@@ -1752,10 +1776,12 @@ void TDetachedWindow::slot_showDetachedToolBarContextMenu(const QPoint& position
         return;
     }
 
-    QMenu menu(this);
+    // On the heap: a script can destroy this window while the menu is open
+    auto* menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
 
     //: This is a checkable toggle item in the context menu shown when right-clicking the toolbar in a detached window, to show or hide the toolbar. It appears with a checkmark when the toolbar is visible.
-    QAction* toolbarToggleAction = menu.addAction(tr("Main Toolbar"));
+    QAction* toolbarToggleAction = menu->addAction(tr("Main Toolbar"));
     toolbarToggleAction->setCheckable(true);
     toolbarToggleAction->setChecked(mpToolBar->isVisible());
     // Disabled when hiding would cause lockout (menu bar also never shown)
@@ -1765,7 +1791,7 @@ void TDetachedWindow::slot_showDetachedToolBarContextMenu(const QPoint& position
     connect(toolbarToggleAction, &QAction::triggered, this, &TDetachedWindow::slot_toggleToolBarVisibility);
 
     // Show the context menu at the clicked position
-    menu.exec(mpToolBar->mapToGlobal(position));
+    menu->popup(mpToolBar->mapToGlobal(position));
 }
 
 void TDetachedWindow::setToolBarVisibility(bool visible)
@@ -2897,6 +2923,7 @@ void TDetachedWindow::slot_showMapperDialog()
     //: This is to create a new docked mapper widget for a profile in a detached Mudlet window. %1 is the name of the profile.
     auto newMapDockWidget = new QDockWidget(tr("Map - %1").arg(mCurrentProfileName), this);
     newMapDockWidget->setObjectName(qsl("dockMap_%1_detached").arg(mCurrentProfileName));
+    newMapDockWidget->setAttribute(Qt::WA_ShowWithoutActivating);
 
     // Store the main window's mapper temporarily so we can restore it later
     QPointer<dlgMapper> mainMapper = pMap->mapper();
@@ -3211,6 +3238,8 @@ void TDetachedWindow::showMuteState()
     for (QAction* pAction : {mpMenuMuteMediaAction, mpActionMuteMedia}) {
         pAction->setChecked(allMuted);
     }
+    //: Accessible name for the main toolbar button that mutes and unmutes all media
+    mpButtonMute->setAccessibleName(allMuted ? mudlet::tr("Unmute all media") : mudlet::tr("Mute all media"));
     for (QAction* pAction : {mpMenuMuteAPIAction, mpActionMuteAPI}) {
         pAction->setChecked(media->apiMuted());
     }
@@ -3500,6 +3529,15 @@ void TDetachedWindow::slot_toggleTimeStamp()
     withCurrentProfileActive([this]() {
         mudlet::self()->slot_toggleTimeStamp();
     });
+    syncTimeStampAction();
+    // The main window's item was set while this profile stood in for its active one
+    mudlet::self()->syncTimeStampAction();
+}
+
+void TDetachedWindow::syncTimeStampAction()
+{
+    Host* pHost = HostManager::self() ? HostManager::self()->getHost(mCurrentProfileName) : nullptr;
+    mpMenuToggleTimeStampAction->setChecked(pHost && pHost->mainConsoleView() && pHost->mainConsoleView()->showTimeStamps());
 }
 
 void TDetachedWindow::slot_toggleMultiView()

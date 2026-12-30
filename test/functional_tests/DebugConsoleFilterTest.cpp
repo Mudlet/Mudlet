@@ -19,6 +19,7 @@
 
 #include <QtTest/QtTest>
 
+#include <QAccessible>
 #include <QClipboard>
 #include <QLineEdit>
 
@@ -32,6 +33,7 @@
 #include "MudletApp.h"
 #include "PortableModeTestHelper.h"
 #include "ProfileTestHelper.h"
+#include "TAccessibleTextEdit.h"
 #include "TBuffer.h"
 #include "TConsole.h"
 #include "TDebug.h"
@@ -1032,6 +1034,84 @@ private slots:
         QVERIFY2(host->caretEnabled(), "leaving the debug pane turned off the profile's caret mode");
     }
 
+    // #7525: a screen reader user reaches the debug window's text with Tab and can leave it the same way
+    void test_tabReachesAndLeavesTheDebugPane()
+    {
+        startDebuggingProfile();
+        auto* pane = mudlet::smpDebugConsole->mUpperPane;
+        QVERIFY2(pane->focusPolicy() & Qt::TabFocus, "the debug pane is left out of the Tab order");
+        QVERIFY2(showDebugWindow(), "the debug window never became active");
+
+        auto* textFilter = mudlet::smpDebugFilterBar->findChild<QLineEdit*>();
+        QVERIFY2(textFilter, "the filter bar has no text box to start tabbing from");
+        textFilter->setFocus(Qt::OtherFocusReason);
+        QTRY_VERIFY2(textFilter->hasFocus(), "the filter bar's text box would not take the focus");
+        for (int presses = 0; presses < 50 && !pane->hasFocus() && QApplication::focusWidget(); ++presses) {
+            QTest::keyClick(QApplication::focusWidget(), Qt::Key_Tab);
+        }
+        QVERIFY2(pane->hasFocus(), "Tab never reached the debug pane");
+
+        QTest::keyClick(pane, Qt::Key_Tab);
+        QVERIFY2(!pane->hasFocus(), "Tab could not leave the debug pane");
+    }
+
+    // #7525: the arrow keys read the debug window's text by itself, with the profile's caret mode left off
+    void test_arrowKeysMoveThroughTheDebugPaneWithoutCaretMode()
+    {
+        QAccessible::installFactory(TAccessibleTextEdit::textEditFactory);
+        auto* host = startDebuggingProfile();
+        QVERIFY2(!host->caretEnabled(), "the profile started in caret mode");
+        auto* console = mudlet::smpDebugConsole.data();
+        console->print(qsl("qzxfirst\nqzxsecond\nqzxthird\n"));
+        auto* pane = console->mUpperPane;
+        QVERIFY2(showDebugWindow(), "the debug window never became active");
+
+        pane->setFocus(Qt::TabFocusReason);
+        QTRY_VERIFY2(pane->hasFocus(), "the debug pane would not take the focus");
+        const int lastLine = lineHolding(qsl("qzxthird"));
+        QVERIFY2(lastLine > 0, "the printed lines never reached the debug console");
+        QCOMPARE(pane->mCaretLine, lastLine);
+
+        QTest::keyClick(pane, Qt::Key_Up);
+        QCOMPARE(pane->mCaretLine, lastLine - 1);
+        QTest::keyClick(pane, Qt::Key_Right);
+        QCOMPARE(pane->mCaretColumn, 1);
+
+        QAccessibleInterface* iface = QAccessible::queryAccessibleInterface(pane);
+        QVERIFY2(iface && iface->textInterface(), "the debug pane offers a screen reader no text to read");
+        auto* ti = iface->textInterface();
+        int start = 0;
+        int end = 0;
+        const QString line = ti->textAtOffset(ti->cursorPosition(), QAccessible::LineBoundary, &start, &end);
+        QVERIFY2(line.contains(qsl("qzxsecond")), qPrintable(qsl("a screen reader would read '%1' at the caret rather than the line it moved to").arg(line)));
+        QCOMPARE(ti->cursorPosition() - start, 1);
+
+        QVERIFY2(!host->caretEnabled(), "reading the debug pane turned on the profile's caret mode");
+    }
+
+    // A click is mapped onto the view as it stands, so taking the focus by mouse must not scroll it to the caret
+    void test_clickingIntoTheDebugPaneLeavesItsScrollAlone()
+    {
+        startDebuggingProfile();
+        auto* console = mudlet::smpDebugConsole.data();
+        for (int i = 0; i < 200; ++i) {
+            console->print(qsl("qzxline %1\n").arg(i));
+        }
+        auto* pane = console->mUpperPane;
+        QVERIFY2(showDebugWindow(), "the debug window never became active");
+        auto* textFilter = mudlet::smpDebugFilterBar->findChild<QLineEdit*>();
+        QVERIFY2(textFilter, "the filter bar has no text box to hold the focus");
+        textFilter->setFocus(Qt::OtherFocusReason);
+        QTRY_VERIFY2(textFilter->hasFocus(), "the filter bar's text box would not take the focus");
+        pane->scrollTo(80);
+        const int topLine = pane->imageTopLine();
+
+        QTest::mouseClick(pane, Qt::LeftButton, Qt::NoModifier, pane->rect().center());
+        QTRY_VERIFY2(pane->hasFocus(), "clicking the debug pane did not give it the focus");
+
+        QCOMPARE(pane->imageTopLine(), topLine);
+    }
+
     // Windows and Linux only: nothing grabs the keyboard for caret mode elsewhere
     void test_aDebugPaneMenuClosingLeavesTheKeyboardGrabAlone()
     {
@@ -1107,6 +1187,24 @@ private:
     }
 
     bool debugBufferContains(const QString& needle) { return joinedDebugBuffer().contains(needle); }
+
+    bool showDebugWindow()
+    {
+        mudlet::smpDebugArea->show();
+        mudlet::smpDebugArea->activateWindow();
+        return QTest::qWaitForWindowActive(mudlet::smpDebugArea);
+    }
+
+    int lineHolding(const QString& needle)
+    {
+        auto* console = mudlet::smpDebugConsole.data();
+        for (int i = 0; i <= console->buffer.getLastLineNumber(); ++i) {
+            if (console->buffer.line(i).contains(needle)) {
+                return i;
+            }
+        }
+        return -1;
+    }
 
     // The filter bar's profile menu is the one whose entries carry a "[A] "
     // style identifier; the category menu's do not.

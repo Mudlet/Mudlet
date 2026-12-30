@@ -34,8 +34,8 @@
 #include <QtEvents>
 #include <QToolTip>
 
-// Qt works a table's box out from its member rows alone, so a kept table none of whose member rows is ticked - one
-// of functions, say - would show as not kept while a profile save still writes it; its box carries a dash instead
+// A save still writes a kept table whose member rows are all unticked, so its box carries a dash rather than the
+// empty box those rows would give it
 class TTreeWidget::VariableRow : public QTreeWidgetItem
 {
 public:
@@ -48,19 +48,72 @@ public:
 
     QVariant data(const int column, const int role) const override
     {
-        if (role != Qt::CheckStateRole || column != 0 || !mSaveWritesIt || !childCount()) {
+        if (role != Qt::CheckStateRole || column != 0 || !childCount()) {
             return QTreeWidgetItem::data(column, role);
         }
-        const QVariant state = QTreeWidgetItem::data(column, role);
+        const QVariant state = membersCheckState();
         const auto* pTree = static_cast<const TTreeWidget*>(treeWidget());
-        if ((pTree && !pTree->mKeptTablesDashed) || !state.isValid() || state.toInt() != Qt::Unchecked) {
+        if (!mSaveWritesIt || (pTree && !pTree->mKeptTablesDashed) || !state.isValid() || state.toInt() != Qt::Unchecked) {
             return state;
         }
         return static_cast<int>(Qt::PartiallyChecked);
     }
 
+    void setData(const int column, const int role, const QVariant& value) override
+    {
+        if (role == Qt::CheckStateRole && column == 0) {
+            mOwnCheckState = value;
+        }
+        QTreeWidgetItem::setData(column, role, value);
+    }
+
     // Not a data role: setting one emits itemChanged, and slot_variableChanged() handles that as a click on the box
     bool mSaveWritesIt = false;
+
+private:
+    // Qt's own reckoning counts every member row, so a function's row, which no save writes and which has no box,
+    // would keep a table holding one from ever reading ticked; and it gives no state at all if one row has none
+    QVariant membersCheckState() const
+    {
+        if (!(flags() & Qt::ItemIsAutoTristate)) {
+            return QTreeWidgetItem::data(0, Qt::CheckStateRole);
+        }
+        bool anyChecked = false;
+        bool anyUnchecked = false;
+        for (int i = 0; i < childCount(); ++i) {
+            const QTreeWidgetItem* pMember = child(i);
+            if (!(pMember->flags() & Qt::ItemIsUserCheckable)) {
+                continue;
+            }
+            const QVariant memberState = pMember->data(0, Qt::CheckStateRole);
+            if (!memberState.isValid()) {
+                return {};
+            }
+            switch (static_cast<Qt::CheckState>(memberState.toInt())) {
+            case Qt::Checked:
+                anyChecked = true;
+                break;
+            case Qt::Unchecked:
+                anyUnchecked = true;
+                break;
+            default:
+                return static_cast<int>(Qt::PartiallyChecked);
+            }
+            if (anyChecked && anyUnchecked) {
+                return static_cast<int>(Qt::PartiallyChecked);
+            }
+        }
+        if (anyChecked) {
+            return static_cast<int>(Qt::Checked);
+        }
+        if (anyUnchecked) {
+            return static_cast<int>(Qt::Unchecked);
+        }
+        // Only rows no save writes under it, so the table's box is its own
+        return mOwnCheckState;
+    }
+
+    QVariant mOwnCheckState;
 };
 
 TTreeWidget::TTreeWidget(QWidget* pW)
@@ -104,6 +157,11 @@ void TTreeWidget::setTreeType(TreeType type)
         setDropIndicatorShown(false);
         viewport()->setAcceptDrops(false);
     }
+}
+
+void TTreeWidget::setMoveGuard(std::function<QString(QTreeWidgetItem* pItem, QTreeWidgetItem* pNewParent)> guard)
+{
+    mMoveGuard = std::move(guard);
 }
 
 void TTreeWidget::setHost(Host* pH)
@@ -312,6 +370,13 @@ void TTreeWidget::dropEvent(QDropEvent* event)
             return;
         }
     }
+    if (const QString refusal = moveRefusal(event->position().toPoint()); !refusal.isEmpty()) {
+        event->setDropAction(Qt::IgnoreAction);
+        event->ignore();
+        mIsDropAction = false;
+        QToolTip::showText(QCursor::pos(), refusal, this);
+        return;
+    }
     mIsDropAction = true;
     QTreeWidget::dropEvent(event);
 
@@ -329,6 +394,40 @@ void TTreeWidget::beginInsertRows(const QModelIndex& parent, int first, int last
 void TTreeWidget::dragMoveEvent(QDragMoveEvent* e)
 {
     QTreeWidget::dragMoveEvent(e);
+    if (!e->isAccepted()) {
+        return;
+    }
+    // Most platforms deliver no drop over a target the drag was refused on, so the reason is shown now
+    if (const QString refusal = moveRefusal(e->position().toPoint()); !refusal.isEmpty()) {
+        e->ignore();
+        QToolTip::showText(QCursor::pos(), refusal, this);
+    } else {
+        QToolTip::hideText();
+    }
+}
+
+// The parent QAbstractItemView would drop onto, which it keeps private and works out only for a real drag
+QTreeWidgetItem* TTreeWidget::dropParent(QTreeWidgetItem* pItem, const QPoint& pos) const
+{
+    const QRect rect = visualItemRect(pItem);
+    const int margin = qBound(2, qRound(qreal(rect.height()) / 5.5), 12);
+    const bool onItem = pos.y() - rect.top() >= margin && rect.bottom() - pos.y() >= margin && (pItem->flags() & Qt::ItemIsDropEnabled);
+    return onItem ? pItem : pItem->parent();
+}
+
+QString TTreeWidget::moveRefusal(const QPoint& pos) const
+{
+    QTreeWidgetItem* pItem = itemAt(pos);
+    if (!mMoveGuard || !pItem) {
+        return {};
+    }
+    QTreeWidgetItem* pNewParent = dropParent(pItem, pos);
+    for (QTreeWidgetItem* pDragged : selectedItems()) {
+        if (QString refusal = mMoveGuard(pDragged, pNewParent); !refusal.isEmpty()) {
+            return refusal;
+        }
+    }
+    return {};
 }
 
 void TTreeWidget::startDrag(Qt::DropActions supportedActions)
@@ -401,8 +500,7 @@ void TTreeWidget::addVariableRows(
         uiDesign::VariableTreeDelegate::setVariableRowData(pItem, child, hidden);
         mVariableForRow.insert(pItem, child);
         cList.append(pItem);
-        // Hidden, not left out: a table's box follows its member rows, so without them
-        // a table of functions could be ticked and saved, then read unticked once they are listed
+        // Hidden, not left out: a table's box follows its member rows, so a hidden member the save writes still counts
         if (leftOut || (!filter.showFunctions && child->getValueType() == LUA_TFUNCTION)) {
             look.rowsToHide.append(pItem);
         }
