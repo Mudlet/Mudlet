@@ -40,6 +40,7 @@ class QComboBox;
 class QDir;
 class QHBoxLayout;
 class QListView;
+class QMenu;
 class QTabBar;
 class QTextDocument;
 class QToolButton;
@@ -104,6 +105,7 @@ class dlgConnectionProfiles : public QDialog, public Ui::connection_profiles
 {
     Q_OBJECT
 
+    friend class ConnectionDialogBadgesAndArtworkTest;
     friend class ConnectionDialogEscapeTest;
     friend class ConnectionDialogKeychainWaitTest;
     friend class ConnectionDialogNewProfileTest;
@@ -150,10 +152,8 @@ public:
     static constexpr int csmGroupCollapsedRole{Qt::UserRole + 25};
     static constexpr int csmIndentedChildRole{Qt::UserRole + 26};
     static constexpr int csmArchivedRole{Qt::UserRole + 27};
-    static constexpr int csmHasNotesRole{Qt::UserRole + 28};
-    static constexpr int csmHasPasswordRole{Qt::UserRole + 29};
-    static constexpr int csmLiveReachStateRole{Qt::UserRole + 30}; // 0 = unknown, 1 = online, -1 = offline
-    static constexpr int csmLiveLatencyMsRole{Qt::UserRole + 31};
+    static constexpr int csmLiveReachStateRole{Qt::UserRole + 28}; // 0 = unknown, 1 = online, -1 = offline
+    static constexpr int csmLiveLatencyMsRole{Qt::UserRole + 29};
 
     enum class RowKind : int {
         Profile = 0,
@@ -340,9 +340,11 @@ private:
     void sortProfileListItems();
     void recordProfileLaunch(const QString& profileName);
     void updateQuickFiltersVisibility();
-    bool profileHasKnownPassword(const QString& profileName) const;
-    void setKnownKeychainPassword(const QString& profileName, bool hasPassword);
-    void refreshProfileFilterFlags(const QString& profileName);
+    void toggleServerGroup(const QString& groupKey);
+    void setAllServerGroupsExpanded(bool expanded);
+    void populateServerGroupContextMenu(QMenu& menu, QListWidgetItem* pGroupHeader);
+    void cancelLiveServerStatusProbes();
+    void updateGroupHeaderLiveStatus();
     void updateInspectorPinButton(const QString& profileName);
     void refreshPersonalNoteLinks(const QString& notesText);
     void updateTabLabels();

@@ -508,11 +508,42 @@ private slots:
         auto* pSearch = pDialog->findChild<QLineEdit*>(qsl("connectionSearchInput"));
         QVERIFY(pTabs && pGroupChip && pSearch);
 
-        // Two MorgenGrauen alts using different alternate hostnames (mg.mud.de & mud.morgengrauen.info)
+        // Two MorgenGrauen alts using different alternate hostnames (mg.mud.de & mud.morgengrauen.info),
+        // three Coffeemud profiles spanning ports 23, 2323, and blank,
+        // two Sundering Shadows alts sharing a prefix across ports 8080 and 4016,
+        // two loopback servers on distinct ports (must stay ungrouped),
+        // and two no-URL profiles (must stay ungrouped).
         const QString alt1 = qsl("MG-Warrior");
         const QString alt2 = qsl("MG-Mage");
-        QVERIFY(QDir().mkpath(MudletApp::getMudletPath(enums::profileHomePath, alt1)));
-        QVERIFY(QDir().mkpath(MudletApp::getMudletPath(enums::profileHomePath, alt2)));
+        const QString cmMaster = qsl("Coffeemud");
+        const QString cmAlt1 = qsl("cfm.Arty");
+        const QString cmAlt2 = qsl("CM Aello");
+        const QString ssAlt1 = qsl("Sundering Shadows Cleric");
+        const QString ssAlt2 = qsl("Sundering Shadows Mage");
+        const QString apoc1 = qsl("Apoc6");
+        const QString apoc2 = qsl("Apoc6 Cleric");
+        const QString apocHost = qsl("Apocalypse6.com");
+        const QString leuNamed = qsl("Lumen Et Umbra");
+        const QString leuHost = qsl("new-leu.leu.it");
+        const QString local1 = qsl("LocalTest4000");
+        const QString local2 = qsl("LocalTest4242");
+        const QString offline1 = qsl("OfflineSoloOne");
+        const QString offline2 = qsl("OfflineSoloTwo");
+        const QStringList created{alt1, alt2, cmMaster, cmAlt1, cmAlt2, ssAlt1, ssAlt2, apoc1, apoc2, apocHost, leuNamed, leuHost, local1, local2, offline1, offline2};
+        const auto cleanup = qScopeGuard([&]() {
+            MudletApp::getQSettings()->remove(qsl("connectionDialogExpandedServers"));
+            MudletApp::getQSettings()->remove(qsl("connectionDialogGroupByServer"));
+            for (const QString& name : created) {
+                QDir(MudletApp::getMudletPath(enums::profileHomePath, name)).removeRecursively();
+            }
+            pDialog->clearAllFilters();
+            pDialog->fillout_form();
+            QCoreApplication::processEvents();
+        });
+
+        for (const QString& name : created) {
+            QVERIFY(QDir().mkpath(MudletApp::getMudletPath(enums::profileHomePath, name)));
+        }
         QVERIFY(MudletApp::writeProfileData(alt1, qsl("url"), qsl("mg.mud.de")).first);
         QVERIFY(MudletApp::writeProfileData(alt1, qsl("port"), qsl("4712")).first);
         QVERIFY(MudletApp::writeProfileData(alt1, qsl("login"), qsl("Balthazar")).first);
@@ -520,33 +551,102 @@ private slots:
         QVERIFY(MudletApp::writeProfileData(alt2, qsl("port"), qsl("4712")).first);
         QVERIFY(MudletApp::writeProfileData(alt2, qsl("login"), qsl("Elara")).first);
 
+        QVERIFY(MudletApp::writeProfileData(cmMaster, qsl("url"), qsl("coffeemud.net")).first);
+        QVERIFY(MudletApp::writeProfileData(cmAlt1, qsl("url"), qsl("coffeemud.net")).first);
+        QVERIFY(MudletApp::writeProfileData(cmAlt1, qsl("port"), qsl("23")).first);
+        QVERIFY(MudletApp::writeProfileData(cmAlt2, qsl("url"), qsl("coffeemud.net")).first);
+        QVERIFY(MudletApp::writeProfileData(cmAlt2, qsl("port"), qsl("2323")).first);
+
+        QVERIFY(MudletApp::writeProfileData(ssAlt1, qsl("url"), qsl("sunderingshadows.com")).first);
+        QVERIFY(MudletApp::writeProfileData(ssAlt1, qsl("port"), qsl("8080")).first);
+        QVERIFY(MudletApp::writeProfileData(ssAlt2, qsl("url"), qsl("sunderingshadows.com")).first);
+        QVERIFY(MudletApp::writeProfileData(ssAlt2, qsl("port"), qsl("4016")).first);
+
+        QVERIFY(MudletApp::writeProfileData(apoc1, qsl("url"), qsl("apocalypse6.com")).first);
+        QVERIFY(MudletApp::writeProfileData(apoc1, qsl("port"), qsl("6000")).first);
+        QVERIFY(MudletApp::writeProfileData(apoc2, qsl("url"), qsl("apocalypse6.com")).first);
+        QVERIFY(MudletApp::writeProfileData(apoc2, qsl("port"), qsl("6000")).first);
+        QVERIFY(MudletApp::writeProfileData(apocHost, qsl("url"), qsl("apocalypse6.com")).first);
+        QVERIFY(MudletApp::writeProfileData(apocHost, qsl("port"), qsl("6000")).first);
+
+        QVERIFY(MudletApp::writeProfileData(leuNamed, qsl("url"), qsl("new-leu.leu.it")).first);
+        QVERIFY(MudletApp::writeProfileData(leuNamed, qsl("port"), qsl("6000")).first);
+        QVERIFY(MudletApp::writeProfileData(leuHost, qsl("url"), qsl("new-leu.leu.it")).first);
+        QVERIFY(MudletApp::writeProfileData(leuHost, qsl("port"), qsl("7000")).first);
+
+        QVERIFY(MudletApp::writeProfileData(local1, qsl("url"), qsl("localhost")).first);
+        QVERIFY(MudletApp::writeProfileData(local1, qsl("port"), qsl("4000")).first);
+        QVERIFY(MudletApp::writeProfileData(local2, qsl("url"), qsl("localhost")).first);
+        QVERIFY(MudletApp::writeProfileData(local2, qsl("port"), qsl("4242")).first);
+
         pTabs->setCurrentIndex(0);
         pDialog->fillout_form();
         QCoreApplication::processEvents();
 
         QVERIFY2(pGroupChip->isVisible(), "Group by server chip should be visible when multiple profiles exist");
-        pGroupChip->setChecked(true);
-        QCoreApplication::processEvents();
+        QVERIFY2(pGroupChip->isChecked(), "Group by server should be enabled by default");
 
-        // Find the canonical MorgenGrauen ServerGroupHeader row
-        QListWidgetItem* pMgHeader = nullptr;
-        for (int i = 0; i < pDialog->listWidget_profiles->count(); ++i) {
-            auto* pItem = pDialog->listWidget_profiles->item(i);
-            if (pItem->data(dlgConnectionProfiles::csmRowKindRole).toInt() == static_cast<int>(dlgConnectionProfiles::RowKind::ServerGroupHeader) && pItem->text() == qsl("MorgenGrauen")) {
-                pMgHeader = pItem;
-                break;
+        auto findHeader = [pDialog](const QString& title) -> QListWidgetItem* {
+            for (int i = 0; i < pDialog->listWidget_profiles->count(); ++i) {
+                auto* pItem = pDialog->listWidget_profiles->item(i);
+                if (pItem->data(dlgConnectionProfiles::csmRowKindRole).toInt() == static_cast<int>(dlgConnectionProfiles::RowKind::ServerGroupHeader) && pItem->text() == title) {
+                    return pItem;
+                }
             }
-        }
+            return nullptr;
+        };
+
+        // Catalog alternate hosts cluster under MorgenGrauen and start collapsed by default
+        QListWidgetItem* pMgHeader = findHeader(qsl("MorgenGrauen"));
         QVERIFY2(pMgHeader, "Alternate hosts mg.mud.de and mud.morgengrauen.info did not cluster under one MorgenGrauen server header");
         QCOMPARE(pMgHeader->data(dlgConnectionProfiles::csmGroupCountRole).toInt(), 2);
+        QVERIFY2(pMgHeader->data(dlgConnectionProfiles::csmGroupCollapsedRole).toBool(), "Server groups should start collapsed by default");
 
         const auto alt1Items = pDialog->findData(*pDialog->listWidget_profiles, alt1, dlgConnectionProfiles::csmNameRole);
         const auto alt2Items = pDialog->findData(*pDialog->listWidget_profiles, alt2, dlgConnectionProfiles::csmNameRole);
         QVERIFY(!alt1Items.isEmpty() && !alt2Items.isEmpty());
         QVERIFY(alt1Items.first()->data(dlgConnectionProfiles::csmIndentedChildRole).toBool());
         QVERIFY(alt2Items.first()->data(dlgConnectionProfiles::csmIndentedChildRole).toBool());
+        QVERIFY(alt1Items.first()->isHidden());
+        QVERIFY(alt2Items.first()->isHidden());
 
-        // Collapse MorgenGrauen group by clicking its header -> children hide
+        // Remote non-catalog hosts merge across ports (23, 2323, blank) and infer clean master titles
+        QListWidgetItem* pCmHeader = findHeader(qsl("Coffeemud"));
+        QVERIFY2(pCmHeader, "coffeemud.net profiles across ports 23, 2323, and blank did not cluster under master 'Coffeemud'");
+        QCOMPARE(pCmHeader->data(dlgConnectionProfiles::csmGroupCountRole).toInt(), 3);
+        QCOMPARE(pCmHeader->data(dlgConnectionProfiles::csmHostRole).toString(), qsl("coffeemud.net"));
+        QVERIFY(pCmHeader->data(dlgConnectionProfiles::csmGroupCollapsedRole).toBool());
+
+        QListWidgetItem* pSsHeader = findHeader(qsl("Sundering Shadows"));
+        QVERIFY2(pSsHeader, "sunderingshadows.com alts did not infer master title 'Sundering Shadows'");
+        QCOMPARE(pSsHeader->data(dlgConnectionProfiles::csmGroupCountRole).toInt(), 2);
+
+        QListWidgetItem* pApocHeader = findHeader(qsl("Apoc6"));
+        QVERIFY2(pApocHeader, "apocalypse6.com alts did not infer master title 'Apoc6'");
+        QCOMPARE(pApocHeader->data(dlgConnectionProfiles::csmGroupCountRole).toInt(), 3);
+
+        QListWidgetItem* pLeuHeader = findHeader(qsl("Lumen Et Umbra"));
+        QVERIFY2(pLeuHeader, "Single human-named profile paired with raw hostname did not infer master title 'Lumen Et Umbra'");
+        QCOMPARE(pLeuHeader->data(dlgConnectionProfiles::csmGroupCountRole).toInt(), 2);
+
+        // Loopback entries on distinct ports and no-URL entries stay ungrouped
+        const auto local1Items = pDialog->findData(*pDialog->listWidget_profiles, local1, dlgConnectionProfiles::csmNameRole);
+        const auto local2Items = pDialog->findData(*pDialog->listWidget_profiles, local2, dlgConnectionProfiles::csmNameRole);
+        const auto offline1Items = pDialog->findData(*pDialog->listWidget_profiles, offline1, dlgConnectionProfiles::csmNameRole);
+        const auto offline2Items = pDialog->findData(*pDialog->listWidget_profiles, offline2, dlgConnectionProfiles::csmNameRole);
+        QVERIFY(!local1Items.isEmpty() && !local2Items.isEmpty() && !offline1Items.isEmpty() && !offline2Items.isEmpty());
+        QVERIFY2(!local1Items.first()->data(dlgConnectionProfiles::csmIndentedChildRole).toBool(), "localhost:4000 must not merge with localhost:4242");
+        QVERIFY2(!local2Items.first()->data(dlgConnectionProfiles::csmIndentedChildRole).toBool(), "localhost:4242 must not merge with localhost:4000");
+        QVERIFY2(!offline1Items.first()->data(dlgConnectionProfiles::csmIndentedChildRole).toBool(), "No-URL profiles must stay standalone");
+        QVERIFY2(!offline2Items.first()->data(dlgConnectionProfiles::csmIndentedChildRole).toBool(), "No-URL profiles must stay standalone");
+
+        // Clicking a collapsed header expands it; clicking again collapses it
+        emit pDialog->listWidget_profiles->itemClicked(pMgHeader);
+        QCoreApplication::processEvents();
+        QVERIFY(!pMgHeader->data(dlgConnectionProfiles::csmGroupCollapsedRole).toBool());
+        QVERIFY(!alt1Items.first()->isHidden());
+        QVERIFY(!alt2Items.first()->isHidden());
+
         emit pDialog->listWidget_profiles->itemClicked(pMgHeader);
         QCoreApplication::processEvents();
         QVERIFY(pMgHeader->data(dlgConnectionProfiles::csmGroupCollapsedRole).toBool());
@@ -560,19 +660,18 @@ private slots:
         QVERIFY(!alt2Items.first()->isHidden());
         QVERIFY(alt1Items.first()->isHidden());
 
-        // Clearing search restores the remembered collapsed state
+        // Searching for the master header title "MorgenGrauen" matches all alts in that group
+        pSearch->setText(qsl("MorgenGrauen"));
+        QCoreApplication::processEvents();
+        QVERIFY(!pMgHeader->isHidden());
+        QVERIFY(!alt1Items.first()->isHidden());
+        QVERIFY(!alt2Items.first()->isHidden());
+
+        // Clearing search restores the collapsed state
         pDialog->clearAllFilters();
         QCoreApplication::processEvents();
         QVERIFY(alt1Items.first()->isHidden());
         QVERIFY(alt2Items.first()->isHidden());
-
-        // Clean up
-        pGroupChip->setChecked(false);
-        MudletApp::getQSettings()->remove(qsl("connectionDialogCollapsedServers"));
-        QDir(MudletApp::getMudletPath(enums::profileHomePath, alt1)).removeRecursively();
-        QDir(MudletApp::getMudletPath(enums::profileHomePath, alt2)).removeRecursively();
-        pDialog->fillout_form();
-        QCoreApplication::processEvents();
     }
 
     void test_discoverCatalogFacetFiltersComposeAndReset()
@@ -1763,11 +1862,11 @@ private slots:
             pTabs->setCurrentIndex(0);
             QCoreApplication::processEvents();
 
-            auto* pNotesChip = pDialog->findChild<QToolButton*>(qsl("connectionFilterNotesChip"));
-            auto* pPassChip = pDialog->findChild<QToolButton*>(qsl("connectionFilterPasswordChip"));
             auto* pWeekChip = pDialog->findChild<QToolButton*>(qsl("connectionFilterRecentWeekChip"));
             auto* pLiveChip = pDialog->findChild<QToolButton*>(qsl("connectionLiveStatusChip"));
-            QVERIFY(pNotesChip && pPassChip && pWeekChip && pLiveChip);
+            QVERIFY(pWeekChip && pLiveChip);
+            QVERIFY2(pDialog->findChild<QToolButton*>(qsl("connectionFilterNotesChip")) == nullptr, "Has notes chip should be removed");
+            QVERIFY2(pDialog->findChild<QToolButton*>(qsl("connectionFilterPasswordChip")) == nullptr, "Saved password chip should be removed");
 
             const auto isProfileVisible = [pDialog](const QString& name) {
                 const auto found = pDialog->findData(*pDialog->listWidget_profiles, name, dlgConnectionProfiles::csmNameRole);
@@ -1776,36 +1875,6 @@ private slots:
 
             QVERIFY(isProfileVisible(richProf));
             QVERIFY(isProfileVisible(bareProf));
-
-            pNotesChip->click();
-            QCoreApplication::processEvents();
-            QVERIFY2(isProfileVisible(richProf), "Profile with notes should match Has notes filter");
-            QVERIFY2(!isProfileVisible(bareProf), "Profile without notes should be filtered out by Has notes");
-            pNotesChip->click();
-            QCoreApplication::processEvents();
-
-            // Live notes edit updates Has notes filter immediately without rebuilding the list
-            const auto bareItems = pDialog->findData(*pDialog->listWidget_profiles, bareProf, dlgConnectionProfiles::csmNameRole);
-            QVERIFY(!bareItems.isEmpty());
-            pDialog->listWidget_profiles->setCurrentItem(bareItems.first());
-            pDialog->slot_itemClicked(bareItems.first());
-            pDialog->mud_description_textedit->setPlainText(qsl("Freshly added note"));
-            QCoreApplication::processEvents();
-            pNotesChip->click();
-            QCoreApplication::processEvents();
-            QVERIFY2(isProfileVisible(bareProf), "Profile should match Has notes immediately after adding notes");
-            pDialog->mud_description_textedit->clear();
-            QCoreApplication::processEvents();
-            QVERIFY2(!isProfileVisible(bareProf), "Profile should stop matching Has notes immediately after clearing notes");
-            pNotesChip->click();
-            QCoreApplication::processEvents();
-
-            pPassChip->click();
-            QCoreApplication::processEvents();
-            QVERIFY2(isProfileVisible(richProf), "Profile with saved password should match Saved password filter");
-            QVERIFY2(!isProfileVisible(bareProf), "Profile without password should be filtered out by Saved password");
-            pPassChip->click();
-            QCoreApplication::processEvents();
 
             // Opt-in live server status probe reaches our localhost TCP listener and reports online latency
             // without colliding with draft role flags, and automatically resumes when switching back from Featured Games
@@ -1892,6 +1961,207 @@ private slots:
             pMain->requestProfileClose(recentTarget);
             QCoreApplication::processEvents();
         }
+    }
+
+    void test_groupedLiveStatusAndGroupContextMenu()
+    {
+        auto* pDialog = dialog();
+        QVERIFY(pDialog);
+        pDialog->show();
+        QCoreApplication::processEvents();
+
+        const QString onlineAlt1 = qsl("LiveGrpOnline1");
+        const QString onlineAlt2 = qsl("LiveGrpOnline2");
+        const QString offlineAlt1 = qsl("LiveGrpOffline1");
+        const QString offlineAlt2 = qsl("LiveGrpOffline2");
+        const QStringList created{onlineAlt1, onlineAlt2, offlineAlt1, offlineAlt2};
+
+        const auto cleanup = qScopeGuard([&]() {
+            pDialog->setLiveServerStatusEnabled(false);
+            pDialog->clearAllFilters();
+            for (const QString& name : created) {
+                QDir(MudletApp::getMudletPath(enums::profileHomePath, name)).removeRecursively();
+            }
+            if (auto* pSettings = MudletApp::getQSettings()) {
+                pSettings->remove(qsl("connectionDialogExpandedServers"));
+                pSettings->remove(qsl("connectionDialogGroupByServer"));
+            }
+            pDialog->fillout_form();
+            QCoreApplication::processEvents();
+        });
+
+        QTcpServer onlineServer;
+        QVERIFY(onlineServer.listen(QHostAddress::LocalHost, 0));
+        const quint16 onlinePort = onlineServer.serverPort();
+
+        quint16 closedPort = 0;
+        {
+            QTcpServer tempServer;
+            QVERIFY(tempServer.listen(QHostAddress::LocalHost, 0));
+            closedPort = tempServer.serverPort();
+        }
+
+        for (const QString& name : created) {
+            QVERIFY(QDir().mkpath(MudletApp::getMudletPath(enums::profileHomePath, name)));
+        }
+        for (const QString& name : {onlineAlt1, onlineAlt2}) {
+            QVERIFY(MudletApp::writeProfileData(name, qsl("url"), qsl("127.0.0.1")).first);
+            QVERIFY(MudletApp::writeProfileData(name, qsl("port"), QString::number(onlinePort)).first);
+            QVERIFY(MudletApp::writeProfileData(name, qsl("ssl_tsl"), QString::number(Qt::Unchecked)).first);
+        }
+        for (const QString& name : {offlineAlt1, offlineAlt2}) {
+            QVERIFY(MudletApp::writeProfileData(name, qsl("url"), qsl("127.0.0.1")).first);
+            QVERIFY(MudletApp::writeProfileData(name, qsl("port"), QString::number(closedPort)).first);
+            QVERIFY(MudletApp::writeProfileData(name, qsl("ssl_tsl"), QString::number(Qt::Unchecked)).first);
+        }
+
+        auto* pTabs = pDialog->findChild<QTabBar*>(qsl("gamesTabBar"));
+        auto* pSearch = pDialog->findChild<QLineEdit*>(qsl("connectionSearchInput"));
+        QVERIFY(pTabs && pSearch);
+        pTabs->setCurrentIndex(0);
+        pDialog->fillout_form();
+        QCoreApplication::processEvents();
+
+        auto findGroupHeaderByKey = [pDialog](const QString& groupKey) -> QListWidgetItem* {
+            for (int i = 0; i < pDialog->listWidget_profiles->count(); ++i) {
+                auto* pItem = pDialog->listWidget_profiles->item(i);
+                if (pItem->data(dlgConnectionProfiles::csmRowKindRole).toInt() == static_cast<int>(dlgConnectionProfiles::RowKind::ServerGroupHeader)
+                    && pItem->data(dlgConnectionProfiles::csmGroupKeyRole).toString() == groupKey) {
+                    return pItem;
+                }
+            }
+            return nullptr;
+        };
+        const auto isProfileVisible = [pDialog](const QString& name) {
+            const auto found = pDialog->findData(*pDialog->listWidget_profiles, name, dlgConnectionProfiles::csmNameRole);
+            return !found.isEmpty() && !found.first()->isHidden();
+        };
+
+        const QString onlineGroupKey = qsl("127.0.0.1:%1").arg(onlinePort);
+        const QString offlineGroupKey = qsl("127.0.0.1:%1").arg(closedPort);
+        QListWidgetItem* pOnlineHeader = findGroupHeaderByKey(onlineGroupKey);
+        QListWidgetItem* pOfflineHeader = findGroupHeaderByKey(offlineGroupKey);
+        QVERIFY2(pOnlineHeader, "Expected two alts on localhost onlinePort to form a collapsed server group");
+        QVERIFY2(pOfflineHeader, "Expected two alts on localhost closedPort to form a collapsed server group");
+        QVERIFY(pOnlineHeader->data(dlgConnectionProfiles::csmGroupCollapsedRole).toBool());
+
+        // 1. ServerGroupHeader right-click menu exposes Expand/Collapse, Expand/Collapse all, Add alt, and Show/Refresh live status
+        {
+            QMenu menu;
+            pDialog->populateServerGroupContextMenu(menu, pOnlineHeader);
+            auto* pToggleAct = menu.findChild<QAction*>(qsl("connectionGroupMenuToggle"));
+            auto* pExpandAllAct = menu.findChild<QAction*>(qsl("connectionGroupMenuExpandAll"));
+            auto* pCollapseAllAct = menu.findChild<QAction*>(qsl("connectionGroupMenuCollapseAll"));
+            auto* pAddAltAct = menu.findChild<QAction*>(qsl("connectionGroupMenuAddAlt"));
+            auto* pLiveAct = menu.findChild<QAction*>(qsl("connectionGroupMenuLiveStatus"));
+            QVERIFY(pToggleAct && pExpandAllAct && pCollapseAllAct && pAddAltAct && pLiveAct);
+            QCOMPARE(pToggleAct->text(), qsl("Expand group"));
+            QVERIFY(pExpandAllAct->isEnabled());
+            QVERIFY(!pCollapseAllAct->isEnabled());
+            QCOMPARE(pLiveAct->text(), qsl("Show live status"));
+
+            // Expand group via menu action
+            pToggleAct->trigger();
+            QCoreApplication::processEvents();
+            QVERIFY(!pOnlineHeader->data(dlgConnectionProfiles::csmGroupCollapsedRole).toBool());
+            QVERIFY(isProfileVisible(onlineAlt1));
+            QVERIFY(pOfflineHeader->data(dlgConnectionProfiles::csmGroupCollapsedRole).toBool());
+
+            // Expand all groups via menu action
+            pExpandAllAct->trigger();
+            QCoreApplication::processEvents();
+            QVERIFY(!pOfflineHeader->data(dlgConnectionProfiles::csmGroupCollapsedRole).toBool());
+            QVERIFY(isProfileVisible(offlineAlt1));
+
+            // Collapse all groups via menu action
+            QMenu menu2;
+            pDialog->populateServerGroupContextMenu(menu2, pOnlineHeader);
+            auto* pToggleAct2 = menu2.findChild<QAction*>(qsl("connectionGroupMenuToggle"));
+            auto* pCollapseAllAct2 = menu2.findChild<QAction*>(qsl("connectionGroupMenuCollapseAll"));
+            QVERIFY(pToggleAct2 && pCollapseAllAct2);
+            QCOMPARE(pToggleAct2->text(), qsl("Collapse group"));
+            QVERIFY(pCollapseAllAct2->isEnabled());
+            pCollapseAllAct2->trigger();
+            QCoreApplication::processEvents();
+            QVERIFY(pOnlineHeader->data(dlgConnectionProfiles::csmGroupCollapsedRole).toBool());
+            QVERIFY(pOfflineHeader->data(dlgConnectionProfiles::csmGroupCollapsedRole).toBool());
+
+            // Enable live status via menu action
+            pLiveAct->trigger();
+            QCoreApplication::processEvents();
+            QVERIFY(pDialog->liveServerStatusEnabled());
+        }
+
+        // 2. Live status rolls up online latency and offline state onto collapsed ServerGroupHeader rows
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             auto* hdr = findGroupHeaderByKey(onlineGroupKey);
+                             return hdr && hdr->data(dlgConnectionProfiles::csmLiveReachStateRole).toInt() == 1 && hdr->data(dlgConnectionProfiles::csmLiveLatencyMsRole).toInt() > 0;
+                         },
+                         5000),
+                 "Expected collapsed ServerGroupHeader to inherit online reachability and positive ping ms");
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             auto* hdr = findGroupHeaderByKey(offlineGroupKey);
+                             return hdr && hdr->data(dlgConnectionProfiles::csmLiveReachStateRole).toInt() == -1;
+                         },
+                         6000),
+                 "Expected collapsed ServerGroupHeader for closed port to inherit offline reachability");
+
+        // Context menu switches to "Refresh live status" while Live status is active
+        {
+            QMenu liveMenu;
+            pDialog->populateServerGroupContextMenu(liveMenu, pOnlineHeader);
+            auto* pRefreshAct = liveMenu.findChild<QAction*>(qsl("connectionGroupMenuLiveStatus"));
+            QVERIFY(pRefreshAct);
+            QCOMPARE(pRefreshAct->text(), qsl("Refresh live status"));
+        }
+
+        // Switching Featured Games -> My profiles preserves rolled-up group live status
+        pTabs->setCurrentIndex(1);
+        QCoreApplication::processEvents();
+        pTabs->setCurrentIndex(0);
+        QCoreApplication::processEvents();
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             auto* hdr = findGroupHeaderByKey(onlineGroupKey);
+                             return hdr && hdr->data(dlgConnectionProfiles::csmLiveReachStateRole).toInt() == 1;
+                         },
+                         4000),
+                 "Expected ServerGroupHeader to preserve live status after switching tabs");
+
+        // Disabling Live status clears ServerGroupHeader reachability
+        pDialog->setLiveServerStatusEnabled(false);
+        pOnlineHeader = findGroupHeaderByKey(onlineGroupKey);
+        QVERIFY(pOnlineHeader);
+        QCOMPARE(pOnlineHeader->data(dlgConnectionProfiles::csmLiveReachStateRole).toInt(), 0);
+        QCOMPARE(pOnlineHeader->data(dlgConnectionProfiles::csmLiveLatencyMsRole).toInt(), 0);
+
+        // 3. ServerGroupHeader count reflects matching profiles while filtered (1) and stays collapsible while filtered
+        pSearch->setText(onlineAlt1);
+        QCoreApplication::processEvents();
+        pOnlineHeader = findGroupHeaderByKey(onlineGroupKey);
+        QVERIFY(pOnlineHeader && !pOnlineHeader->isHidden());
+        QCOMPARE(pOnlineHeader->data(dlgConnectionProfiles::csmGroupCountRole).toInt(), 1);
+        QVERIFY(!pOnlineHeader->data(dlgConnectionProfiles::csmGroupCollapsedRole).toBool());
+        QVERIFY(isProfileVisible(onlineAlt1));
+        QVERIFY(!isProfileVisible(onlineAlt2));
+
+        emit pDialog->listWidget_profiles->itemClicked(pOnlineHeader);
+        QCoreApplication::processEvents();
+        QVERIFY2(pOnlineHeader->data(dlgConnectionProfiles::csmGroupCollapsedRole).toBool(), "ServerGroupHeader must be collapsible while a filter is active");
+        QVERIFY2(!isProfileVisible(onlineAlt1), "Collapsing a ServerGroupHeader while filtered must hide its child rows");
+
+        emit pDialog->listWidget_profiles->itemClicked(pOnlineHeader);
+        QCoreApplication::processEvents();
+        QVERIFY2(!pOnlineHeader->data(dlgConnectionProfiles::csmGroupCollapsedRole).toBool(), "Clicking a collapsed ServerGroupHeader while filtered must re-expand it");
+        QVERIFY2(isProfileVisible(onlineAlt1), "Re-expanding a ServerGroupHeader while filtered must reveal matching children");
+
+        pDialog->clearAllFilters();
+        QCoreApplication::processEvents();
+        pOnlineHeader = findGroupHeaderByKey(onlineGroupKey);
+        QVERIFY(pOnlineHeader);
+        QCOMPARE(pOnlineHeader->data(dlgConnectionProfiles::csmGroupCountRole).toInt(), 2);
     }
 };
 
