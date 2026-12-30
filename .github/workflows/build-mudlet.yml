@@ -694,6 +694,8 @@ jobs:
         else
           cp -r ${WORK_ROOT}/b/ninja/src/mudlet.app ~/Desktop/Mudlet.app
         fi
+        # Packaging a release leaves this in the app, and run-lua-specs.py refuses to run beside it
+        rm -f ~/Desktop/Mudlet.app/Contents/MacOS/portable.txt
         cd ~/Desktop
         sudo codesign --remove-signature ~/Desktop/Mudlet.app
 
