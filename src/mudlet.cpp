@@ -1649,6 +1649,8 @@ void mudlet::init()
     mpButtonMute = new QToolButton(this);
     //: Label under the main toolbar button that mutes and unmutes all media; the button's icon shows the current state
     mpButtonMute->setText(tr("Sound"));
+    //: Accessible name for the main toolbar button while all media is audible
+    mpButtonMute->setAccessibleName(tr("Mute all media"));
     mpButtonMute->setObjectName(qsl("mute"));
     mpButtonMute->setContextMenuPolicy(Qt::ActionsContextMenu);
     mpButtonMute->setPopupMode(QToolButton::MenuButtonPopup);
@@ -7682,12 +7684,14 @@ void mudlet::slot_muteSet(const bool apiNotGame, const bool muted)
         toolbarAction->setText(muted ? tr("Unmute sounds from the game (MCMP, MSP)") : tr("Mute sounds from the game (MCMP, MSP)"));
     }
 
-    // Action text is what menus and screen readers read; the button stays "Sound" and its glyph shows the state
+    // Action text is what menus read; the button's accessible name follows the action while its caption stays "Sound".
     const bool isMediaMuted = mHostManager.media().allMuted();
     mpActionMuteMedia->setText(isMediaMuted ? tr("Unmute all media") : tr("Mute all media"));
     mpActionMuteMedia->setChecked(isMediaMuted);
     dactionMuteMedia->setChecked(isMediaMuted);
     mpButtonMute->setChecked(isMediaMuted);
+    //: Accessible name for the main toolbar button that mutes and unmutes all media
+    mpButtonMute->setAccessibleName(isMediaMuted ? tr("Unmute all media") : tr("Mute all media"));
     mpButtonMute->setEnabled(true);
 
     // Notify when all media is muted or all media is unmuted. Helps if the shortcut is hit accidentally.

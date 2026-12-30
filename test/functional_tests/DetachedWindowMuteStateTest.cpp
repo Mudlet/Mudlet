@@ -20,6 +20,7 @@
 #include <QAction>
 #include <QFileInfo>
 #include <QTemporaryDir>
+#include <QToolButton>
 #include <QtTest/QtTest>
 
 #include "Host.h"
@@ -150,6 +151,22 @@ private slots:
         QVERIFY(!muteAction(pWindow, qsl("muteGame"))->isChecked());
         QVERIFY2(!muteAction(pWindow, qsl("menuMuteMedia"))->isChecked(), "Mute all media is checked while the game is not muted");
         QVERIFY(!muteAction(pWindow, qsl("muteMedia"))->isChecked());
+    }
+
+    void test_theSoundButtonsAccessibleNameFollowsTheMuteState()
+    {
+        TDetachedWindow* pWindow = detachProfile(mSecondHostname);
+        QVERIFY(pWindow);
+        auto* pButton = pWindow->findChild<QToolButton*>(qsl("mute"));
+        QVERIFY(pButton);
+        QCOMPARE(pButton->accessibleName(), qsl("Mute all media"));
+
+        MudletMedia::self()->toggleAllMuted();
+        QCOMPARE(pButton->accessibleName(), qsl("Unmute all media"));
+        QCOMPARE(pButton->text(), qsl("Sound"));
+
+        MudletMedia::self()->setGameMuted(false);
+        QCOMPARE(pButton->accessibleName(), qsl("Mute all media"));
     }
 
     void test_clickingAMuteItemDoesWhatItsCheckmarkSays()

@@ -131,14 +131,16 @@ private slots:
         QVERIFY(!menuAll->isChecked());
         QVERIFY(!button->isChecked());
         QCOMPARE(toolbarAll->text(), qsl("Mute all media"));
+        QCOMPARE(button->accessibleName(), qsl("Mute all media"));
 
-        // The button's caption stays "Sound" either way and its glyph tells the
-        // state, which MainToolBarGlyphTest reads
+        // The button's caption stays "Sound" either way while its accessible
+        // name and glyph tell the state.
         MudletMedia::self()->setGameMuted(true);
         QVERIFY(toolbarAll->isChecked());
         QVERIFY(menuAll->isChecked());
         QVERIFY(button->isChecked());
         QCOMPARE(toolbarAll->text(), qsl("Unmute all media"));
+        QCOMPARE(button->accessibleName(), qsl("Unmute all media"));
     }
 
     void test_theToolbarAndMenuThrowTheSwitches()
