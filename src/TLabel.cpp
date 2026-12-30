@@ -629,19 +629,7 @@ void TLabel::paintEvent(QPaintEvent* event)
                 const double srcW = area.width() / mCanvasZoom;
                 const double srcH = area.height() / mCanvasZoom;
                 const QRectF srcRect(mCanvasCenterX - (srcW / 2.0), mCanvasCenterY - (srcH / 2.0), srcW, srcH);
-                const qreal effectiveZoom = mCanvasZoom * devicePixelRatioF();
-                if (!mCanvasIsStaticImage && effectiveZoom <= 0.25 && mCanvasImage.width() >= 512 && mCanvasImage.height() >= 512) {
-                    if (mCanvasOverview.isNull()) {
-                        mCanvasOverview = mCanvasImage.scaled(mCanvasImage.width() / 4, mCanvasImage.height() / 4, Qt::IgnoreAspectRatio, Qt::FastTransformation)
-                                                  .convertToFormat(QImage::Format_ARGB32_Premultiplied);
-                    }
-                    const qreal scaleX = static_cast<qreal>(mCanvasOverview.width()) / mCanvasImage.width();
-                    const qreal scaleY = static_cast<qreal>(mCanvasOverview.height()) / mCanvasImage.height();
-                    const QRectF overviewSrc(srcRect.x() * scaleX, srcRect.y() * scaleY, srcRect.width() * scaleX, srcRect.height() * scaleY);
-                    painter.drawImage(QRectF(area), mCanvasOverview, overviewSrc);
-                } else {
-                    painter.drawImage(QRectF(area), mCanvasImage, srcRect);
-                }
+                painter.drawImage(QRectF(area), mCanvasImage, srcRect);
             } else {
                 painter.drawImage(QRectF(area), mCanvasImage, QRectF(mCanvasImage.rect()));
             }
@@ -882,8 +870,6 @@ bool TLabel::setCanvas(int width, int height)
     }
 
     mCanvasImage = std::move(canvas);
-    mCanvasOverview = QImage();
-    mCanvasIsStaticImage = false;
     mHasCanvasView = false;
     mCanvasCenterX = 0.0;
     mCanvasCenterY = 0.0;
@@ -917,8 +903,6 @@ bool TLabel::setCanvasFromImage(const QString& path)
     }
 
     mCanvasImage = std::move(loaded);
-    mCanvasOverview = QImage();
-    mCanvasIsStaticImage = true;
     mHasCanvasView = false;
     mCanvasCenterX = 0.0;
     mCanvasCenterY = 0.0;
@@ -936,8 +920,6 @@ void TLabel::clearCanvas()
         return;
     }
     mCanvasImage = QImage();
-    mCanvasOverview = QImage();
-    mCanvasIsStaticImage = false;
     mHasCanvasView = false;
     mCanvasCenterX = 0.0;
     mCanvasCenterY = 0.0;
@@ -956,17 +938,6 @@ bool TLabel::blitTile(int destX, int destY, const QImage& tileset, const QRect& 
     painter.setCompositionMode(QPainter::CompositionMode_Source);
     painter.drawImage(QPoint(destX, destY), tileset, srcRect);
     painter.end();
-
-    if (!mCanvasOverview.isNull()) {
-        const qreal scaleX = static_cast<qreal>(mCanvasOverview.width()) / mCanvasImage.width();
-        const qreal scaleY = static_cast<qreal>(mCanvasOverview.height()) / mCanvasImage.height();
-        const QRectF overviewDest(destX * scaleX, destY * scaleY, srcRect.width() * scaleX, srcRect.height() * scaleY);
-        QPainter overviewPainter(&mCanvasOverview);
-        overviewPainter.setCompositionMode(QPainter::CompositionMode_Source);
-        overviewPainter.setRenderHint(QPainter::SmoothPixmapTransform, false);
-        overviewPainter.drawImage(overviewDest, tileset, QRectF(srcRect));
-        overviewPainter.end();
-    }
 
     update();
     return true;

@@ -184,8 +184,6 @@ private:
     QColor& mBackgroundColor;
     QPixmap mSvgPixmapCache;
     QImage mCanvasImage;
-    mutable QImage mCanvasOverview;
-    bool mCanvasIsStaticImage = false;
     bool mHasCanvasView = false;
     double mCanvasCenterX = 0.0;
     double mCanvasCenterY = 0.0;
