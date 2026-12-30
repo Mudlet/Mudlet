@@ -176,6 +176,7 @@ public:
     void doAutoLogin(const QString&, bool offline, bool useTlsThisSession = false);
     void enableToolbarButtons();
     void updateMainWindowToolbarState();
+    void updateShowErrorsAction();
     void updateMapActionAvailability() override;
     void updateMainWindowTitle();
     void forceClose();

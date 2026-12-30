@@ -460,6 +460,7 @@ public slots:
     void slot_toggleVariableKept(Qt::CheckState keptWhenPressed);
     void slot_showVariables();
     void slot_viewErrorsAction();
+    void showUnreadErrors(const int count);
     void slot_setupPatternControls(const int);
     void slot_soundTrigger();
     void slot_colorizeTriggerSetBgColor();
@@ -1013,6 +1014,7 @@ private:
     // Also what the Ctrl+1 to Ctrl+0 shortcuts are on, which a key grab takes off
     QList<QAction*> mEditorViewActions;
     QListWidgetItem* mpSidebarItem_folders = nullptr;
+    QListWidgetItem* mpSidebarItem_errors = nullptr;
     // The Folders row's owner while the Folders view is unavailable and the row is out of the list
     std::unique_ptr<QListWidgetItem> mpSidebarItem_foldersOutOfList;
     int mEditorSidebarFoldersRow = -1;
