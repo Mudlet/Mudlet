@@ -3238,6 +3238,8 @@ void TDetachedWindow::showMuteState()
     for (QAction* pAction : {mpMenuMuteMediaAction, mpActionMuteMedia}) {
         pAction->setChecked(allMuted);
     }
+    //: Accessible name for the main toolbar button that mutes and unmutes all media
+    mpButtonMute->setAccessibleName(allMuted ? mudlet::tr("Unmute all media") : mudlet::tr("Mute all media"));
     for (QAction* pAction : {mpMenuMuteAPIAction, mpActionMuteAPI}) {
         pAction->setChecked(media->apiMuted());
     }
