@@ -11,9 +11,10 @@ error() {
   exit 1
 }
 
+# A Windows checkout has CRLF line endings, and pcre2grep 10.50 stopped stripping the CR
 function validate_cmake() {
   local VALID_CMAKE
-  VALID_CMAKE=$(pcre2grep --only-matching=1 "set\(APP_VERSION (\d+\.\d+\.\d+)\)$" < CMakeLists.txt)
+  VALID_CMAKE=$(pcre2grep --only-matching=1 "set\(APP_VERSION (\d+\.\d+\.\d+)\)\r?$" < CMakeLists.txt)
 
   if [ -z "${VALID_CMAKE}" ]; then
     error "CMakeLists.txt VERSION variable isn't formatted following the semantic versioning rules in a release build."
@@ -35,7 +36,7 @@ function validate_release_tag() {
   fi
 
   local APP_VERSION
-  APP_VERSION=$(pcre2grep --only-matching=1 "set\(APP_VERSION (.+)\)$" < CMakeLists.txt)
+  APP_VERSION=$(pcre2grep --only-matching=1 "set\(APP_VERSION (.+)\)\r?$" < CMakeLists.txt)
   if [ -z "${APP_VERSION}" ]; then
     error "No set(APP_VERSION ...) line could be read out of CMakeLists.txt."
   fi
