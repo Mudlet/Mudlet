@@ -50,9 +50,12 @@
 #include "mudlet.h"
 
 #include <QAccessible>
+#include <QClipboard>
 #include <QTextDocument>
 
 #include "edbee/models/textdocument.h"
+#include "edbee/texteditorcontroller.h"
+#include "edbee/texteditorwidget.h"
 
 #include "GroupedTest.h"
 
@@ -175,6 +178,23 @@ private:
     if (!TestProfile::waitForConnection(mpHost)) {
       QFAIL("Could not connect with the host.");
     }
+  }
+
+  // The editor is set to AutoScrollWhenFocus, so it only scrolls to the caret
+  // while focused
+  void focusCodeEditor() {
+    mpEditor->activateWindow();
+    mpEditor->mpSourceEditorEdbee->setFocus();
+    QTRY_VERIFY(mpEditor->mpSourceEditorEdbee->hasFocus());
+  }
+
+  void openNewScript(const QString &text) {
+    mpEditor->slot_showScripts();
+    cleanupAll(mItemTypes[3]);
+    mpEditor->addScript(false);
+    QCoreApplication::processEvents();
+    mpEditor->clearDocument(mpEditor->mpSourceEditorEdbee, text);
+    focusCodeEditor();
   }
 
 private slots:
@@ -3132,6 +3152,52 @@ private slots:
              QString());
 
     cleanupAll(mItemTypes[0]);
+  }
+
+  void testRedoOfPasteWithMoreLinesThanTheScript() {
+    const QString before =
+        qsl("echo(\"a line longer than any of the pasted ones\")");
+    const QString pasted = qsl("a()\nb()\nc()\nd()\ne()");
+    openNewScript(before);
+
+    auto *pController = mpEditor->mpSourceEditorEdbee->controller();
+    auto *pDocument = mpEditor->mpSourceEditorEdbeeDocument;
+    QGuiApplication::clipboard()->setText(pasted);
+    pController->executeCommand(qsl("sel_all"));
+    pController->executeCommand(qsl("paste"));
+    QCOMPARE(pDocument->text(), pasted);
+
+    mpEditor->slot_smartUndo();
+    QCOMPARE(pDocument->text(), before);
+    mpEditor->slot_smartRedo();
+    QCOMPARE(pDocument->text(), pasted);
+    mpEditor->slot_smartUndo();
+    QCOMPARE(pDocument->text(), before);
+
+    cleanupAll(mItemTypes[3]);
+  }
+
+  // Makes the same edit as Format All, whose formatter is not installed where
+  // CI runs this
+  void testUndoOfFormatThatJoinedLines() {
+    const QString before = qsl("if a\nthen\nb()\nend\nif c\nthen\nd()\nend");
+    const QString formatted = qsl("if a then\n  b()\nend\nif c then\n  d()\nend");
+    openNewScript(before);
+
+    auto *pController = mpEditor->mpSourceEditorEdbee->controller();
+    auto *pDocument = mpEditor->mpSourceEditorEdbeeDocument;
+    pController->executeCommand(qsl("goto_eof"));
+
+    pController->beginUndoGroup();
+    pDocument->setText(formatted);
+    pController->endUndoGroup(edbee::CoalesceId_None, false);
+
+    mpEditor->slot_smartUndo();
+    QCOMPARE(pDocument->text(), before);
+    mpEditor->slot_smartRedo();
+    QCOMPARE(pDocument->text(), formatted);
+
+    cleanupAll(mItemTypes[3]);
   }
 };
 
