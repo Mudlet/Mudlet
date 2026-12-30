@@ -340,7 +340,8 @@ private slots:
         QListWidgetItem* unplayed = nullptr;
         for (int i = 0; i < dialog->listWidget_profiles->count() && !unplayed; ++i) {
             const QString name = dialog->listWidget_profiles->item(i)->data(dlgConnectionProfiles::csmNameRole).toString();
-            if (!name.back().isDigit() && !QDir(MudletApp::getMudletPath(enums::profileHomePath, name)).exists() && !QDir(MudletApp::getMudletPath(enums::profileHomePath, name + qsl("1"))).exists()) {
+            if (!name.isEmpty() && !name.back().isDigit() && !QDir(MudletApp::getMudletPath(enums::profileHomePath, name)).exists()
+                && !QDir(MudletApp::getMudletPath(enums::profileHomePath, name + qsl("1"))).exists()) {
                 unplayed = dialog->listWidget_profiles->item(i);
             }
         }
