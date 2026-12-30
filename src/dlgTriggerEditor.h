@@ -757,6 +757,7 @@ private:
     void placePastedItems(EditorViewType itemType, const QList<int>& itemIDs);
 
     void clearDocument(edbee::TextEditorWidget* pEditorWidget, const QString& initialText = QString());
+    void replaceEditorText(const QString& text);
     void followTextUndoStack(edbee::TextDocument* pDocument);
     void setSearchMarksAsideForUndo();
     void putSearchMarksBackAfterUndo();

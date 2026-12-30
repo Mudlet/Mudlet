@@ -56,6 +56,8 @@
 #include "edbee/models/textdocument.h"
 #include "edbee/texteditorcontroller.h"
 #include "edbee/texteditorwidget.h"
+#include "edbee/views/components/texteditorcomponent.h"
+#include "edbee/views/textselection.h"
 
 #include "GroupedTest.h"
 
@@ -3154,6 +3156,59 @@ private slots:
     cleanupAll(mItemTypes[0]);
   }
 
+  // edbee's Tab reads the character before the caret, so a caret past the end
+  // of the text crashes it
+  void testReplacingTheOpenScriptKeepsTheCaretInTheText_data() {
+    QTest::addColumn<bool>("throughSetScript");
+
+    QTest::newRow("setScript()") << true;
+    // Not through the menu: the formatter is not installed where CI runs this
+    QTest::newRow("Format All") << false;
+  }
+
+  void testReplacingTheOpenScriptKeepsTheCaretInTheText() {
+    QFETCH(bool, throughSetScript);
+    mpEditor->slot_showScripts();
+    cleanupAll(mItemTypes[3]);
+    mpEditor->addScript(false);
+    QCoreApplication::processEvents();
+    const QString name = mpEditor->mpScriptsBaseItem->child(0)->text(0);
+
+    auto *pController = mpEditor->mpSourceEditorEdbee->controller();
+    auto *pDocument = mpEditor->mpSourceEditorEdbeeDocument;
+    const auto caret = [&]() {
+      return pController->textSelection()->range(0).caret();
+    };
+    const QString before = qsl("local a =%1\n1").arg(QString(300, QLatin1Char(' ')));
+    const QString after = qsl("local a = 1");
+    pController->replaceSelection(before);
+    QCOMPARE(pDocument->text(), before);
+    pController->executeCommand(qsl("goto_eof"));
+
+    if (throughSetScript) {
+      QVERIFY(mpHost->mLuaInterpreter.compileAndExecuteScript(
+          qsl("setScript([[%1]], [[%2]])").arg(name, after)));
+    } else {
+      mpEditor->replaceEditorText(after);
+    }
+    QCOMPARE(pDocument->text(), after);
+    QCOMPARE(caret(), pDocument->length());
+
+    mpEditor->slot_smartUndo();
+    QCOMPARE(pDocument->text(), before);
+    QCOMPARE(caret(), pDocument->length());
+
+    mpEditor->slot_smartRedo();
+    QCOMPARE(pDocument->text(), after);
+    QCOMPARE(caret(), pDocument->length());
+
+    QTest::keyClick(mpEditor->mpSourceEditorEdbee->textEditorComponent(), Qt::Key_Tab);
+    QVERIFY(pDocument->text().startsWith(after));
+    QVERIFY(pDocument->length() > static_cast<size_t>(after.size()));
+
+    cleanupAll(mItemTypes[3]);
+  }
+
   void testRedoOfPasteWithMoreLinesThanTheScript() {
     const QString before =
         qsl("echo(\"a line longer than any of the pasted ones\")");
@@ -3177,8 +3232,7 @@ private slots:
     cleanupAll(mItemTypes[3]);
   }
 
-  // Makes the same edit as Format All, whose formatter is not installed where
-  // CI runs this
+  // Not through the menu: the formatter is not installed where CI runs this
   void testUndoOfFormatThatJoinedLines() {
     const QString before = qsl("if a\nthen\nb()\nend\nif c\nthen\nd()\nend");
     const QString formatted = qsl("if a then\n  b()\nend\nif c then\n  d()\nend");
@@ -3188,9 +3242,25 @@ private slots:
     auto *pDocument = mpEditor->mpSourceEditorEdbeeDocument;
     pController->executeCommand(qsl("goto_eof"));
 
-    pController->beginUndoGroup();
-    pDocument->setText(formatted);
-    pController->endUndoGroup(edbee::CoalesceId_None, false);
+    mpEditor->replaceEditorText(formatted);
+
+    mpEditor->slot_smartUndo();
+    QCOMPARE(pDocument->text(), before);
+    mpEditor->slot_smartRedo();
+    QCOMPARE(pDocument->text(), formatted);
+
+    cleanupAll(mItemTypes[3]);
+  }
+
+  void testRedoOfFormatThatSplitLines() {
+    const QString before = qsl("if a then b() end if c then d() end");
+    const QString formatted = qsl("if a then\n  b()\nend\nif c then\n  d()\nend");
+    openNewScript(before);
+
+    auto *pDocument = mpEditor->mpSourceEditorEdbeeDocument;
+    mpEditor->mpSourceEditorEdbee->controller()->executeCommand(qsl("goto_eof"));
+
+    mpEditor->replaceEditorText(formatted);
 
     mpEditor->slot_smartUndo();
     QCOMPARE(pDocument->text(), before);
