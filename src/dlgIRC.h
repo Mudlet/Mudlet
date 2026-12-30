@@ -84,8 +84,10 @@ private:
     void displayHelp(const QString&);
     void appendToDocument(QTextDocument*, const QString&);
     void writeQSettings();
+    void applyDesignStyle();
 
     void showEvent(QShowEvent* event) override;
+    void changeEvent(QEvent* event) override;
 
     QPointer<Host> mpHost;
     QPointer<TIrcClient> mpClient;
