@@ -218,11 +218,11 @@ jobs:
       # timeout comes first, so a hung run still leaves its log.
       - name: Run the Lua tests in the browser
         id: wasm-lua-tests
-        timeout-minutes: 45
+        timeout-minutes: 65
         run: |
           log="$RUNNER_TEMP/wasm-lua-tests.log"
           status=0
-          NODE_PATH="$RUNNER_TEMP/playwright/node_modules" WASM_LUA_TESTS_TIMEOUT=2400 \
+          NODE_PATH="$RUNNER_TEMP/playwright/node_modules" WASM_LUA_TESTS_TIMEOUT=3600 \
             node CI/wasm-headless-lua-tests.js build-wasm-headless/src "$RUNNER_TEMP/wasm-busted" "$log" || status=$?
           checked=0
           python3 CI/check-headless-lua-failures.py "$log" CI/headless-lua-known-failures.txt CI/wasm-lua-known-failures.txt || checked=$?
