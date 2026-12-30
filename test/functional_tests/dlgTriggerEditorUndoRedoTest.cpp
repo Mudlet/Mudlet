@@ -3158,7 +3158,6 @@ private slots:
 
     auto *pController = mpEditor->mpSourceEditorEdbee->controller();
     auto *pDocument = mpEditor->mpSourceEditorEdbeeDocument;
-    auto *pComponent = mpEditor->mpSourceEditorEdbee->textEditorComponent();
     const auto caret = [&]() {
       return pController->textSelection()->range(0).caret();
     };
@@ -3185,7 +3184,7 @@ private slots:
     QCOMPARE(pDocument->text(), after);
     QCOMPARE(caret(), pDocument->length());
 
-    QTest::keyClick(pComponent, Qt::Key_Tab);
+    QTest::keyClick(mpEditor->mpSourceEditorEdbee->textEditorComponent(), Qt::Key_Tab);
     QVERIFY(pDocument->text().startsWith(after));
     QVERIFY(pDocument->length() > static_cast<size_t>(after.size()));
 

@@ -8205,9 +8205,7 @@ void dlgTriggerEditor::writeScript(int id)
         return;
     }
 
-    const QString scriptCode = pT->getScript();
-
-    replaceEditorText(scriptCode);
+    replaceEditorText(pT->getScript());
     // The heading, the margin and the row describe the code shown, which this has just replaced
     paintScriptItem(pItem, pT, false);
     if (pT->state()) {
@@ -15640,12 +15638,6 @@ void dlgTriggerEditor::slot_changeEditorTextOptions(QTextOption::Flags state)
     config->endChanges();
 }
 
-// clearDocument( edbee::TextEditorWidget* pEditorWidget)
-//
-// A temporary measure for dealing with the undo spanning over multiple documents bug,
-// in place until we create a proper multi-document solution. This gets called whenever
-// the editor needs to be "cleared", usually when a different alias/trigger/etc is
-// made or selected.
 // One undo step that does not count as the user editing the item
 void dlgTriggerEditor::replaceEditorText(const QString& text)
 {
@@ -15667,6 +15659,12 @@ void dlgTriggerEditor::replaceEditorText(const QString& text)
     mpSourceEditorEdbeeDocument->endChanges(edbee::CoalesceId_None);
 }
 
+// clearDocument( edbee::TextEditorWidget* pEditorWidget)
+//
+// A temporary measure for dealing with the undo spanning over multiple documents bug,
+// in place until we create a proper multi-document solution. This gets called whenever
+// the editor needs to be "cleared", usually when a different alias/trigger/etc is
+// made or selected.
 void dlgTriggerEditor::clearDocument(edbee::TextEditorWidget* pEditorWidget, const QString& initialText)
 {
     // Every item switch comes through here, so a failure reported against the item leaving does not follow
@@ -15976,7 +15974,7 @@ void dlgTriggerEditor::slot_editorContextMenu()
         formatAction->setIcon(QIcon::fromTheme(qsl("run-build-clean"), QIcon::fromTheme(qsl("run-build-clean"))));
     }
 
-    connect(formatAction, &QAction::triggered, this, [=, this]() {
+    connect(formatAction, &QAction::triggered, this, [this]() {
         replaceEditorText(mpHost->mLuaInterpreter.formatLuaCode(mpSourceEditorEdbeeDocument->text()));
     });
 
