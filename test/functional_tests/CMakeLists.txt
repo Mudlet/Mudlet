@@ -72,6 +72,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     LabelMovieRefusalTest.cpp
     CommandLineSpellCheckTest.cpp
     LabelSvgBackgroundTest.cpp
+    LabelCanvasTest.cpp
     CaretNavigationTest.cpp
     MainConsoleSelectionTest.cpp
     MainToolBarGlyphTest.cpp

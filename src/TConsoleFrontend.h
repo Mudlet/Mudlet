@@ -76,6 +76,12 @@ public:
     virtual bool setLabelSvgShear(const QString& name, double shearX, double shearY) = 0;
     virtual bool resetLabelSvgShear(const QString& name) = 0;
     virtual bool resetLabelSvgTransform(const QString& name) = 0;
+    virtual bool setLabelCanvas(const QString& name, int width, int height) = 0;
+    virtual bool setLabelCanvasFromImage(const QString& name, const QString& path) = 0;
+    virtual bool blitLabelTile(const QString& name, int destX, int destY, const QImage& tileset, const QRect& srcRect) = 0;
+    virtual bool setLabelCanvasView(const QString& name, double centerX, double centerY, double zoom) = 0;
+    virtual std::optional<QPointF> getLabelCanvasCoord(const QString& name, double labelX, double labelY) const = 0;
+    virtual bool saveLabelCanvas(const QString& name, const QString& filePath) const = 0;
     virtual bool setLabelFont(const QString& name, const QFont& font) = 0;
     // No value for a name that is not a label's, false for a label that is not
     // showing a movie; the movie operations below report failure for either.

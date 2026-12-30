@@ -662,6 +662,50 @@ function Geyser.Label:resetSvgTransform ()
   return resetSvgTransform(self.name)
 end
 
+--- Allocates an in-RAM pixel canvas on this label or loads an image into it.
+-- Clears any existing SVG, movie, or raster pixmap layer while keeping label text.
+-- @param widthOrPath Canvas width in pixels (number), or path to an image file (string).
+-- @param height Canvas height in pixels (required when widthOrPath is a number).
+function Geyser.Label:setLabelCanvas (widthOrPath, height)
+  return setLabelCanvas(self.name, widthOrPath, height)
+end
+
+--- Blits a tile rectangle from a tileset image onto this label's canvas.
+-- @param destX Destination X coordinate on the canvas in pixels.
+-- @param destY Destination Y coordinate on the canvas in pixels.
+-- @param tilesetPath File path to the tileset image.
+-- @param srcX Source X coordinate in the tileset in pixels.
+-- @param srcY Source Y coordinate in the tileset in pixels.
+-- @param width Tile width in pixels.
+-- @param height Tile height in pixels.
+function Geyser.Label:blitLabelTile (destX, destY, tilesetPath, srcX, srcY, width, height)
+  return blitLabelTile(self.name, destX, destY, tilesetPath, srcX, srcY, width, height)
+end
+
+--- Sets the camera center and zoom level for rendering this label's canvas.
+-- Uses nearest-neighbor scaling with no smoothing blur.
+-- @param centerX Camera center X coordinate in canvas pixels.
+-- @param centerY Camera center Y coordinate in canvas pixels.
+-- @param zoom Optional zoom multiplier (defaults to 1.0).
+function Geyser.Label:setLabelCanvasView (centerX, centerY, zoom)
+  return setLabelCanvasView(self.name, centerX, centerY, zoom)
+end
+
+--- Converts widget-local label coordinates into canvas pixel coordinates.
+-- Accounts for stylesheet borders/padding and any active camera pan/zoom view.
+-- @param labelX Local X coordinate on the label.
+-- @param labelY Local Y coordinate on the label.
+-- @return canvasX, canvasY coordinates on the canvas, or nil and an error message.
+function Geyser.Label:getLabelCanvasCoord (labelX, labelY)
+  return getLabelCanvasCoord(self.name, labelX, labelY)
+end
+
+--- Saves this label's in-RAM canvas to a PNG file.
+-- @param filePath Destination file path.
+function Geyser.Label:saveLabelCanvas (filePath)
+  return saveLabelCanvas(self.name, filePath)
+end
+
 --- Sets a tiled background image for this label.
 -- It replaces the label's stylesheet with a background-image declaration, which
 -- Geyser.Label:resetBackgroundImage takes away again.
