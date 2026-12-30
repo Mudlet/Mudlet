@@ -53,6 +53,10 @@
 #include <QTextDocument>
 
 #include "edbee/models/textdocument.h"
+#include "edbee/texteditorcontroller.h"
+#include "edbee/texteditorwidget.h"
+#include "edbee/views/components/texteditorcomponent.h"
+#include "edbee/views/textselection.h"
 
 #include "GroupedTest.h"
 
@@ -3132,6 +3136,60 @@ private slots:
              QString());
 
     cleanupAll(mItemTypes[0]);
+  }
+
+  // edbee's Tab reads the character before the caret, so a caret past the end
+  // of the text crashes it
+  void testReplacingTheOpenScriptKeepsTheCaretInTheText_data() {
+    QTest::addColumn<bool>("throughSetScript");
+
+    QTest::newRow("setScript()") << true;
+    // Not through the menu: the formatter is not installed where CI runs this
+    QTest::newRow("Format All") << false;
+  }
+
+  void testReplacingTheOpenScriptKeepsTheCaretInTheText() {
+    QFETCH(bool, throughSetScript);
+    mpEditor->slot_showScripts();
+    cleanupAll(mItemTypes[3]);
+    mpEditor->addScript(false);
+    QCoreApplication::processEvents();
+    const QString name = mpEditor->mpScriptsBaseItem->child(0)->text(0);
+
+    auto *pController = mpEditor->mpSourceEditorEdbee->controller();
+    auto *pDocument = mpEditor->mpSourceEditorEdbeeDocument;
+    auto *pComponent = mpEditor->mpSourceEditorEdbee->textEditorComponent();
+    const auto caret = [&]() {
+      return pController->textSelection()->range(0).caret();
+    };
+    const QString before = qsl("local a =%1\n1").arg(QString(300, QLatin1Char(' ')));
+    const QString after = qsl("local a = 1");
+    pController->replaceSelection(before);
+    QCOMPARE(pDocument->text(), before);
+    pController->executeCommand(qsl("goto_eof"));
+
+    if (throughSetScript) {
+      QVERIFY(mpHost->mLuaInterpreter.compileAndExecuteScript(
+          qsl("setScript([[%1]], [[%2]])").arg(name, after)));
+    } else {
+      mpEditor->replaceEditorText(after);
+    }
+    QCOMPARE(pDocument->text(), after);
+    QCOMPARE(caret(), pDocument->length());
+
+    mpEditor->slot_smartUndo();
+    QCOMPARE(pDocument->text(), before);
+    QCOMPARE(caret(), pDocument->length());
+
+    mpEditor->slot_smartRedo();
+    QCOMPARE(pDocument->text(), after);
+    QCOMPARE(caret(), pDocument->length());
+
+    QTest::keyClick(pComponent, Qt::Key_Tab);
+    QVERIFY(pDocument->text().startsWith(after));
+    QVERIFY(pDocument->length() > static_cast<size_t>(after.size()));
+
+    cleanupAll(mItemTypes[3]);
   }
 };
 

@@ -8207,9 +8207,7 @@ void dlgTriggerEditor::writeScript(int id)
 
     const QString scriptCode = pT->getScript();
 
-    disconnect(mpSourceEditorEdbeeDocument, &edbee::TextDocument::textChanged, this, &dlgTriggerEditor::slot_itemEdited);
-    mpSourceEditorEdbeeDocument->setText(scriptCode);
-    connect(mpSourceEditorEdbeeDocument, &edbee::TextDocument::textChanged, this, &dlgTriggerEditor::slot_itemEdited);
+    replaceEditorText(scriptCode);
     // The heading, the margin and the row describe the code shown, which this has just replaced
     paintScriptItem(pItem, pT, false);
     if (pT->state()) {
@@ -15648,6 +15646,27 @@ void dlgTriggerEditor::slot_changeEditorTextOptions(QTextOption::Flags state)
 // in place until we create a proper multi-document solution. This gets called whenever
 // the editor needs to be "cleared", usually when a different alias/trigger/etc is
 // made or selected.
+// One undo step that does not count as the user editing the item
+void dlgTriggerEditor::replaceEditorText(const QString& text)
+{
+    auto* pController = mpSourceEditorEdbee->controller();
+    auto* pSelection = pController->textSelection();
+
+    // Unlike beginUndoGroup(), this has undo and redo restore the selection along with the text
+    mpSourceEditorEdbeeDocument->beginChanges(pController);
+    disconnect(mpSourceEditorEdbeeDocument, &edbee::TextDocument::textChanged, this, &dlgTriggerEditor::slot_itemEdited);
+    mpSourceEditorEdbeeDocument->setText(text);
+    connect(mpSourceEditorEdbeeDocument, &edbee::TextDocument::textChanged, this, &dlgTriggerEditor::slot_itemEdited);
+
+    // setText() leaves the carets where they were, which can be past the end of the new text
+    pSelection->beginChanges();
+    for (size_t i = 0; i < pSelection->rangeCount(); ++i) {
+        pSelection->range(i).forceBounds(mpSourceEditorEdbeeDocument);
+    }
+    pSelection->endChanges();
+    mpSourceEditorEdbeeDocument->endChanges(edbee::CoalesceId_None);
+}
+
 void dlgTriggerEditor::clearDocument(edbee::TextEditorWidget* pEditorWidget, const QString& initialText)
 {
     // Every item switch comes through here, so a failure reported against the item leaving does not follow
@@ -15958,15 +15977,7 @@ void dlgTriggerEditor::slot_editorContextMenu()
     }
 
     connect(formatAction, &QAction::triggered, this, [=, this]() {
-        auto formattedText = mpHost->mLuaInterpreter.formatLuaCode(mpSourceEditorEdbeeDocument->text());
-        // workaround for crash if undo is used, see https://github.com/edbee/edbee-lib/issues/66
-        controller->beginUndoGroup();
-        disconnect(mpSourceEditorEdbeeDocument, &edbee::TextDocument::textChanged, this, &dlgTriggerEditor::slot_itemEdited);
-        mpSourceEditorEdbeeDocument->setText(formattedText);
-        connect(mpSourceEditorEdbeeDocument, &edbee::TextDocument::textChanged, this, &dlgTriggerEditor::slot_itemEdited);
-        // don't coalesce the format text action - not that it matters for us since we we only change
-        // the text once during the undo group
-        controller->endUndoGroup(edbee::CoalesceId_None, false);
+        replaceEditorText(mpHost->mLuaInterpreter.formatLuaCode(mpSourceEditorEdbeeDocument->text()));
     });
 
     menu->addAction(formatAction);
