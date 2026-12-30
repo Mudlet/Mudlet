@@ -50,9 +50,13 @@
 #include "mudlet.h"
 
 #include <QAccessible>
+#include <QClipboard>
+#include <QMenu>
 #include <QTextDocument>
 
 #include "edbee/models/textdocument.h"
+#include "edbee/texteditorcontroller.h"
+#include "edbee/texteditorwidget.h"
 
 #include "GroupedTest.h"
 
@@ -175,6 +179,22 @@ private:
     if (!TestProfile::waitForConnection(mpHost)) {
       QFAIL("Could not connect with the host.");
     }
+  }
+
+  // edbee only scrolls to the caret in a focused editor
+  void focusCodeEditor() {
+    mpEditor->activateWindow();
+    mpEditor->mpSourceEditorEdbee->setFocus();
+    QTRY_VERIFY(mpEditor->mpSourceEditorEdbee->hasFocus());
+  }
+
+  void openNewScript(const QString &text) {
+    mpEditor->slot_showScripts();
+    cleanupAll(mItemTypes[3]);
+    mpEditor->addScript(false);
+    QCoreApplication::processEvents();
+    mpEditor->clearDocument(mpEditor->mpSourceEditorEdbee, text);
+    focusCodeEditor();
   }
 
 private slots:
@@ -3132,6 +3152,58 @@ private slots:
              QString());
 
     cleanupAll(mItemTypes[0]);
+  }
+
+  void testRedoOfPasteWithMoreLinesThanTheScript() {
+    const QString before =
+        qsl("echo(\"a line longer than any of the pasted ones\")");
+    const QString pasted = qsl("a()\nb()\nc()\nd()\ne()");
+    openNewScript(before);
+
+    auto *pController = mpEditor->mpSourceEditorEdbee->controller();
+    auto *pDocument = mpEditor->mpSourceEditorEdbeeDocument;
+    QGuiApplication::clipboard()->setText(pasted);
+    pController->executeCommand(qsl("sel_all"));
+    pController->executeCommand(qsl("paste"));
+    QCOMPARE(pDocument->text(), pasted);
+
+    mpEditor->slot_smartUndo();
+    QCOMPARE(pDocument->text(), before);
+    mpEditor->slot_smartRedo();
+    QCOMPARE(pDocument->text(), pasted);
+    mpEditor->slot_smartUndo();
+    QCOMPARE(pDocument->text(), before);
+
+    cleanupAll(mItemTypes[3]);
+  }
+
+  void testUndoOfFormatAllThatJoinedLines() {
+    const QString before =
+        qsl("if a\nthen\nb()\nend\nif c\nthen\nd()\nend");
+    openNewScript(before);
+
+    auto *pController = mpEditor->mpSourceEditorEdbee->controller();
+    auto *pDocument = mpEditor->mpSourceEditorEdbeeDocument;
+    pController->executeCommand(qsl("goto_eof"));
+
+    QTimer::singleShot(0, this, []() {
+      auto *pMenu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+      QVERIFY(pMenu);
+      pMenu->actions().constLast()->trigger();
+      pMenu->close();
+    });
+    mpEditor->slot_editorContextMenu();
+    const QString formatted = pDocument->text();
+    QVERIFY2(formatted.count(QLatin1Char('\n')) < before.count(QLatin1Char('\n')),
+             qPrintable(formatted));
+
+    focusCodeEditor();
+    mpEditor->slot_smartUndo();
+    QCOMPARE(pDocument->text(), before);
+    mpEditor->slot_smartRedo();
+    QCOMPARE(pDocument->text(), formatted);
+
+    cleanupAll(mItemTypes[3]);
   }
 };
 
