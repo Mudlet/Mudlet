@@ -13140,8 +13140,13 @@ void dlgTriggerEditor::slot_sourceReplace()
             slot_sourceFindNext();
             return;
         }
-        mpSourceEditorEdbee->textDocument()->replace(range.min(), range.length(), replaceText);
-        range.setLength(replaceText.length());
+        // Grouped so that undo and redo restore the selection too, never leaving it past the end of the text
+        auto* document = mpSourceEditorEdbee->textDocument();
+        document->beginChanges(controller);
+        document->replace(range.min(), range.length(), replaceText);
+        // Fetched again: writing through `range` would change the copy beginChanges() saved for undo
+        controller->textSelection()->range(i).setLength(replaceText.length());
+        document->endChanges(edbee::CoalesceId_None);
     }
 }
 
