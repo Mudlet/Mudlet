@@ -62,6 +62,8 @@
 #include "discord.h"
 #include "dlgMapper.h"
 #include "dlgTriggerEditor.h"
+#include "edbee/models/textundostack.h"
+#include "edbee/texteditorcontroller.h"
 #include "edbee/views/texteditorscrollarea.h"
 #include "MMCP.h"
 #include "uiDesign.h"
@@ -6170,7 +6172,7 @@ void dlgProfilePreferences::clearHostDetails()
 {
     code_editor_theme_selection_combobox->clear();
     script_preview_combobox->clear();
-    edbeePreviewWidget->textDocument()->setText(QString());
+    showInPreview(QString());
 
     label_shortcutsConflictWarning->hide();
     label_shortcutsConflictWarning->clear();
@@ -8957,6 +8959,20 @@ void dlgProfilePreferences::slot_themeSelected(int index)
     previewEditorTheme(code_editor_theme_selection_combobox->itemText(index), code_editor_theme_selection_combobox->itemData(index).toString());
 }
 
+void dlgProfilePreferences::showInPreview(const QString& script)
+{
+    auto* document = edbeePreviewWidget->textDocument();
+    // Every re-read of the settings comes through here, which must not move the caret of someone reading the script
+    if (document->text() == script) {
+        return;
+    }
+
+    // setText() leaves the caret and the undo history of the old text, either of which can point past the end of this one
+    edbeePreviewWidget->controller()->moveCaretToOffset(0, false);
+    document->setText(script);
+    document->textUndoStack()->clear();
+}
+
 // user has picked a different script to preview, so show it
 void dlgProfilePreferences::slot_scriptSelected(int index)
 {
@@ -8969,25 +8985,24 @@ void dlgProfilePreferences::slot_scriptSelected(int index)
     auto itemType = data.first;
     auto itemId = data.second;
 
-    auto preview = edbeePreviewWidget->textDocument();
     if (itemType == qsl("trigger")) {
         auto pT = pHost->getTriggerUnit()->getTrigger(itemId);
-        preview->setText(pT ? pT->getScript() : tr("{missing, possibly recently deleted trigger item}"));
+        showInPreview(pT ? pT->getScript() : tr("{missing, possibly recently deleted trigger item}"));
     } else if (itemType == qsl("alias")) {
         auto pT = pHost->getAliasUnit()->getAlias(itemId);
-        preview->setText(pT ? pT->getScript() : tr("{missing, possibly recently deleted alias item}"));
+        showInPreview(pT ? pT->getScript() : tr("{missing, possibly recently deleted alias item}"));
     } else if (itemType == qsl("script")) {
         auto pT = pHost->getScriptUnit()->getScript(itemId);
-        preview->setText(pT ? pT->getScript() : tr("{missing, possibly recently deleted script item}"));
+        showInPreview(pT ? pT->getScript() : tr("{missing, possibly recently deleted script item}"));
     } else if (itemType == qsl("timer")) {
         auto pT = pHost->getTimerUnit()->getTimer(itemId);
-        preview->setText(pT ? pT->getScript() : tr("{missing, possibly recently deleted timer item}"));
+        showInPreview(pT ? pT->getScript() : tr("{missing, possibly recently deleted timer item}"));
     } else if (itemType == qsl("key")) {
         auto pT = pHost->getKeyUnit()->getKey(itemId);
-        preview->setText(pT ? pT->getScript() : tr("{missing, possibly recently deleted key item}"));
+        showInPreview(pT ? pT->getScript() : tr("{missing, possibly recently deleted key item}"));
     } else if (itemType == qsl("button")) {
         auto pT = pHost->getActionUnit()->getAction(itemId);
-        preview->setText(pT ? pT->getScript() : tr("{missing, possibly recently deleted button item}"));
+        showInPreview(pT ? pT->getScript() : tr("{missing, possibly recently deleted button item}"));
     }
 }
 

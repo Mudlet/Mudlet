@@ -295,6 +295,7 @@ private:
     void disableHostDetails();
     void enableHostDetails();
     void clearHostDetails();
+    void showInPreview(const QString& script);
     void disconnectHostRelatedControls();
     void generateMapGlyphDisplay();
     void generateDiscordTooltips();
