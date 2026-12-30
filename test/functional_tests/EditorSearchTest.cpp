@@ -1074,6 +1074,7 @@ private slots:
 
         const QString before = qsl("local a = foo");
         const QString replacement = qsl("foooooooooooooooooooooo");
+        const QString after = qsl("local a = ") + replacement;
         mpEditor->mpSourceEditorEdbeeDocument->setText(before);
         mpEditor->mpSourceEditorFindArea->lineEdit_findText->setText(qsl("foo"));
         mpEditor->mpSourceEditorFindArea->lineEdit_replaceText->setText(replacement);
@@ -1083,7 +1084,7 @@ private slots:
         selection->addRange(10, 13);
 
         mpEditor->slot_sourceReplace();
-        QCOMPARE(mpEditor->mpSourceEditorEdbeeDocument->text(), qsl("local a = ") + replacement);
+        QCOMPARE(mpEditor->mpSourceEditorEdbeeDocument->text(), after);
         QCOMPARE(selection->range(0).min(), size_t{10});
         QCOMPARE(selection->range(0).max(), size_t{10} + replacement.size());
 
@@ -1096,7 +1097,7 @@ private slots:
         QCOMPARE(selection->range(0).max(), size_t{13});
 
         controller->redo();
-        QCOMPARE(mpEditor->mpSourceEditorEdbeeDocument->text(), qsl("local a = ") + replacement);
+        QCOMPARE(mpEditor->mpSourceEditorEdbeeDocument->text(), after);
         QCOMPARE(selection->range(0).min(), size_t{10});
         QCOMPARE(selection->range(0).max(), size_t{10} + replacement.size());
     }
