@@ -164,8 +164,9 @@ private slots:
         mudlet::self()->setStorePasswordsSecurely(false);
         QVERIFY2(HostManager::self()->addHost(mLoadedProfile, QString(), QString(), QString()), "failed to put a loaded profile in the pool");
 
-        // the "My games" tab, which lists only the profiles made above
+        // the "My games" tab, flat (ungrouped), so all 41 127.0.0.1:4000 test profiles produce a vertical scrollbar
         MudletApp::getQSettings()->setValue(qsl("connectionDialogActiveTab"), scmMyGamesTab);
+        MudletApp::getQSettings()->setValue(qsl("connectionDialogGroupByServer"), false);
         mudlet::self()->startAutoLogin({});
         QVERIFY(QTest::qWaitFor(
                 []() {

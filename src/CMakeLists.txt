@@ -304,6 +304,7 @@ set(mudlet_app_SRCS
     TAccessibleLabel.cpp
     TAccessibleTextEdit.cpp
     TCommandLine.cpp
+    TCommandPalette.cpp
     TPasswordEntry.cpp
     TConsole.cpp
     TConsoleFootStyle.cpp
@@ -678,6 +679,7 @@ set(mudlet_app_HDRS
     TAccessibleLabel.h
     TAccessibleTextEdit.h
     TCommandLine.h
+    TCommandPalette.h
     TPasswordEntry.h
     TConsole.h
     TDebugFilterBar.h
@@ -1284,6 +1286,10 @@ if(USE_GUI)
   if(USE_VARIABLE_SPLASH_SCREEN)
     target_sources(${LIB_MUDLET_APP_TARGET} PRIVATE additional_splash_screens.qrc)
     target_compile_definitions(${LIB_MUDLET_APP_TARGET} PUBLIC INCLUDE_VARIABLE_SPLASH_SCREEN)
+  endif()
+  if(USE_DEV_FEEDBACK_TOOLS)
+    target_sources(${LIB_MUDLET_APP_TARGET} PRIVATE DevFeedbackTools.cpp DevFeedbackTools.h)
+    target_compile_definitions(${LIB_MUDLET_APP_TARGET} PUBLIC INCLUDE_DEV_FEEDBACK_TOOLS)
   endif()
   if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     set_property(SOURCE "${CMAKE_CURRENT_BINARY_DIR}/${LIB_MUDLET_APP_TARGET}_autogen/mocs_compilation.cpp"
