@@ -134,6 +134,8 @@ class DesignColourLiteralTest : public QObject
                           QStringLiteral("dlgSourceEditorFindArea.h"),
                           QStringLiteral("TDetachedWindow.cpp"),
                           QStringLiteral("TConsoleFootStyle.cpp"),
+                          QStringLiteral("TCommandPalette.cpp"),
+                          QStringLiteral("TCommandPalette.h"),
                           QStringLiteral("mudlet.cpp"),
                           QStringLiteral("ui/trigger_editor.ui"),
                           QStringLiteral("ui/triggers_main_area.ui"),

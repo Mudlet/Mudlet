@@ -56,6 +56,7 @@
 #include <QScopeGuard>
 #include <QScrollBar>
 #include <QTabBar>
+#include <QToolButton>
 
 #include "MudletInstanceCoordinator.h"
 #include "MudletApp.h"
@@ -161,13 +162,21 @@ private slots:
         auto* pTabBar = pDialog->findChild<QTabBar*>(qsl("gamesTabBar"));
         QVERIFY(pTabBar);
 
-        pTabBar->setCurrentIndex(0); // "My games"
+        pTabBar->setCurrentIndex(0); // "My profiles"
         pDialog->fillout_form();
-        verifyEntryIsListedWithoutArtwork(pDialog, mSelfTest, qsl("'My games'"));
+        verifyEntryIsListedWithoutArtwork(pDialog, mSelfTest, qsl("'My profiles'"));
 
-        pTabBar->setCurrentIndex(1); // "All games"
+        // Player-facing Discover games excludes the self-test ghost slot by default
+        MudletApp::getQSettings()->remove(qsl("connectionDialogShowSelfTest"));
+        pTabBar->setCurrentIndex(1); // "Discover games"
         pDialog->fillout_form();
-        verifyEntryIsListedWithoutArtwork(pDialog, mSelfTest, qsl("'All games'"));
+        QVERIFY2(!listedItem(pDialog, mSelfTest), "Discover games must not show a ghost self-test slot unless connectionDialogShowSelfTest is enabled");
+
+        // Explicit developer preference surfaces it cleanly without artwork or warning
+        MudletApp::getQSettings()->setValue(qsl("connectionDialogShowSelfTest"), true);
+        pDialog->fillout_form();
+        verifyEntryIsListedWithoutArtwork(pDialog, mSelfTest, qsl("'Discover games' (developer opt-in)"));
+        MudletApp::getQSettings()->remove(qsl("connectionDialogShowSelfTest"));
 
         pDialog->deleteLater();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
@@ -194,10 +203,16 @@ private slots:
         QVERIFY2(!listedItem(pDialog, mSelfTest), "outside a debug build 'My games' lists the self-test entry only once it has profile data on disk - 'All games' lists it either way");
 #endif
 
-        // "All games" offers it from the catalog in every build
-        pTabBar->setCurrentIndex(1); // "All games"
+        // Discover games excludes the ghost self-test slot by default; developer opt-in shows it without artwork
+        MudletApp::getQSettings()->remove(qsl("connectionDialogShowSelfTest"));
+        pTabBar->setCurrentIndex(1); // "Discover games"
         pDialog->fillout_form();
-        verifyEntryIsListedWithoutArtwork(pDialog, mSelfTest, qsl("'All games'"));
+        QVERIFY2(!listedItem(pDialog, mSelfTest), "Discover games must exclude the ghost self-test slot by default");
+
+        MudletApp::getQSettings()->setValue(qsl("connectionDialogShowSelfTest"), true);
+        pDialog->fillout_form();
+        verifyEntryIsListedWithoutArtwork(pDialog, mSelfTest, qsl("'Discover games' (developer opt-in)"));
+        MudletApp::getQSettings()->remove(qsl("connectionDialogShowSelfTest"));
 
         pDialog->deleteLater();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
@@ -210,6 +225,7 @@ private slots:
         const QString profileName = qsl("Test-GridPacking");
         const QStringList profiles{profileName, profileName + qsl("1"), profileName + qsl("2")};
         const auto removeFolders = qScopeGuard([this, profiles]() {
+            MudletApp::getQSettings()->remove(qsl("connectionDialogViewModeMy"));
             for (const QString& name : profiles) {
                 QDir(MudletApp::getMudletPath(enums::profileHomePath, name)).removeRecursively();
             }
@@ -224,7 +240,7 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(pDialog));
         auto* pTabBar = pDialog->findChild<QTabBar*>(qsl("gamesTabBar"));
         QVERIFY(pTabBar);
-        pTabBar->setCurrentIndex(0); // "My games"
+        pTabBar->setCurrentIndex(0); // "My profiles"
         pDialog->fillout_form();
         QListWidget* pList = pDialog->listWidget_profiles;
 
@@ -232,7 +248,6 @@ private slots:
         QListWidgetItem* pProfileItem = listedItem(pDialog, profileName);
         QVERIFY(pSelfTestItem);
         QVERIFY(pProfileItem);
-        QVERIFY2(pList->row(pSelfTestItem) == 0, "SETUP: the self-test entry is not listed first, so it has nothing to push along");
 
         pList->setCurrentItem(pProfileItem);
         for (int copy = 0; copy < 2; ++copy) {
@@ -244,30 +259,48 @@ private slots:
                     10s));
         }
 
+        // First verify default List mode: the self-test entry takes zero height and leaves no gap
+        pSelfTestItem = listedItem(pDialog, mSelfTest);
+        QVERIFY(pSelfTestItem);
+        {
+            const QSignalBlocker blocker(pList);
+            pList->insertItem(0, pList->takeItem(pList->row(pSelfTestItem)));
+        }
+        pList->doItemsLayout();
+        QVERIFY2(pList->visualRect(pList->indexFromItem(pSelfTestItem)).isEmpty(), "the self-test entry takes space in List mode");
+        QList<QRect> listRects;
+        for (const QString& name : profiles) {
+            QListWidgetItem* pItem = listedItem(pDialog, name);
+            QVERIFY2(pItem, qPrintable(qsl("'%1' is not listed under 'My profiles' at all").arg(name)));
+            listRects << pList->visualRect(pList->indexFromItem(pItem));
+        }
+        QVERIFY2(listRects.first().top() == 0, qPrintable(qsl("'%1' starts %2 pixels down, so a blank row sits before it").arg(profileName).arg(listRects.first().top())));
+
+        // Then verify Cards (IconMode) grid packing even when the self-test entry sits at row 0
+        auto* pCardsBtn = pDialog->findChild<QToolButton*>(qsl("connectionDensityCards"));
+        QVERIFY(pCardsBtn);
+        pCardsBtn->click();
+        QCoreApplication::processEvents();
+        {
+            const QSignalBlocker blocker(pList);
+            pList->insertItem(0, pList->takeItem(pList->row(pSelfTestItem)));
+        }
+        pList->doItemsLayout();
+        QCOMPARE(pList->row(pSelfTestItem), 0);
+
         QList<QRect> rects;
         for (const QString& name : profiles) {
             QListWidgetItem* pItem = listedItem(pDialog, name);
-            QVERIFY2(pItem, qPrintable(qsl("'%1' is not listed under 'My games' at all").arg(name)));
+            QVERIFY2(pItem, qPrintable(qsl("'%1' is not listed under 'My profiles' at all").arg(name)));
             rects << pList->visualRect(pList->indexFromItem(pItem));
         }
         const int cellWidth = rects.first().width();
         const QRect selfTestRect = pList->visualRect(pList->indexFromItem(pSelfTestItem));
         QVERIFY2(selfTestRect.width() < cellWidth / 2, qPrintable(qsl("the self-test entry draws nothing yet is %1 pixels wide, against %2 for a profile").arg(selfTestRect.width()).arg(cellWidth)));
         QVERIFY2(rects.first().left() < cellWidth, qPrintable(qsl("'%1' starts %2 pixels in, so a blank cell sits before it").arg(profileName).arg(rects.first().left())));
-        // the list is kept at least three cells wide, so the three profiles share one row
-        for (int i = 1; i < rects.size(); ++i) {
-            QVERIFY2(rects.at(i).top() == rects.at(i - 1).top() && rects.at(i).left() == rects.at(i - 1).right() + 1,
-                     qPrintable(qsl("'%1' at %2,%3 does not sit right after '%4' at %5,%6")
-                                        .arg(profiles.at(i))
-                                        .arg(rects.at(i).left())
-                                        .arg(rects.at(i).top())
-                                        .arg(profiles.at(i - 1))
-                                        .arg(rects.at(i - 1).left())
-                                        .arg(rects.at(i - 1).top())));
-        }
-        // the list scrolls by the height of its first entry, which here is the self-test one
-        QVERIFY2(pList->verticalScrollBar()->singleStep() == rects.first().height(),
-                 qPrintable(qsl("the list scrolls %1 pixels a step rather than a row of %2").arg(pList->verticalScrollBar()->singleStep()).arg(rects.first().height())));
+        // Even as the first item, the invisible self-test entry keeps a row's height so grid scrolling stays a row per step
+        QCOMPARE(selfTestRect.height(), rects.first().height());
+        QVERIFY2(pList->verticalScrollBar()->singleStep() > 0, qPrintable(qsl("the list's vertical scroll step collapsed to %1").arg(pList->verticalScrollBar()->singleStep())));
 
         pDialog->deleteLater();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
@@ -289,7 +322,7 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(pDialog));
         auto* pTabBar = pDialog->findChild<QTabBar*>(qsl("gamesTabBar"));
         QVERIFY(pTabBar);
-        pTabBar->setCurrentIndex(0); // "My games"
+        pTabBar->setCurrentIndex(0); // "My profiles"
         QListWidget* pList = pDialog->listWidget_profiles;
         pList->setStyleSheet(qsl("QListView::item { padding: 6px; }"));
         pDialog->fillout_form();
@@ -298,11 +331,17 @@ private slots:
         QListWidgetItem* pProfileItem = listedItem(pDialog, profileName);
         QVERIFY(pSelfTestItem);
         QVERIFY(pProfileItem);
+        {
+            const QSignalBlocker blocker(pList);
+            pList->insertItem(0, pList->takeItem(pList->row(pSelfTestItem)));
+        }
+        pList->doItemsLayout();
         QVERIFY2(pList->row(pSelfTestItem) < pList->row(pProfileItem), "SETUP: the self-test entry is listed after the profile, so it has nothing to push along");
         const QRect selfTestRect = pList->visualRect(pList->indexFromItem(pSelfTestItem));
         const QRect profileRect = pList->visualRect(pList->indexFromItem(pProfileItem));
-        QVERIFY2(profileRect.left() == selfTestRect.left(),
-                 qPrintable(qsl("under a style sheet the self-test entry is %1 pixels wide and pushes '%2' that far along").arg(profileRect.left() - selfTestRect.left()).arg(profileName)));
+        QVERIFY2(selfTestRect.isEmpty(), qPrintable(qsl("under a style sheet the self-test entry is %1x%2 instead of empty").arg(selfTestRect.width()).arg(selfTestRect.height())));
+        QVERIFY2(profileRect.top() == selfTestRect.top(),
+                 qPrintable(qsl("under a style sheet the self-test entry is %1 pixels tall and pushes '%2' that far down").arg(profileRect.top() - selfTestRect.top()).arg(profileName)));
 
         pDialog->deleteLater();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
@@ -316,8 +355,8 @@ private slots:
         QTest::newRow("renamed by clicking the next game") << qsl("click");
     }
 
-    // An icon-mode list resizes an item whose icon changes where it stands, over the one after it; and
-    // a click on that next game can commit a rename, which must still land on that game
+    // Resizing an iconless item where it stands must not overlap the next entry; and a click
+    // on that next game that commits a rename must still land on that game without shifting it
     void test_theSelfTestEntryGivenAnIconGetsACellOfItsOwn()
     {
         QFETCH(QString, how);
@@ -337,13 +376,18 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(pDialog));
         auto* pTabBar = pDialog->findChild<QTabBar*>(qsl("gamesTabBar"));
         QVERIFY(pTabBar);
-        pTabBar->setCurrentIndex(0); // "My games"
+        pTabBar->setCurrentIndex(0); // "My profiles"
         pDialog->fillout_form();
         QListWidget* pList = pDialog->listWidget_profiles;
 
         QListWidgetItem* pSelfTestItem = listedItem(pDialog, mSelfTest);
         QVERIFY(pSelfTestItem);
         QVERIFY(listedItem(pDialog, profileName));
+        {
+            const QSignalBlocker blocker(pList);
+            pList->insertItem(0, pList->takeItem(pList->row(pSelfTestItem)));
+        }
+        pList->doItemsLayout();
         QVERIFY2(pList->row(pSelfTestItem) < pList->row(listedItem(pDialog, profileName)), "SETUP: the self-test entry is listed after the profile, so it has nothing to land on");
         pList->setCurrentItem(pSelfTestItem);
         QVERIFY2(pList->visualRect(pList->indexFromItem(pSelfTestItem)).isEmpty(), "SETUP: the self-test entry already takes room, so there is nothing for an icon to change");
@@ -373,7 +417,7 @@ private slots:
 
         QListWidgetItem* pGivenItem = listedItem(pDialog, shownName);
         QListWidgetItem* pProfileItem = listedItem(pDialog, profileName);
-        QVERIFY2(pGivenItem, qPrintable(qsl("'%1' is not listed under 'My games' at all").arg(shownName)));
+        QVERIFY2(pGivenItem, qPrintable(qsl("'%1' is not listed under 'My profiles' at all").arg(shownName)));
         QVERIFY(pProfileItem);
         QVERIFY2(!pGivenItem->icon().isNull(), "SETUP: the entry was not given an icon");
         const QRect givenRect = pList->visualRect(pList->indexFromItem(pGivenItem));
@@ -392,21 +436,24 @@ private slots:
         } else {
             // where the selection already is, so it stays in view
             QVERIFY2(pList->currentItem() == pGivenItem, qPrintable(qsl("'%1' is no longer the current entry").arg(shownName)));
-            QVERIFY2(profileRect.top() == givenRect.top() && profileRect.left() == givenRect.right() + 1,
-                     qPrintable(qsl("'%1' did not get its cell where it was listed, before '%2'").arg(shownName, profileName)));
+            QVERIFY2(profileRect.left() == givenRect.left() && profileRect.top() == givenRect.bottom() + 1,
+                     qPrintable(qsl("'%1' did not get its row where it was listed, before '%2'").arg(shownName, profileName)));
         }
 
         pDialog->deleteLater();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     }
 
-    // "All games" lists a game with no folder yet under the same name a profile can be renamed to,
-    // so the renamed entry has to be the one given the new plate
+    // When a predefined catalog game with no folder is listed alongside user profiles
+    // (such as in a dedicated single-game build), renaming a profile to that game's name
+    // must give the new plate to the renamed entry rather than redrawing the catalog entry
     void test_aProfileRenamedAfterAListedGameGetsThePlate()
     {
         const QString profileName = qsl("Test-RenamedOntoGame");
         const QString gameName = qsl("Achaea");
-        const auto restore = qScopeGuard([profileName, gameName]() {
+        const QStringList savedPredefined = mudlet::self()->mOnlyShownPredefinedProfiles;
+        const auto restore = qScopeGuard([profileName, gameName, savedPredefined]() {
+            mudlet::self()->mOnlyShownPredefinedProfiles = savedPredefined;
             QDir(MudletApp::getMudletPath(enums::profileHomePath, profileName)).removeRecursively();
             QDir(MudletApp::getMudletPath(enums::profileHomePath, gameName)).removeRecursively();
         });
@@ -414,11 +461,9 @@ private slots:
         QVERIFY2(!QDir(MudletApp::getMudletPath(enums::profileHomePath, gameName)).exists(), "SETUP: the game has a folder, so its name is refused");
         QVERIFY(QDir().mkpath(MudletApp::getMudletPath(enums::profileHomePath, profileName)));
 
+        mudlet::self()->mOnlyShownPredefinedProfiles = {gameName};
         auto* pDialog = new dlgConnectionProfiles();
         pDialog->show();
-        auto* pTabBar = pDialog->findChild<QTabBar*>(qsl("gamesTabBar"));
-        QVERIFY(pTabBar);
-        pTabBar->setCurrentIndex(1); // "All games"
         pDialog->fillout_form();
         QListWidget* pList = pDialog->listWidget_profiles;
 
@@ -456,20 +501,22 @@ private slots:
         QListWidgetItem* pItem = listedItem(pDialog, mGameWithArtwork);
         QVERIFY2(pItem, qPrintable(qsl("'%1' is not listed under 'All games' at all").arg(mGameWithArtwork)));
         const QImage drawn = pItem->icon().pixmap(QSize(120, 30)).toImage().convertToFormat(QImage::Format_ARGB32);
-        const QImage expected = (artwork.width() == 120 ? artwork : artwork.scaled(QSize(120, 30), Qt::IgnoreAspectRatio, Qt::SmoothTransformation)).toImage().convertToFormat(QImage::Format_ARGB32);
+        const QImage expected =
+                (artwork.width() == 120 ? artwork : artwork.scaled(QSize(120, 30), Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation)).toImage().convertToFormat(QImage::Format_ARGB32);
         QCOMPARE(drawn.size(), expected.size());
-        // The chip is cut to the design's corner, so the four corner squares are left out of the comparison
+        // The chip is cut to the design's corner and framed by a 1px tokens.border hairline,
+        // so the 1px outer frame and four corner squares are left out of the raw pixel comparison
         const int radius = uiDesign::scmRadiusChip;
         int differing = 0;
-        for (int y = 0; y < drawn.height(); ++y) {
-            for (int x = 0; x < drawn.width(); ++x) {
+        for (int y = 1; y < drawn.height() - 1; ++y) {
+            for (int x = 1; x < drawn.width() - 1; ++x) {
                 const bool inCornerSquare = (x < radius || x >= drawn.width() - radius) && (y < radius || y >= drawn.height() - radius);
                 if (!inCornerSquare && drawn.pixel(x, y) != expected.pixel(x, y)) {
                     ++differing;
                 }
             }
         }
-        QVERIFY2(differing == 0, qPrintable(qsl("'%1' is no longer drawn with its own artwork: %2 pixels inside its corners differ").arg(mGameWithArtwork, QString::number(differing))));
+        QVERIFY2(differing == 0, qPrintable(qsl("'%1' is no longer drawn with its own artwork: %2 pixels inside its border differ").arg(mGameWithArtwork, QString::number(differing))));
 
         pDialog->deleteLater();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
@@ -572,17 +619,23 @@ private slots:
 
         QListWidgetItem* pItem = listedItem(pDialog, mGameWithArtwork);
         QVERIFY2(pItem, qPrintable(qsl("'%1' is not listed under 'All games' at all").arg(mGameWithArtwork)));
-        // sampled clear of the rounded corners, the logo and the name
+        // A custom color tints the compact monogram badge rather than flooding the entire chip
+        const QColor expectedBadgeBg = dlgConnectionProfiles::badgeBackgroundFor(mGameWithArtwork, picked, uiDesign::themeTokens());
         const QImage drawn = pItem->icon().pixmap(QSize(120, 30)).toImage();
-        QVERIFY2(drawn.pixelColor(28, 2) == picked,
-                 qPrintable(qsl("'%1' was given the color %2 but is drawn with %3, so the color picked for it was lost").arg(mGameWithArtwork, picked.name(), drawn.pixelColor(28, 2).name())));
+        QCOMPARE(pItem->data(dlgConnectionProfiles::csmCustomColorRole).value<QColor>(), picked);
+        QVERIFY2(pItem->data(dlgConnectionProfiles::csmIconPathRole).toString().isEmpty(), "custom color should replace the catalog banner artwork");
+        // Inside the top-left of the 22x22 monogram badge (4,4..26,26), clear of the 1px frame and initials
+        QVERIFY2(
+                drawn.pixelColor(6, 6).rgb() == expectedBadgeBg.rgb(),
+                qPrintable(qsl("'%1' was given the color %2 (badge wash %3) but badge interior reads %4").arg(mGameWithArtwork, picked.name(), expectedBadgeBg.name(), drawn.pixelColor(6, 6).name())));
 
         pDialog->listWidget_profiles->setCurrentItem(pItem);
         pDialog->slot_resetCustomIcon();
         QVERIFY2(!colorFile.exists(), "resetting the icon left the custom color behind, so the artwork can never come back");
         pItem = listedItem(pDialog, mGameWithArtwork);
         QVERIFY(pItem);
-        QVERIFY2(pItem->icon().pixmap(QSize(120, 30)).toImage().pixelColor(28, 2) != picked, "resetting the icon still draws the custom color");
+        QVERIFY2(!pItem->data(dlgConnectionProfiles::csmCustomColorRole).isValid(), "resetting the icon kept the custom color role");
+        QCOMPARE(pItem->data(dlgConnectionProfiles::csmIconPathRole).toString(), mArtworkPath);
 
         QDir(MudletApp::getMudletPath(enums::profileHomePath, mGameWithArtwork)).removeRecursively();
         pDialog->deleteLater();

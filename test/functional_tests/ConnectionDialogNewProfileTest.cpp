@@ -167,7 +167,7 @@ private slots:
     }
 
     // While the name is still the placeholder the Offline button is off, so
-    // the notice must not offer it as the way to open the profile
+    // the dialog must not offer it as the way to open the profile
     void test_anUnnamedNewProfileIsAskedForItsName()
     {
         auto* pDialog = dialog();
@@ -177,8 +177,11 @@ private slots:
 
         QString shown = pDialog->notificationAreaMessageBox->text();
         QVERIFY2(!pDialog->offline_button->isEnabled(), "Offline was offered for a profile with only the placeholder name");
-        QVERIFY2(shown.contains(qsl("Please enter a name for this profile")), qPrintable(shown));
+        QVERIFY2(!pDialog->connect_button->isEnabled(), "Connect was offered for a profile with only the placeholder name");
         QVERIFY2(!shown.contains(qsl("Offline button")), qPrintable(shown));
+        auto* pDraftSubtitle = pDialog->findChild<QLabel*>(qsl("connectionInspectorSubtitleLabel"));
+        QVERIFY(pDraftSubtitle);
+        QVERIFY2(pDraftSubtitle->text().contains(qsl("name your profile"), Qt::CaseInsensitive), qPrintable(pDraftSubtitle->text()));
 
         pDialog->host_name_entry->setText(mProfileUrl);
         shown = pDialog->notificationAreaMessageBox->text();
