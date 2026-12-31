@@ -222,7 +222,7 @@ private:
         if (!TestProfile::waitForConnection(host)) {
             return nullptr;
         }
-        return mudlet::self()->getActiveHost();
+        return host;
     }
 
     void deleteProfileDirectory(const QString& profileName)
