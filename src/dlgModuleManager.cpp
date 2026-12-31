@@ -159,6 +159,7 @@ void dlgModuleManager::layoutModules()
         auto itemPriority = new ModuleTableItem();
         QStringList moduleInfo = mpHost->mInstalledModules[pModule];
 
+        masterModule->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
         if (moduleInfo.at(1).toInt()) {
             masterModule->setCheckState(Qt::Checked);
         } else {
