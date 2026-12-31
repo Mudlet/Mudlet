@@ -583,6 +583,9 @@ private:
     void downloadAndInstallGUIPackage(const GUIPackageOffer& offer);
     void startNextGUIPackageDownload();
     void installDownloadedGUIPackage(const QString& packagePath, const QString& packageVersion);
+    void packageDownloadFailed(QNetworkReply* reply);
+    void raiseServerGuiDownloadStarted(const QString& packagePath);
+    void raiseServerGuiInstallFailed(const QString& packagePath);
     void handleGUIPackageInstallationAndUpgrade(QJsonDocument document);
 
     static std::pair<bool, bool> testReadReplayFile();
@@ -759,6 +762,8 @@ private:
     bool mUSE_IRE_DRIVER_BUGFIX = false;
 
     QNetworkReply* mpPackageDownloadReply = nullptr;
+    // set while a download is aborted for a new one of the same package
+    bool mReplacingPackageDownload = false;
 
     bool mMCCP_version_1 = false;
     bool mMCCP_version_2 = false;

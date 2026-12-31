@@ -2176,6 +2176,16 @@ function BaseUI.dormant()
   return BaseUI.settings.hidden or BaseUI.settings.standingAside ~= nil
 end
 
+-- Strikes a package off the ones downloading, and returns whether that leaves others
+local function othersDownloading(packageName)
+  local pending = BaseUI.guiInstallPending
+  if not pending then
+    return false
+  end
+  pending.downloading[packageName] = nil
+  return next(pending.downloading) ~= nil
+end
+
 -- a game that supplies its own interface wins: the moment Mudlet installs a
 -- Client.GUI package the starter UI stands aside - capture triggers retired,
 -- dock hidden - and stays aside in later sessions. Deliberately silent: the
@@ -2186,7 +2196,7 @@ end
 function BaseUI.standAside(_, packageName)
   if getConfig("mobileLayout") == true and not fitsPhone(packageName) then
     -- a decline names no package, and can come with a download that is still going
-    if packageName then
+    if packageName and not othersDownloading(packageName) then
       BaseUI.finishGuiInstallWait()
     end
     return
@@ -2502,20 +2512,51 @@ local function offerInstallsNothing(offer)
   return table.contains(getPackages(), (name:gsub("[\\.]", "")))
 end
 
--- The game's interface is downloaded after this and installed later still.
--- sysServerGuiInstalled says when that is over, but a download that fails or is
--- cancelled says nothing, so the wait has an end.
+-- BaseUI.guiInstallPending is set for as long as an interface of the game's may be
+-- installing. It lists the packages downloading, as an event always follows when one
+-- installs or fails; with none in it there is a timer, as no event follows an offer the
+-- client does not take up.
+local function waitForGuiDownload()
+  BaseUI.endGuiInstallWait()
+  BaseUI.guiInstallPending = { downloading = {}, timer = tempTimer(60, function()
+    BaseUI.finishGuiInstallWait()
+  end) }
+end
+
 function BaseUI.serverGuiOffered(event)
   local offer = offerTable(event)
   if offer and offerInstallsNothing(offer) then
     return
   end
-  BaseUI.endGuiInstallWait()
-  BaseUI.guiInstallPending = tempTimer(60, function()
-    BaseUI.finishGuiInstallWait()
-  end)
+  -- a GMCP offer's download starts before its event is raised
+  local pending = BaseUI.guiInstallPending
+  if pending and next(pending.downloading) then
+    return
+  end
+  waitForGuiDownload()
   BaseUI.syncMapButton()
   BaseUI.syncMapPoll()
+end
+
+function BaseUI.serverGuiDownloadStarted(_, packageName)
+  local downloading = BaseUI.guiInstallPending and BaseUI.guiInstallPending.downloading or {}
+  downloading[packageName] = true
+  BaseUI.endGuiInstallWait()
+  BaseUI.guiInstallPending = { downloading = downloading }
+  BaseUI.syncMapButton()
+  BaseUI.syncMapPoll()
+end
+
+function BaseUI.serverGuiInstallFailed(_, packageName, moreWaiting)
+  if not BaseUI.guiInstallPending or othersDownloading(packageName) then
+    return
+  end
+  if moreWaiting then
+    -- the client may yet leave the next one out
+    waitForGuiDownload()
+  else
+    BaseUI.finishGuiInstallWait()
+  end
 end
 
 -- The wait is over and no interface took this one's place
@@ -2550,10 +2591,11 @@ function BaseUI.forgetDeferred()
 end
 
 function BaseUI.endGuiInstallWait()
-  if BaseUI.guiInstallPending then
-    killTimer(BaseUI.guiInstallPending)
-    BaseUI.guiInstallPending = nil
+  local pending = BaseUI.guiInstallPending
+  if pending and pending.timer then
+    killTimer(pending.timer)
   end
+  BaseUI.guiInstallPending = nil
 end
 
 -- the embedded mapper shows a clipped "load or create a map" widget while the
@@ -4237,6 +4279,8 @@ onEvent("gmcp.Client.GUI", "BaseUI.serverGuiOffered")
 onEvent("gmcp.client.gui", "BaseUI.serverGuiOffered")
 -- the same offer over ATCP, whose event names have no dots
 onEvent("ClientGUI", "BaseUI.serverGuiOffered")
+onEvent("sysServerGuiDownloadStarted", "BaseUI.serverGuiDownloadStarted")
+onEvent("sysServerGuiInstallFailed", "BaseUI.serverGuiInstallFailed")
 onEvent("sysMapDownloadEvent", "BaseUI.checkMapData")
 onEvent("sysMapAreaChanged", "BaseUI.checkMapData")
 onEvent("gmcp.Room.Info", "BaseUI.checkMapData")

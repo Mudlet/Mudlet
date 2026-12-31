@@ -320,6 +320,170 @@ describe("Tests the starter UI while a game's own interface downloads", function
     end)
   end)
 
+  -- the client names a package as its download starts, and again as it installs or
+  -- fails; a boolean with a failure says whether more offered packages are to follow
+  describe("once the download has started", function()
+    local function started(name)
+      raiseEvent("sysServerGuiDownloadStarted", name or gamePackage)
+    end
+
+    local function failed(moreWaiting, name)
+      raiseEvent("sysServerGuiInstallFailed", name or gamePackage, moreWaiting)
+    end
+
+    local function limits()
+      local count = 0
+      for _, timer in pairs(timers) do
+        if timer.delay == 60 then
+          count = count + 1
+        end
+      end
+      return count
+    end
+
+    -- a dock that shows the placeholder, with a map to look for from here on
+    local function dockLookingForAMap()
+      BaseUI.compactWindow = function() return false end
+      BaseUI.mapHasData = function() return false end
+      gmcpVitals("90")
+      assert.is_not_nil(BaseUI.mapPollTimer)
+      BaseUI.mapHasData = function() return true end
+    end
+
+    local function lookForTheMap()
+      raiseEvent("mapOpenEvent")
+      pass(0)
+      BaseUI.checkMapData()
+    end
+
+    -- a GMCP offer's download starts before the event of the offer, an ATCP one's after it
+    local orders = {
+      { "after the offer's event", function() offer() started() end },
+      { "before the offer's event", function() started() offer() end },
+    }
+
+    for _, order in ipairs(orders) do
+      it("waits for as long as the download takes when it started " .. order[1], function()
+        dockLookingForAMap()
+        order[2]()
+        assert.are.equal(0, limits())
+        pass(60)
+        lookForTheMap()
+        assert.is_not_nil(BaseUI.guiInstallPending)
+        assert.is_nil(BaseUI.mapPollTimer)
+        assert.are.equal(0, mappersMade)
+      end)
+    end
+
+    it("puts no limit on it when the game makes another offer meanwhile", function()
+      offer()
+      started()
+      offer({ version = "1", url = "https://example.com/ui/another.mpackage" })
+      assert.are.equal(0, limits())
+      gmcpVitals("90")
+      pass(60)
+      assert.is_nil(BaseUI.container)
+    end)
+
+    it("shows what came in and looks for the map again when it fails", function()
+      dockLookingForAMap()
+      offer()
+      started()
+      gmcpChat("heldchat")
+      failed(false)
+      assert.is_nil(BaseUI.guiInstallPending)
+      assert.are.equal(1, mappersMade)
+      assert.are.equal(1, timesInChat("all", "heldchat"))
+    end)
+
+    it("polls for a map again when it fails before there is one", function()
+      dockLookingForAMap()
+      BaseUI.mapHasData = function() return false end
+      offer()
+      started()
+      assert.is_nil(BaseUI.mapPollTimer)
+      failed(false)
+      assert.is_not_nil(BaseUI.mapPollTimer)
+      assert.are.equal(0, mappersMade)
+    end)
+
+    it("waits up to a minute for the next package when it fails with more to follow", function()
+      dockLookingForAMap()
+      offer()
+      started()
+      failed(true)
+      assert.are.equal(1, limits())
+      lookForTheMap()
+      assert.are.equal(0, mappersMade)
+      pass(60)
+      assert.is_nil(BaseUI.guiInstallPending)
+      assert.are.equal(1, mappersMade)
+    end)
+
+    it("waits without a limit again once the next package downloads", function()
+      dockLookingForAMap()
+      offer()
+      started()
+      failed(true)
+      started("NextGameUI")
+      assert.are.equal(0, limits())
+      pass(60)
+      lookForTheMap()
+      assert.are.equal(0, mappersMade)
+      failed(false, "NextGameUI")
+      assert.are.equal(1, mappersMade)
+    end)
+
+    -- installing a package can run the event loop, which can start the next download
+    it("waits for each of two that overlap", function()
+      dockLookingForAMap()
+      started()
+      started("NextGameUI")
+      failed(false, "NextGameUI")
+      lookForTheMap()
+      assert.is_not_nil(BaseUI.guiInstallPending)
+      assert.are.equal(0, mappersMade)
+      failed(false)
+      assert.is_nil(BaseUI.guiInstallPending)
+      assert.are.equal(1, mappersMade)
+    end)
+
+    it("stands aside when it installs, and stays so when a later one fails", function()
+      offer()
+      started()
+      gmcpVitals("90")
+      raiseEvent("sysServerGuiInstalled", gamePackage)
+      assert.is_nil(BaseUI.guiInstallPending)
+      started("NextGameUI")
+      failed(false, "NextGameUI")
+      assert.is_nil(BaseUI.guiInstallPending)
+      assert.is_true(BaseUI.dormant())
+      assert.is_nil(BaseUI.container)
+      assert.are.equal(0, mappersMade)
+    end)
+
+    it("does not wait again when it fails after 'baseui show'", function()
+      offer()
+      started()
+      BaseUI.show()
+      assert.is_nil(BaseUI.guiInstallPending)
+      failed(true)
+      assert.is_nil(BaseUI.guiInstallPending)
+      assert.are.equal(0, limits())
+    end)
+
+    it("waits in a phone layout for another one still downloading", function()
+      phoneLayout = true
+      started()
+      started("NextGameUI")
+      gmcpVitals("90")
+      raiseEvent("sysServerGuiInstalled", gamePackage)
+      assert.is_nil(BaseUI.container)
+      raiseEvent("sysServerGuiInstalled", "NextGameUI")
+      assert.is_not_nil(BaseUI.container)
+    end)
+  end)
+
   -- an upgrade uninstalls the old copy before the new one is downloaded
   describe("standing aside for an interface that is being upgraded", function()
     local function startUpgrade()
@@ -338,6 +502,19 @@ describe("Tests the starter UI while a game's own interface downloads", function
       assert.are.equal(gamePackage, BaseUI.settings.standingAside)
       assert.is_true(BaseUI.container.hidden)
       pass(60)
+      pass(10)
+      assert.is_nil(BaseUI.settings.standingAside)
+      assert.is_true(BaseUI.onScreen())
+    end)
+
+    it("stays aside for as long as the download takes, then returns if it fails", function()
+      startUpgrade()
+      raiseEvent("sysServerGuiDownloadStarted", gamePackage)
+      pass(60)
+      pass(10)
+      assert.are.equal(gamePackage, BaseUI.settings.standingAside)
+      assert.is_true(BaseUI.container.hidden)
+      raiseEvent("sysServerGuiInstallFailed", gamePackage, false)
       pass(10)
       assert.is_nil(BaseUI.settings.standingAside)
       assert.is_true(BaseUI.onScreen())
