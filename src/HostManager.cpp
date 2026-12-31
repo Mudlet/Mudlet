@@ -106,6 +106,7 @@ HostManager::HostManager(const ConfigRoot configRoot, const QString& configDir)
             TAppFrontend* pView = TAppFrontend::instance();
             pView->setDrawUpperLowerLevels(settings.value(qsl("drawUpperLowerLevels"), true).toBool());
             pView->setShowTabConnectionIndicators(settings.value(qsl("showTabConnectionIndicators"), false).toBool());
+            pView->setSpeakInBackground(settings.value(qsl("screenReaderSpeaksInBackground"), true).toBool());
             sSettingsReadWithoutWindow = true;
         }
     } else if (sMutesLeft && MudletMedia::self() == mpMedia.get()) {

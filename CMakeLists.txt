@@ -417,6 +417,39 @@ if(APPLE)
   endif()
 endif()
 
+# NVDA's controller client, through which TScreenReader reaches NVDA. Optional: without it NVDA gets Qt's
+# announcements, which it drops while Mudlet is in the background
+if(WIN32 AND USE_GUI)
+  set(NVDA_CLIENT_VERSION "2026.3.2")
+  set(NVDA_CLIENT_SHA256 "6ce5e351429a0c992ccfaf3526fee32f2ef13dfa53c5a7189fda11c1f82c957b")
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "ARM64|aarch64")
+    set(NVDA_CLIENT_ARCH arm64)
+  else()
+    set(NVDA_CLIENT_ARCH x64)
+  endif()
+  set(NVDA_CLIENT_DIR "${CMAKE_BINARY_DIR}/nvda-controller-client-${NVDA_CLIENT_VERSION}")
+  if(NOT EXISTS "${NVDA_CLIENT_DIR}/${NVDA_CLIENT_ARCH}/nvdaControllerClient.dll")
+    set(NVDA_CLIENT_ARCHIVE "${CMAKE_BINARY_DIR}/nvda-controller-client.zip")
+    # No EXPECTED_HASH: it makes a failed download fatal, and an offline configure should only lose NVDA
+    file(DOWNLOAD "https://download.nvaccess.org/releases/${NVDA_CLIENT_VERSION}/nvda_${NVDA_CLIENT_VERSION}_controllerClient.zip"
+      "${NVDA_CLIENT_ARCHIVE}" TIMEOUT 60 TLS_VERIFY ON STATUS NVDA_CLIENT_STATUS)
+    list(GET NVDA_CLIENT_STATUS 0 NVDA_CLIENT_STATUS)
+    if(NVDA_CLIENT_STATUS EQUAL 0)
+      file(SHA256 "${NVDA_CLIENT_ARCHIVE}" NVDA_CLIENT_ACTUAL_SHA256)
+    endif()
+    if(NVDA_CLIENT_STATUS EQUAL 0 AND NVDA_CLIENT_ACTUAL_SHA256 STREQUAL NVDA_CLIENT_SHA256)
+      file(ARCHIVE_EXTRACT INPUT "${NVDA_CLIENT_ARCHIVE}" DESTINATION "${NVDA_CLIENT_DIR}"
+        PATTERNS "${NVDA_CLIENT_ARCH}/nvdaControllerClient.dll" license.txt)
+    else()
+      message(WARNING "Could not fetch NVDA's controller client, so NVDA will not hear Mudlet while it is in the background")
+    endif()
+    file(REMOVE "${NVDA_CLIENT_ARCHIVE}")
+  endif()
+  if(EXISTS "${NVDA_CLIENT_DIR}/${NVDA_CLIENT_ARCH}/nvdaControllerClient.dll")
+    set(NVDA_CLIENT_DLL "${NVDA_CLIENT_DIR}/${NVDA_CLIENT_ARCH}/nvdaControllerClient.dll")
+  endif()
+endif()
+
 find_program(CCACHE_FOUND ccache)
 if(CCACHE_FOUND)
   # Checkouts and worktrees only share hits once a base_dir turns their absolute

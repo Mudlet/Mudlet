@@ -11242,6 +11242,10 @@ int TLuaInterpreter::setConfig(lua_State* L)
         TAppFrontend::instance()->setShowTabConnectionIndicators(getVerifiedBool(L, __func__, 2, "value"));
         return success();
     }
+    if (key == qsl("speakInBackground")) {
+        TAppFrontend::instance()->setSpeakInBackground(getVerifiedBool(L, __func__, 2, "value"));
+        return success();
+    }
     if (key == qsl("ambiguousEAsianWidthCharacters")) {
         static const QStringList values{"narrow", "wide", "auto"};
         const auto value = getVerifiedString(L, __func__, 2, "value");
@@ -11817,6 +11821,10 @@ int TLuaInterpreter::getConfig(lua_State* L)
             {qsl("showTabConnectionIndicators"),
              [&]() {
                  lua_pushboolean(L, TAppFrontend::instance()->showTabConnectionIndicators());
+             }},
+            {qsl("speakInBackground"),
+             [&]() {
+                 lua_pushboolean(L, TAppFrontend::instance()->speakInBackground());
              }},
             {qsl("advertiseScreenReader"),
              [&]() {

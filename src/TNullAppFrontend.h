@@ -69,6 +69,8 @@ public:
     void updateMapActionAvailability() override {}
     bool showTabConnectionIndicators() const override { return mShowTabConnectionIndicators; }
     void setShowTabConnectionIndicators(bool show) override { mShowTabConnectionIndicators = show; }
+    bool speakInBackground() const override { return mSpeakInBackground; }
+    void setSpeakInBackground(bool speak) override { mSpeakInBackground = speak; }
     void alertUser(Host&, int) override {}
     std::optional<QSize> getImageSize(const QString& imageLocation) override;
     int profileTabIndex(const QString&) const override { return -1; }
@@ -178,6 +180,7 @@ private:
     std::function<QString(bool, const QString&, const QString&)> mFilePicker;
     std::function<bool(const QUrl&)> mWebPageOpener;
     bool mShowTabConnectionIndicators = false;
+    bool mSpeakInBackground = true;
     // A pointer, as the main window keeps it, so a profile opened again under the name is not in front
     QPointer<Host> mpActiveHost;
     // Named before anyone hears of the switch, as the tab bar's current index is
