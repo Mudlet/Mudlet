@@ -245,6 +245,7 @@ private slots:
         // Not a package the profile has, as replacing one saves the profile while the limit holds
         const QString saved = MudletApp::getMudletPath(enums::profileDataItemPath, mProfileName, qsl("short-write.mpackage"));
         QFile::remove(saved);
+        const QStringList installedBefore = mpHost->mInstalledPackages;
         mConsoleMark = mpHost->mainConsoleView()->buffer.getLastLineNumber();
         const QByteArray offer = qsl("Client.GUI {\"version\": \"7\", \"url\": \"%1\"}").arg(url(qsl("short-write.mpackage"))).toUtf8();
 
@@ -260,7 +261,8 @@ private slots:
 
         const QString reason = qsl("could not save file, reason: only %1 of %2 bytes could be written").arg(scmFileSizeLimit).arg(mServed.size());
         QVERIFY2(consoleSinceMark().contains(reason), qPrintable(consoleSinceMark()));
-        QVERIFY2(mpHost->mServerGUI_Package_version != qsl("7"), "the package was recorded as installed");
+        QCOMPARE(mpHost->mInstalledPackages, installedBefore);
+        QVERIFY2(mpHost->mServerGuiPackageVersions.isEmpty(), "the package was recorded as installed");
         QVERIFY2(!QFileInfo::exists(saved), "the part that landed was put in place");
 #endif
     }

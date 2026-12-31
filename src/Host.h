@@ -1520,8 +1520,8 @@ public:
     bool mShowRoomID = false;
     bool mShowPanel = true;
     bool mShow3DView = false;
-    QString mServerGUI_Package_version = QLatin1String("-1");
-    QString mServerGUI_Package_name = QLatin1String("nothing");
+    // The version each package a game offered was installed at, by package name
+    QMap<QString, QString> mServerGuiPackageVersions;
     bool mAcceptServerGUI = true;
     bool mAcceptServerMedia = true;
     QColor mCommandLineFgColor{Qt::darkGray};

@@ -2880,7 +2880,6 @@ void cTelnet::installDownloadedGUIPackage(const QString& packagePath, const QStr
     if (!mpHost->installPackage(packagePath, enums::PackageModuleType::Package).first) {
         return;
     }
-    mpHost->mServerGUI_Package_version = packageVersion;
 
     QString packageName = packagePath.section("/", -1);
     packageName.remove(QLatin1String(".zip"), Qt::CaseInsensitive);
@@ -2889,7 +2888,10 @@ void cTelnet::installDownloadedGUIPackage(const QString& packagePath, const QStr
     packageName.remove(QLatin1String(".mpackage"), Qt::CaseInsensitive);
     packageName.remove(QLatin1Char('/'));
     packageName.remove(QLatin1Char('\\'));
-    mpHost->mServerGUI_Package_name = packageName;
+    // An offer names its package without dots, and config.lua may have installed it under another name
+    if (const QString offeredName = QString(packageName).remove(QLatin1Char('.')); mpHost->mInstalledPackages.contains(offeredName)) {
+        mpHost->mServerGuiPackageVersions.insert(offeredName, packageVersion);
+    }
 
     // Let scripts (e.g. the preinstalled starter UI) react to the game
     // having supplied its own interface:
@@ -5411,6 +5413,11 @@ bool cTelnet::parseGUIUpgradeDeclinedFromJSON(const QJsonObject& json)
     return upgradeJSON.isString() && !upgradeJSON.toString().trimmed().compare(qsl("false"), Qt::CaseInsensitive);
 }
 
+bool cTelnet::guiPackageNeedsNoInstall(const GUIPackageOffer& offer) const
+{
+    return mpHost->mInstalledPackages.contains(offer.packageName) && (offer.upgradeDeclined || mpHost->mServerGuiPackageVersions.value(offer.packageName) == offer.version);
+}
+
 void cTelnet::handleGUIPackageOffer(const GUIPackageOffer& offer)
 {
     // Whatever the game offered before for this package, the latest offer stands
@@ -5418,7 +5425,7 @@ void cTelnet::handleGUIPackageOffer(const GUIPackageOffer& offer)
         return waiting.fileName == offer.fileName;
     });
 
-    if (mpHost->mInstalledPackages.contains(offer.packageName) && (offer.upgradeDeclined || mpHost->mServerGUI_Package_version == offer.version)) {
+    if (guiPackageNeedsNoInstall(offer)) {
         return;
     }
 
@@ -5437,7 +5444,7 @@ void cTelnet::downloadAndInstallGUIPackage(const GUIPackageOffer& offer)
     if (mpHost->mInstalledPackages.contains(packageName)) {
         postMessage(tr("[ INFO ]  - Upgrading the GUI to new version '%1' from version '%2'\n"
                        "(url='%3').")
-                            .arg(version, mpHost->mServerGUI_Package_version, url));
+                            .arg(version, mpHost->mServerGuiPackageVersions.value(packageName, qsl("-1")), url));
 
         // The installed copy of the offered package is what has to go: removing any other leaves this
         // one in place, and installing over it fails as "already installed" at every offer
@@ -5482,17 +5489,18 @@ void cTelnet::startNextGUIPackageDownload()
         mWaitingGUIPackages.clear();
     }
     while (!mpPackageDownloadReply && !mGUIPackageAwaitsInstall && !mWaitingGUIPackages.isEmpty()) {
-        const bool upgrade = mpHost->mInstalledPackages.contains(mWaitingGUIPackages.constFirst().packageName);
+        const GUIPackageOffer& next = mWaitingGUIPackages.constFirst();
+        // It may have been installed while it waited
+        if (guiPackageNeedsNoInstall(next)) {
+            mWaitingGUIPackages.removeFirst();
+            continue;
+        }
         // The old copy of an upgraded package cannot be removed while the profile is being saved, as it is after an install
-        if (upgrade && mpHost->currentlySavingProfile()) {
+        if (mpHost->mInstalledPackages.contains(next.packageName) && mpHost->currentlySavingProfile()) {
             connect(mpHost, &Host::profileSaveFinished, this, &cTelnet::startNextGUIPackageDownload, static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
             return;
         }
-        const GUIPackageOffer next = mWaitingGUIPackages.takeFirst();
-        // It may have been installed some other way while it waited
-        if (!upgrade || !next.upgradeDeclined) {
-            downloadAndInstallGUIPackage(next);
-        }
+        downloadAndInstallGUIPackage(mWaitingGUIPackages.takeFirst());
     }
 }
 

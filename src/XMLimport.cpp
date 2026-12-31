@@ -1253,6 +1253,7 @@ void XMLimport::readHost(Host* pHost)
     }
 
     QMargins borders;
+    QString serverPackageName;
 
     while (!atEnd()) {
         readNext();
@@ -1298,9 +1299,14 @@ void XMLimport::readHost(Host* pHost)
                 // the game save in the profile base directory:
                 pHost->mBackupUrl = readElementText();
             } else if (name() == qsl("serverPackageName")) {
-                pHost->mServerGUI_Package_name = readElementText();
+                // 5.1.2 and older kept dots in the name, which the name of a game's offer has none of
+                serverPackageName = readElementText().remove(QLatin1Char('.'));
             } else if (name() == qsl("serverPackageVersion")) {
-                pHost->mServerGUI_Package_version = readElementText();
+                const QString version = readElementText();
+                // Older versions wrote a placeholder when there was no package
+                if (pHost->mInstalledPackages.contains(serverPackageName)) {
+                    pHost->mServerGuiPackageVersions.insert(serverPackageName, version);
+                }
             } else if (name() == qsl("port")) {
                 // Only read this detail into a backup location so that it can
                 // be imported without changing the main setting unless it is
