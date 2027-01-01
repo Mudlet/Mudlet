@@ -2806,8 +2806,7 @@ void cTelnet::slot_replyFinished(QNetworkReply* reply)
 
             postMessage(errorMsg);
 
-            reply->deleteLater();
-            mpPackageDownloadReply = nullptr;
+            packageDownloadFailed(reply);
             return;
         }
 
@@ -2815,8 +2814,7 @@ void cTelnet::slot_replyFinished(QNetworkReply* reply)
         if (packageData.isEmpty()) {
             //: %1 is the URL the game offered its package from
             postMessage(tr("[ WARN ]  - Package download from '%1' was empty, so there is nothing to install.").arg(reply->url().toString()));
-            reply->deleteLater();
-            mpPackageDownloadReply = nullptr;
+            packageDownloadFailed(reply);
             return;
         }
 
@@ -2826,8 +2824,7 @@ void cTelnet::slot_replyFinished(QNetworkReply* reply)
             //: %1 is the file path, %2 is the error message
             postMessage(tr("[ WARN ]  - Package download failed: could not open file '%1' for writing, reason: %2").arg(mServerPackage, file.errorString()));
             qWarning() << "ctelnet: failed to open file for writing:" << file.errorString();
-            reply->deleteLater();
-            mpPackageDownloadReply = nullptr;
+            packageDownloadFailed(reply);
             return;
         }
 
@@ -2842,8 +2839,7 @@ void cTelnet::slot_replyFinished(QNetworkReply* reply)
             //: %1 is the error message
             postMessage(tr("[ WARN ]  - Package download failed: could not save file, reason: %1").arg(reason));
             qDebug() << "cTelnet::slot_replyFinished: error downloading package: " << reason;
-            reply->deleteLater();
-            mpPackageDownloadReply = nullptr;
+            packageDownloadFailed(reply);
             return;
         }
 
@@ -2855,6 +2851,52 @@ void cTelnet::slot_replyFinished(QNetworkReply* reply)
         const QString packageVersion = mServerPackageVersion;
         installDownloadedGUIPackage(packagePath, packageVersion);
     }
+}
+
+void cTelnet::packageDownloadFailed(QNetworkReply* reply)
+{
+    reply->deleteLater();
+    mpPackageDownloadReply = nullptr;
+    // The download taking this one's place keeps the package on its way
+    if (!mReplacingPackageDownload) {
+        raiseServerGuiInstallFailed(mServerPackage);
+    }
+}
+
+static QString guiPackageName(const QString& packagePath)
+{
+    QString packageName = packagePath.section("/", -1);
+    packageName.remove(QLatin1String(".zip"), Qt::CaseInsensitive);
+    packageName.remove(QLatin1String(".trigger"), Qt::CaseInsensitive);
+    packageName.remove(QLatin1String(".xml"), Qt::CaseInsensitive);
+    packageName.remove(QLatin1String(".mpackage"), Qt::CaseInsensitive);
+    packageName.remove(QLatin1Char('/'));
+    packageName.remove(QLatin1Char('\\'));
+    return packageName;
+}
+
+// Every download announced here is followed by sysServerGuiInstalled or
+// sysServerGuiInstallFailed for the same package, however long it takes
+void cTelnet::raiseServerGuiDownloadStarted(const QString& packagePath)
+{
+    TEvent event{};
+    event.mArgumentList.append(qsl("sysServerGuiDownloadStarted"));
+    event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    event.mArgumentList.append(guiPackageName(packagePath));
+    event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    mpHost->raiseEvent(event);
+}
+
+void cTelnet::raiseServerGuiInstallFailed(const QString& packagePath)
+{
+    TEvent event{};
+    event.mArgumentList.append(qsl("sysServerGuiInstallFailed"));
+    event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    event.mArgumentList.append(guiPackageName(packagePath));
+    event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    event.mArgumentList.append(mWaitingGUIPackages.isEmpty() ? qsl("0") : qsl("1"));
+    event.mArgumentTypeList.append(ARGUMENT_TYPE_BOOLEAN);
+    mpHost->raiseEvent(event);
 }
 
 void cTelnet::installDownloadedGUIPackage(const QString& packagePath, const QString& packageVersion)
@@ -2878,17 +2920,12 @@ void cTelnet::installDownloadedGUIPackage(const QString& packagePath, const QStr
 
     // installPackage() reports the reason to the profile itself
     if (!mpHost->installPackage(packagePath, enums::PackageModuleType::Package).first) {
+        raiseServerGuiInstallFailed(packagePath);
         return;
     }
     mpHost->mServerGUI_Package_version = packageVersion;
 
-    QString packageName = packagePath.section("/", -1);
-    packageName.remove(QLatin1String(".zip"), Qt::CaseInsensitive);
-    packageName.remove(QLatin1String(".trigger"), Qt::CaseInsensitive);
-    packageName.remove(QLatin1String(".xml"), Qt::CaseInsensitive);
-    packageName.remove(QLatin1String(".mpackage"), Qt::CaseInsensitive);
-    packageName.remove(QLatin1Char('/'));
-    packageName.remove(QLatin1Char('\\'));
+    const QString packageName = guiPackageName(packagePath);
     mpHost->mServerGUI_Package_name = packageName;
 
     // Let scripts (e.g. the preinstalled starter UI) react to the game
@@ -5461,6 +5498,7 @@ void cTelnet::downloadAndInstallGUIPackage(const GUIPackageOffer& offer)
     // reassignment below would instead cancel the new reply, and the stale
     // reply's progress would otherwise keep driving the replacement dialog.
     if (mpPackageDownloadReply) {
+        const QScopedValueRollback replacing(mReplacingPackageDownload, true);
         mpPackageDownloadReply->abort();
     }
 
@@ -5474,6 +5512,7 @@ void cTelnet::downloadAndInstallGUIPackage(const GUIPackageOffer& offer)
     // back to slot_cancelPackageDownload(). Keeping the strings here preserves
     // their existing translation context.
     emit signal_packageDownloadStarted(tr("Downloading game GUI from server..."), tr("Cancel"));
+    raiseServerGuiDownloadStarted(mServerPackage);
 }
 
 void cTelnet::startNextGUIPackageDownload()

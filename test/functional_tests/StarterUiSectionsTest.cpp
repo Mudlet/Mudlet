@@ -33,6 +33,7 @@
 #include <QDockWidget>
 #include <QFileInfo>
 #include <QPointer>
+#include <QTcpServer>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -632,6 +633,171 @@ private slots:
         QVERIFY(runLua(host, qsl("raiseEvent('sysServerGuiInstalled', 'some-game-gui')")));
         QVERIFY2(luaTrue(host, qsl("BaseUI.dormant() and BaseUI.map == nil and BaseUI.mapPollTimer == nil")), "the starter UI did not leave the map to the game's interface");
         QVERIFY2(luaTrue(host, qsl("openMapWidget() == true")), "the game's interface could not open its own map window");
+    }
+
+    void test_aDownloadLongerThanTheWaitLeavesTheMapFree_data()
+    {
+        QTest::addColumn<QByteArray>("message");
+        // the event of a GMCP offer comes after its download has started, that of an ATCP one before
+        QTest::newRow("GMCP") << QByteArray("\xff\xfa\xc9"
+                                            "Client.GUI {\"version\": \"1\", \"url\": \"%1\"}\xff\xf0");
+        QTest::newRow("ATCP") << QByteArray("\xff\xfa\xc8"
+                                            "Client.GUI 1\n%1\xff\xf0");
+    }
+
+    // Only an offer that starts no download is waited for by the clock, which is
+    // cut short here: a slow download would otherwise find the map taken
+    void test_aDownloadLongerThanTheWaitLeavesTheMapFree()
+    {
+        QFETCH(QByteArray, message);
+        Host* host = startProfileWithDock();
+        QVERIFY(host);
+        QVERIFY(recordOfferEvents(host));
+        QVERIFY(runLua(host,
+                       qsl("local realTimer = tempTimer\n"
+                           "tempTimer = function(delay, ...) return realTimer(delay == 60 and 0.1 or delay, ...) end")));
+        // accepts the download and never answers it
+        QTcpServer slowServer;
+        QVERIFY(slowServer.listen(QHostAddress::LocalHost, 0));
+
+        mpServer->sendRaw(message.replace("%1", qsl("http://localhost:%1/offered-gui.xml").arg(slowServer.serverPort()).toUtf8()));
+        QTRY_COMPARE_WITH_TIMEOUT(offerEvents(host), qsl("started offered-gui"), 10000);
+        QVERIFY(runLua(host, qsl("addRoom(1)")));
+        QTest::qWait(500);
+        QVERIFY2(luaTrue(host, qsl("BaseUI.map == nil and BaseUI.mapPollTimer == nil and getConfig('mapperButton') == 'default'")),
+                 "the starter UI took the map while the game's interface was still downloading");
+
+        host->mTelnet.slot_cancelPackageDownload();
+        QCOMPARE(offerEvents(host), qsl("started offered-gui; failed offered-gui, last"));
+        QVERIFY2(luaTrue(host, qsl("BaseUI.guiInstallPending == nil and BaseUI.map ~= nil")), "the map section did not take the map once the download was cancelled");
+    }
+
+    void test_aFailedInterfaceDownloadResumesTheLookForAMap_data()
+    {
+        QTest::addColumn<QByteArray>("content");
+        QTest::addColumn<bool>("unsaved");
+        QTest::newRow("not there") << QByteArray() << false;
+        QTest::newRow("empty") << QByteArray("") << false;
+        QTest::newRow("not saved") << QByteArray("a package") << true;
+        QTest::newRow("not a package") << QByteArray("no package") << false;
+    }
+
+    void test_aFailedInterfaceDownloadResumesTheLookForAMap()
+    {
+        QFETCH(QByteArray, content);
+        QFETCH(bool, unsaved);
+        Host* host = startProfileWithDock();
+        QVERIFY(host);
+        QVERIFY(recordOfferEvents(host));
+
+        QTemporaryDir dir;
+        const QString path = dir.filePath(qsl("offered-gui.xml"));
+        if (!content.isNull()) {
+            QVERIFY(writeFile(path, content));
+        }
+        if (unsaved) {
+            // a folder where the download is to be saved
+            QVERIFY(QDir().mkpath(MudletApp::getMudletPath(enums::profileDataItemPath, mHostname, qsl("offered-gui.xml"))));
+        }
+
+        mpServer->sendRaw(guiOffer(QUrl::fromLocalFile(path)));
+        QTRY_COMPARE_WITH_TIMEOUT(offerEvents(host), qsl("started offered-gui; failed offered-gui, last"), 10000);
+        QVERIFY2(luaTrue(host, qsl("BaseUI.guiInstallPending == nil and BaseUI.mapPollTimer ~= nil")), "the map section does not look for a map again after the game's interface failed to arrive");
+    }
+
+    void test_anInterfaceOfferedAgainWhileItDownloadsIsStillWaitedFor()
+    {
+        Host* host = startProfileWithDock();
+        QVERIFY(host);
+        QVERIFY(recordOfferEvents(host));
+        QTcpServer slowServer;
+        QVERIFY(slowServer.listen(QHostAddress::LocalHost, 0));
+        const QByteArray offer = guiOffer(QUrl(qsl("http://localhost:%1/offered-gui.xml").arg(slowServer.serverPort())));
+
+        mpServer->sendRaw(offer);
+        QTRY_COMPARE_WITH_TIMEOUT(offerEvents(host), qsl("started offered-gui"), 10000);
+        QVERIFY(runLua(host, qsl("addRoom(1)")));
+        mpServer->sendRaw(offer);
+        QTRY_COMPARE_WITH_TIMEOUT(offerEvents(host), qsl("started offered-gui; started offered-gui"), 10000);
+        QVERIFY2(luaTrue(host, qsl("BaseUI.guiInstallPending ~= nil and BaseUI.map == nil")), "the starter UI took the map while the second download of the game's interface was running");
+    }
+
+    // A file: download is finished as soon as it starts, so the one replaced is
+    // not cancelled and its end is reported after the second has started
+    void test_anInterfaceOfferedTwiceAtOnceIsAnnouncedOnceItInstalls()
+    {
+        Host* host = startProfileWithDock();
+        QVERIFY(host);
+        QVERIFY(recordOfferEvents(host));
+        QVERIFY(runLua(host, qsl("addRoom(1)")));
+        QTemporaryDir dir;
+        const QString path = dir.filePath(qsl("offered-gui.xml"));
+        QVERIFY(writeFile(path, mapWatchingPackage()));
+        const QByteArray offer = guiOffer(QUrl::fromLocalFile(path));
+
+        mpServer->sendRaw(offer + offer);
+        QTRY_VERIFY2_WITH_TIMEOUT(luaQuiet(host, qsl("BaseUI.dormant()")), "the offered interface was not installed", 10000);
+        QCOMPARE(offerEvents(host), qsl("started offered-gui; started offered-gui; installed offered-gui"));
+        QVERIFY2(luaTrue(host, qsl("offeredGuiSawMap == false")), "the starter UI took the map before the game's interface installed");
+    }
+
+    void test_theNextOfferedInterfaceIsWaitedForAfterOneFails()
+    {
+        Host* host = startProfileWithDock();
+        QVERIFY(host);
+        QVERIFY(recordOfferEvents(host));
+        QVERIFY(runLua(host, qsl("addRoom(1)")));
+        QTemporaryDir dir;
+        const QString path = dir.filePath(qsl("offered-gui.xml"));
+        QVERIFY(writeFile(path, mapWatchingPackage()));
+
+        mpServer->sendRaw(guiOffer(QUrl::fromLocalFile(dir.filePath(qsl("missing-gui.xml")))) + guiOffer(QUrl::fromLocalFile(path)));
+        QTRY_VERIFY2_WITH_TIMEOUT(luaQuiet(host, qsl("BaseUI.dormant()")), "the second offered interface was not installed", 10000);
+        QCOMPARE(offerEvents(host), qsl("started missing-gui; failed missing-gui, more follow; started offered-gui; installed offered-gui"));
+        QVERIFY2(luaTrue(host, qsl("offeredGuiSawMap == false and openMapWidget() == true")), "the starter UI took the map between the two downloads");
+    }
+
+    void test_anInterfaceHeldBackByASaveIsWaitedForUntilTheSaveEnds_data()
+    {
+        QTest::addColumn<QByteArray>("content");
+        QTest::addColumn<QString>("outcome");
+        QTest::newRow("installs") << mapWatchingPackage() << qsl("installed offered-gui");
+        QTest::newRow("fails") << QByteArray("no package") << qsl("failed offered-gui, last");
+    }
+
+    void test_anInterfaceHeldBackByASaveIsWaitedForUntilTheSaveEnds()
+    {
+        QFETCH(QByteArray, content);
+        QFETCH(QString, outcome);
+        Host* host = startProfileWithDock();
+        QVERIFY(host);
+        QVERIFY(recordOfferEvents(host));
+        QTemporaryDir dir;
+        const QString path = dir.filePath(qsl("offered-gui.xml"));
+        QVERIFY(writeFile(path, content));
+
+        bool downloaded = false;
+        bool waiting = false;
+        QObject context;
+        connect(
+                host,
+                &Host::profileSaveFinished,
+                &context,
+                [&]() {
+                    downloaded = QFileInfo::exists(host->mTelnet.mServerPackage);
+                    waiting = luaQuiet(host, qsl("BaseUI.guiInstallPending ~= nil"));
+                    runLua(host, qsl("table.insert(__offer.events, 'saved')"));
+                },
+                Qt::SingleShotConnection);
+        // not through the server, so that the save runs before the download can finish
+        QByteArray offer = guiOffer(QUrl::fromLocalFile(path));
+        host->mTelnet.loopbackTest(offer);
+        QVERIFY(runLua(host, qsl("saveProfile()")));
+        QVERIFY2(host->currentlySavingProfile(), "no save is running, so this covers nothing");
+
+        QTRY_COMPARE_WITH_TIMEOUT(offerEvents(host), qsl("started offered-gui; saved; %1").arg(outcome), 10000);
+        QVERIFY2(downloaded, "the save ended before the download did, so it held nothing back");
+        QVERIFY2(waiting, "the starter UI stopped waiting while a save held the game's interface back");
     }
 
     // Left to itself, the map button opens a map dock of its own beside a map
@@ -1499,6 +1665,38 @@ private:
         }
         return host;
     }
+
+    static QByteArray guiOffer(const QUrl& url) { return "\xff\xfa\xc9" + qsl("Client.GUI {\"version\": \"1\", \"url\": \"%1\"}").arg(QString::fromLatin1(url.toEncoded())).toLatin1() + "\xff\xf0"; }
+
+    static bool writeFile(const QString& path, const QByteArray& content)
+    {
+        QFile file(path);
+        return file.open(QIODevice::WriteOnly) && file.write(content) == content.size();
+    }
+
+    // notes as it installs whether the starter UI has made its mapper
+    static QByteArray mapWatchingPackage()
+    {
+        return R"(<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE MudletPackage>
+<MudletPackage version="1.001"><ScriptPackage><Script isActive="yes" isFolder="no"><name>offered-gui</name><packageName></packageName>
+<script>offeredGuiSawMap = BaseUI.map ~= nil</script><eventHandlerList/></Script></ScriptPackage></MudletPackage>
+)";
+    }
+
+    bool recordOfferEvents(Host* host)
+    {
+        return runLua(host,
+                      qsl("__offer = { events = {} }\n"
+                          "local function record(what, name) table.insert(__offer.events, what .. ' ' .. tostring(name)) end\n"
+                          "registerAnonymousEventHandler('sysServerGuiDownloadStarted', function(_, name) record('started', name) end)\n"
+                          "registerAnonymousEventHandler('sysServerGuiInstalled', function(_, name) record('installed', name) end)\n"
+                          "registerAnonymousEventHandler('sysServerGuiInstallFailed', function(_, name, more)\n"
+                          "  record('failed', name .. (more == true and ', more follow' or more == false and ', last' or ', no flag'))\n"
+                          "end)"));
+    }
+
+    QString offerEvents(Host* host) { return luaString(host, qsl("table.concat(__offer.events, '; ')")); }
 
     // Phase 2 runs from the event loop, as for a script's resetProfile()
     static bool resetProfile(Host* host)
