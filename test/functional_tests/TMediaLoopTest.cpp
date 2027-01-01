@@ -21,7 +21,11 @@
 #include <QAudioOutput>
 #include <QDeadlineTimer>
 #include <QFileInfo>
+#include <QHash>
 #include <QMediaPlayer>
+#include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -91,6 +95,8 @@ private:
     // outlast fadeStopDeadline, which is the budget a stop that was acted on has to end the
     // track within.
     static constexpr int longClipMs = 8000;
+    // For media a test checks is still on its first pass, however slow the runner
+    static constexpr int outlastsTestMs = 60000;
     static constexpr int fadeOutMs = 800;
     static constexpr std::chrono::milliseconds fadeStopDeadline{longClipMs / 2};
 
@@ -796,6 +802,186 @@ private slots:
         QCOMPARE(started.at(0).mediaVolume(), expected);
     }
 
+    // Once the connection ends the game has no way to stop what it left repeating (#13519)
+    void test_endlessGameMediaStopsWhenTheConnectionEnds()
+    {
+        SKIP_OR_FAIL_WITHOUT(mCannotStartReason);
+
+        auto* media = startProfileAndGetMedia();
+        QVERIFY(media);
+        QVERIFY2(waitForConnection(), "The profile never connected to the test server.");
+
+        // Leaves every request open; the downloads are answered below
+        QTcpServer fileServer;
+        QHash<QByteArray, QTcpSocket*> requests;
+        QVERIFY(collectRequests(fileServer, requests));
+
+        constexpr int gmcp = TMediaData::MediaProtocolGMCP;
+        constexpr int msp = TMediaData::MediaProtocolMSP;
+        constexpr int api = TMediaData::MediaProtocolAPI;
+        constexpr int music = TMediaData::MediaTypeMusic;
+        constexpr int sound = TMediaData::MediaTypeSound;
+        constexpr int repeat = TMediaData::MediaLoopsRepeat;
+        const QList<TMediaData> endless{longTrack(qsl("gmcpmusic.wav"), gmcp, music, repeat),
+                                        longTrack(qsl("gmcpsound.wav"), gmcp, sound, repeat),
+                                        longTrack(qsl("mspmusic.wav"), msp, music, repeat),
+                                        longTrack(qsl("mspsound.wav"), msp, sound, repeat)};
+        const QList<TMediaData> playingOut{longTrack(qsl("goodbye.wav"), gmcp, sound, 1), longTrack(qsl("threepasses.wav"), gmcp, music, 3), longTrack(qsl("scriptloop.wav"), api, music, repeat)};
+        for (TMediaData data : endless + playingOut) {
+            media->playMedia(data);
+        }
+        QVERIFY2(waitForPlayers(media, 7), "Not every track started playing.");
+
+        const QString url = qsl("http://127.0.0.1:%1/").arg(fileServer.serverPort());
+        const auto remote = [this, &url](const QString& name, const int protocol, const int input, const int loops) {
+            TMediaData data = clipData(name);
+            data.setMediaProtocol(protocol);
+            data.setMediaInput(input);
+            data.setMediaLoops(loops);
+            data.setMediaUrl(url);
+            return data;
+        };
+        const TMediaData liveStream = remote(qsl("live"), gmcp, TMediaData::MediaInputStream, 1);
+        TMediaData finishingStream = remote(qsl("finishing"), gmcp, TMediaData::MediaInputStream, 1);
+        finishingStream.setMediaFinish(longClipMs);
+        const TMediaData lateGameLoop = remote(qsl("lategame.wav"), gmcp, TMediaData::MediaInputFile, repeat);
+        const TMediaData lateScriptLoop = remote(qsl("latescript.wav"), api, TMediaData::MediaInputFile, repeat);
+        for (TMediaData data : {lateGameLoop, lateScriptLoop}) {
+            media->playMedia(data);
+        }
+        QVERIFY2(QTest::qWaitFor(
+                         [&requests]() {
+                             return requests.contains("/lategame.wav") && requests.contains("/latescript.wav");
+                         },
+                         QDeadlineTimer(5s)),
+                 "The loops that were not cached were never asked for.");
+
+        const auto isPlaying = [media](TMediaData criteria) {
+            return !media->playingMedia(criteria).isEmpty();
+        };
+        // Started last: a stream nobody answers is given up on after a few seconds
+        for (TMediaData data : {liveStream, finishingStream}) {
+            media->playMedia(data);
+        }
+        QVERIFY(isPlaying(liveStream));
+        QVERIFY(isPlaying(finishingStream));
+
+        QVERIFY2(gameClosesConnection(), "The profile never noticed the game closing the connection.");
+
+        for (const TMediaData& data : endless + QList<TMediaData>{liveStream}) {
+            // A player still loading counts as playing until its source goes, a turn after the stop
+            QVERIFY2(QTest::qWaitFor(
+                             [&]() {
+                                 return !isPlaying(data);
+                             },
+                             QDeadlineTimer(1s)),
+                     qPrintable(qsl("%1 played on after the connection ended, with the game unable to stop it.").arg(data.mediaFileName())));
+        }
+        for (const TMediaData& data : playingOut + QList<TMediaData>{finishingStream}) {
+            QVERIFY2(isPlaying(data), qPrintable(qsl("%1 was cut off with the connection.").arg(data.mediaFileName())));
+        }
+
+        answerWithClip(requests.value("/lategame.wav"));
+        const QString saved = qsl("%1/lategame.wav").arg(MudletApp::getMudletPath(enums::profileMediaPath, mHostname));
+        QVERIFY2(QTest::qWaitFor(
+                         [&saved]() {
+                             return QFileInfo::exists(saved);
+                         },
+                         QDeadlineTimer(5s)),
+                 "The game's download never finished.");
+        answerWithClip(requests.value("/latescript.wav"));
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             return isPlaying(lateScriptLoop);
+                         },
+                         QDeadlineTimer(5s)),
+                 "A script's loop still downloading when the connection ended never started.");
+        QVERIFY2(!isPlaying(lateGameLoop), "A game's loop still downloading when the connection ended started playing once it landed.");
+    }
+
+    void test_aLoopFadingAwayWhenTheConnectionEndsFinishesItsFade()
+    {
+        SKIP_OR_FAIL_WITHOUT(mCannotPlayReason);
+
+        auto* media = startProfileAndGetMedia();
+        QVERIFY(media);
+        QVERIFY2(waitForConnection(), "The profile never connected to the test server.");
+
+        TMediaData criteria = longTrack(qsl("fadingloop.wav"), TMediaData::MediaProtocolGMCP, TMediaData::MediaTypeMusic, TMediaData::MediaLoopsRepeat);
+        TMediaData play = criteria;
+        media->playMedia(play);
+        QVERIFY2(waitForPlayers(media, 1), "The track never started playing.");
+
+        TMediaData fade = criteria;
+        fade.setMediaFadeAway(TMediaData::MediaFadeAwayEnabled);
+        fade.setMediaFadeOut(longClipMs / 2);
+        media->stopMedia(fade);
+        const QList<TMediaData> fading = media->playingMedia(criteria);
+        QCOMPARE(fading.size(), 1);
+        QVERIFY(fading.at(0).mediaEnd() != TMediaData::MediaEndNotSet);
+
+        QVERIFY2(gameClosesConnection(), "The profile never noticed the game closing the connection.");
+        QCOMPARE(media->playersInPlayingState(), 1);
+        QVERIFY2(waitForPlayers(media, 0), "The fade never ended the track.");
+    }
+
+    void test_aStreamWithALengthPlaysOutWhenTheConnectionEnds()
+    {
+        SKIP_OR_FAIL_WITHOUT(mCannotPlayReason);
+
+        auto* media = startProfileAndGetMedia();
+        QVERIFY(media);
+        QVERIFY2(waitForConnection(), "The profile never connected to the test server.");
+
+        QTcpServer fileServer;
+        QHash<QByteArray, QTcpSocket*> requests;
+        QVERIFY(collectRequests(fileServer, requests));
+
+        TMediaData stream = clipData(qsl("chime.wav"));
+        stream.setMediaProtocol(TMediaData::MediaProtocolGMCP);
+        stream.setMediaInput(TMediaData::MediaInputStream);
+        stream.setMediaUrl(qsl("http://127.0.0.1:%1/").arg(fileServer.serverPort()));
+        media->playMedia(stream);
+        QVERIFY2(QTest::qWaitFor(
+                         [&requests]() {
+                             return requests.contains("/chime.wav");
+                         },
+                         QDeadlineTimer(5s)),
+                 "The stream was never asked for.");
+        answerWithClip(requests.value("/chime.wav"));
+        QVERIFY2(waitForPlayers(media, 1), "The stream never started playing.");
+
+        QVERIFY2(gameClosesConnection(), "The profile never noticed the game closing the connection.");
+        QCOMPARE(media->playersInPlayingState(), 1);
+    }
+
+    // Stopping a loop tells scripts so, and one may reconnect from there
+    void test_aReconnectFromTheStoppedLoopKeepsTheDisconnectAsRequested()
+    {
+        SKIP_OR_FAIL_WITHOUT(mCannotStartReason);
+
+        auto* media = startProfileAndGetMedia();
+        QVERIFY(media);
+        QVERIFY2(waitForConnection(), "The profile never connected to the test server.");
+
+        TMediaData loop = longTrack(qsl("loop.wav"), TMediaData::MediaProtocolGMCP, TMediaData::MediaTypeMusic, TMediaData::MediaLoopsRepeat);
+        media->playMedia(loop);
+        QVERIFY2(waitForPlayers(media, 1), "The track never started playing.");
+        watchMediaFinished(qsl("reconnect()"));
+
+        QSignalSpy disconnected(&mpHost->mTelnet, &cTelnet::signal_disconnected);
+        mpHost->mTelnet.disconnectIt();
+        QVERIFY(!disconnected.isEmpty() || disconnected.wait(5s));
+        QVERIFY(waitForMediaFinishedCount(1));
+        QVERIFY2(QTest::qWaitFor(
+                         [this]() {
+                             return mpHost->mainConsoleModel().buffer.lineBuffer.join(QChar::LineFeed).contains(qsl("Disconnected"));
+                         },
+                         QDeadlineTimer(5s)),
+                 "The end of the connection was never reported.");
+        QVERIFY2(mpHost->mainConsoleModel().buffer.lineBuffer.join(QChar::LineFeed).contains(qsl("Disconnected, as requested")), "The player's own disconnect was reported as something else.");
+    }
+
     void cleanup()
     {
         delete mpServer;
@@ -821,6 +1007,54 @@ private:
         }
         mpHost = host;
         return media;
+    }
+
+    bool waitForConnection() const
+    {
+        return QTest::qWaitFor(
+                [this]() {
+                    return mpHost->mTelnet.getConnectionState() == QAbstractSocket::ConnectedState && mpServer->clientConnected();
+                },
+                QDeadlineTimer(5s));
+    }
+
+    bool gameClosesConnection() const
+    {
+        QSignalSpy disconnected(&mpHost->mTelnet, &cTelnet::signal_disconnected);
+        mpServer->closeClient();
+        return !disconnected.isEmpty() || disconnected.wait(5s);
+    }
+
+    static bool waitForPlayers(TMedia* media, const int count)
+    {
+        return QTest::qWaitFor(
+                [media, count]() {
+                    return media->playersInPlayingState() == count;
+                },
+                QDeadlineTimer(10s));
+    }
+
+    // Each request's connection by the path asked for, left for the test to answer
+    bool collectRequests(QTcpServer& server, QHash<QByteArray, QTcpSocket*>& requests)
+    {
+        connect(&server, &QTcpServer::newConnection, &server, [&server, &requests]() {
+            while (QTcpSocket* connection = server.nextPendingConnection()) {
+                connect(connection, &QTcpSocket::readyRead, connection, [connection, &requests]() {
+                    const QByteArray request = connection->readAll();
+                    if (request.startsWith("GET ")) {
+                        requests.insert(request.split(' ').at(1), connection);
+                    }
+                });
+            }
+        });
+        return server.listen(QHostAddress::LocalHost);
+    }
+
+    static void answerWithClip(QTcpSocket* connection)
+    {
+        const QByteArray clip = wavBytes(outlastsTestMs);
+        connection->write("HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nConnection: close\r\nContent-Length: " + QByteArray::number(clip.size()) + "\r\n\r\n" + clip);
+        connection->disconnectFromHost();
     }
 
     // sysMediaFinished is half of what the fixes here are for - a track that fails to load and
@@ -974,6 +1208,15 @@ private:
         data.setMediaInput(TMediaData::MediaInputFile);
         data.setMediaFileName(fileName);
         data.setMediaVolume(1); // audible enough to play, quiet enough not to disturb a desktop run
+        return data;
+    }
+
+    TMediaData longTrack(const QString& name, const int protocol, const int type, const int loops) const
+    {
+        TMediaData data = clipData(writeClip(name, wavBytes(outlastsTestMs)));
+        data.setMediaProtocol(protocol);
+        data.setMediaType(type);
+        data.setMediaLoops(loops);
         return data;
     }
 

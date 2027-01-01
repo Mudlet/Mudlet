@@ -691,23 +691,7 @@ void TMedia::stopMedia(TMediaData& mediaData, const PriorityStop priorityStop)
             }
         }
 
-        // **Stop the player but keep it for reuse**
-        // Only a player that had started reports a change back to StoppedState, and that
-        // signal is what ends the playback and releases the source. One that is still loading
-        // - where a stop issued soon after a play lands on an asynchronous backend - is
-        // already stopped as far as Qt is concerned, so it reports nothing and its source
-        // would be held for good.
-        const bool willReportItsOwnStop = pPlayer->getPlaybackState() != QMediaPlayer::StoppedState;
-
-        pPlayer->mediaPlayer()->stop();
-
-        if (!willReportItsOwnStop) {
-            releaseMediaSourceAfterEvents(pPlayer, pPlayer->mediaData(), PlaybackEnd::Stopped);
-            // Announced at most once per playback, so a handler that stops the media it has
-            // just been told about does not arrive back here for the same track: the source it
-            // reads as live stays set until the deferred release above runs.
-            raiseMediaFinishedEvent(pPlayer, pPlayer->mediaPlayer()->source(), pPlayer->mediaData());
-        }
+        stopPlayer(pPlayer);
     }
 }
 
@@ -1117,6 +1101,61 @@ void TMedia::stopAllMediaPlayers()
 
         //: This word is part of a sentence like "Music stops" when the music is about to stop.
         printClosedCaption(endedData, tr("stops"));
+    }
+}
+
+void TMedia::stopPlayer(const std::shared_ptr<TMediaPlayer>& player)
+{
+    // **Stop the player but keep it for reuse**
+    // Only a player that had started reports a change back to StoppedState, and that
+    // signal is what ends the playback and releases the source. One that is still loading
+    // - where a stop issued soon after a play lands on an asynchronous backend - is
+    // already stopped as far as Qt is concerned, so it reports nothing and its source
+    // would be held for good.
+    const bool willReportItsOwnStop = player->getPlaybackState() != QMediaPlayer::StoppedState;
+
+    player->mediaPlayer()->stop();
+
+    if (!willReportItsOwnStop) {
+        releaseMediaSourceAfterEvents(player, player->mediaData(), PlaybackEnd::Stopped);
+        // Announced at most once per playback, so a handler that stops the media it has
+        // just been told about does not arrive back here for the same track: the source it
+        // reads as live stays set until the deferred release above runs.
+        raiseMediaFinishedEvent(player, player->mediaPlayer()->source(), player->mediaData());
+    }
+}
+
+void TMedia::stopEndlessGameMedia()
+{
+    for (TMediaData& pending : mMediaDownloads) {
+        if (pending.mediaProtocol() != TMediaData::MediaProtocolAPI && pending.mediaLoops() == TMediaData::MediaLoopsRepeat) {
+            pending.setMediaVolume(TMediaData::MediaVolumePreload);
+        }
+    }
+
+    const QList<std::shared_ptr<TMediaPlayer>> gamePlayers = mMSPSoundList + mMSPMusicList + mGMCPSoundList + mGMCPMusicList + mGMCPVideoList;
+
+    for (const auto& pPlayer : gamePlayers) {
+        if (!pPlayer || !pPlayer->mediaPlayer() || pPlayer->mediaPlayer()->source().isEmpty()) {
+            continue;
+        }
+
+        // The playlist, not the loops asked for: a later play can change whether a track repeats, and a
+        // fade-away stop empties it, so a track already fading is left to finish
+        TMediaPlaylist* playlist = pPlayer->playlist();
+        const bool repeats = playlist && !playlist->isEmpty() && playlist->playbackMode() == TMediaPlaylist::Loop;
+        const TMediaData playing = pPlayer->mediaData();
+        // A live stream has no length. Nor has one still loading, which is stopped in case it is live
+        const bool live = playing.mediaInput() == TMediaData::MediaInputStream && playing.mediaFinish() == TMediaData::MediaFinishNotSet && pPlayer->mediaPlayer()->duration() <= 0;
+
+        if (!repeats && !live) {
+            continue;
+        }
+
+        if (playlist) {
+            playlist->clear();
+        }
+        stopPlayer(pPlayer);
     }
 }
 
