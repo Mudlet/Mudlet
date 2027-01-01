@@ -1040,9 +1040,11 @@ private:
         connect(&server, &QTcpServer::newConnection, &server, [&server, &requests]() {
             while (QTcpSocket* connection = server.nextPendingConnection()) {
                 connect(connection, &QTcpSocket::readyRead, connection, [connection, &requests]() {
-                    const QByteArray request = connection->readAll();
-                    if (request.startsWith("GET ")) {
-                        requests.insert(request.split(' ').at(1), connection);
+                    while (connection->canReadLine()) {
+                        const QByteArray line = connection->readLine();
+                        if (line.startsWith("GET ")) {
+                            requests.insert(line.split(' ').at(1), connection);
+                        }
                     }
                 });
             }
