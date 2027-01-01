@@ -3791,6 +3791,8 @@ describe("Tests C++ functions in the Miscallaneous category", function()
       local profilesDirectory = getMudletHomeDir():match("^(.*)[/\\]")
       local closing = "mudlet-spec-torn-down"
       local target = "mudlet-spec-load-target"
+      local secondTarget = "mudlet-spec-second-load-target"
+      local ownedProfiles = {closing, target, secondTarget}
 
       -- closing a profile saves the shared window layout beside the profiles
       -- directory, which the next Mudlet start reads, so put it back afterwards
@@ -3876,7 +3878,7 @@ describe("Tests C++ functions in the Miscallaneous category", function()
       -- global event mudletSpecTornDownRerun instead of starting it all over again.
       -- variablePackage is the profile's saved variables, as a save writes them.
       local function runInProfileBeingTornDown(code, rerunCode, variablePackage)
-        for _, name in ipairs({closing, target}) do
+        for _, name in ipairs(ownedProfiles) do
           local path = profilesDirectory .. "/" .. name
           assert.is_true(lfs.attributes(path) == nil or ownedByUs(name),
             "refusing to touch " .. path .. ", which these specs did not create")
@@ -3894,14 +3896,15 @@ describe("Tests C++ functions in the Miscallaneous category", function()
           for _, handler in ipairs(handlers) do
             killAnonymousEventHandler(handler)
           end
-          for _, name in ipairs({closing, target}) do
+          for _, name in ipairs(ownedProfiles) do
             if loaded(name) then
               closeProfile(name)
             end
           end
-          waitUntil(function() return not loaded(closing) and not loaded(target) end)
-          removeOwnedProfile(closing)
-          removeOwnedProfile(target)
+          waitUntil(function() return not loaded(closing) and not loaded(target) and not loaded(secondTarget) end)
+          for _, name in ipairs(ownedProfiles) do
+            removeOwnedProfile(name)
+          end
         end)
 
         local script = string.format([[
@@ -3919,10 +3922,10 @@ end]], rerunCode or "", code)
         script = script:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")
 
         -- left behind by a run that crashed or was killed
-        removeOwnedProfile(closing)
-        removeOwnedProfile(target)
-        createOwnedProfile(target)
-        createOwnedProfile(closing)
+        for _, name in ipairs(ownedProfiles) do
+          removeOwnedProfile(name)
+          createOwnedProfile(name)
+        end
         assert.is_true(lfs.mkdir(profilesDirectory .. "/" .. closing .. "/current"))
         local file = assert(io.open(profilesDirectory .. "/" .. closing .. "/current/2020-01-01#00-00-00.xml", "w"))
         file:write(table.concat({
@@ -3961,6 +3964,19 @@ end]], rerunCode or "", code)
         assert.equals("true", run.result[1])
         assert.is_true(waitUntil(function() return not loaded(closing) end), "the profile did not close")
         assert.is_true(loaded(target))
+      end)
+
+      it("loads two profiles after closing one that has a miniconsole", function()
+        if needsTestMode() then
+          return
+        end
+        local run = runInProfileBeingTornDown(string.format([[
+createMiniConsole("mudletSpecDying", 0, 0, 200, 100)
+closeProfile()
+report(tostring(loadProfile(%q, true)), tostring(loadProfile(%q, true)))]], target, secondTarget))
+        assert.equals("true", run.result[1])
+        assert.equals("true", run.result[2])
+        assert.is_true(waitUntil(function() return not loaded(closing) end), "the profile did not close")
       end)
 
       it("loads another profile after resetProfile(), then resets", function()
