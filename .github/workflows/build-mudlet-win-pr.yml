@@ -110,6 +110,12 @@ jobs:
         ccache --show-stats -v
         ccache --show-compression
 
+    # Windows keeps a window to about the size of the screen, and the runner's 1024x768
+    # is too small for the specs that widen Mudlet
+    - name: (Windows) Enlarge the screen for the tests
+      shell: pwsh
+      run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+
     - name: (Windows) Run QTest
       shell: msys2 {0}
       run: |
@@ -139,6 +145,7 @@ jobs:
         MUDLET_TEST_MODE: 1
         MUDLET_TEST_REQUIRE_TTS_MOCK: 1
         MUDLET_TEST_REQUIRE_HTTP_FIXTURE: 1
+        MUDLET_TEST_REQUIRE_WINDOW_RESIZE: 1
         TESTS_DIRECTORY: ${{github.workspace}}/src/mudlet-lua/tests
         QUIT_MUDLET_AFTER_TESTS: 'true'
       run: |
