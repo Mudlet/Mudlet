@@ -1254,8 +1254,7 @@ void TConsole::closeEvent(QCloseEvent* event)
 
     if (mType & (SubConsole | Buffer)) {
         if (mudlet::self()->isGoingDown() || mpHost->isClosingDown()) {
-            // Don't close the panes here: the next nested event loop would delete them but not this console, which
-            // still uses them
+            // Don't close the panes: WA_DeleteOnClose would let a processEvents() delete them before this console, which still uses them
             mpHost->mainConsoleView()->deregisterSubConsole(mConsoleName);
 
             event->accept();

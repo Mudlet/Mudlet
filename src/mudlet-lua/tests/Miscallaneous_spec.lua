@@ -3901,8 +3901,8 @@ describe("Tests C++ functions in the Miscallaneous category", function()
               closeProfile(name)
             end
           end
-          waitUntil(function() return not loaded(closing) and not loaded(target) and not loaded(secondTarget) end)
           for _, name in ipairs(ownedProfiles) do
+            waitUntil(function() return not loaded(name) end)
             removeOwnedProfile(name)
           end
         end)

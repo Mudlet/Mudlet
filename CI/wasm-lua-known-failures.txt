@@ -19,6 +19,7 @@ Failure Miscallaneous_spec.lua: Tests C++ functions in the Miscallaneous categor
 Failure Miscallaneous_spec.lua: Tests C++ functions in the Miscallaneous category Tests a profile torn down while its script spins the event loop keeps the saved variables through resetProfile(), with the values they had
 Failure Miscallaneous_spec.lua: Tests C++ functions in the Miscallaneous category Tests a profile torn down while its script spins the event loop loads another profile after closeProfile(), then closes
 Failure Miscallaneous_spec.lua: Tests C++ functions in the Miscallaneous category Tests a profile torn down while its script spins the event loop loads another profile after resetProfile(), then resets
+Failure Miscallaneous_spec.lua: Tests C++ functions in the Miscallaneous category Tests a profile torn down while its script spins the event loop loads two profiles after closing one that has a miniconsole
 Failure Miscallaneous_spec.lua: Tests C++ functions in the Miscallaneous category Tests a profile torn down while its script spins the event loop never runs another function for a timer made while its state closed
 Failure Miscallaneous_spec.lua: Tests C++ functions in the Miscallaneous category Tests a profile torn down while its script spins the event loop puts back the usual escape sequences on resetProfile()
 Failure Networking_spec.lua: MMCP chat with a profile that closes should hang up its calls when the profile running the server closes
