@@ -5629,11 +5629,6 @@ bool Host::uninstallPackage(const QString& packageName, enums::PackageModuleType
         mActiveModules.removeAll(packageName);
     } else {
         mInstalledPackages.removeAll(packageName);
-        // The recorded version is the installed copy's, and an offer at that version is taken as already installed
-        if (packageName == mServerGUI_Package_name) {
-            mServerGUI_Package_name = qsl("nothing");
-            mServerGUI_Package_version = qsl("-1");
-        }
     }
 
     // Before the ModuleSync exit: a sync empties both halves too, and leaving the other listed would show
@@ -5647,6 +5642,9 @@ bool Host::uninstallPackage(const QString& packageName, enums::PackageModuleType
         //: %1 is the name that was installed as both a package and a module
         postMessage(tr("[ ALERT ] - \"%1\" was installed as both a package and a module, so removing it has removed both.").arg(packageName));
     }
+
+    // The recorded version is the installed copy's, and an offer at that version is taken as already installed
+    mServerGuiPackageVersions.remove(packageName);
 
     // a ModuleSync uninstall is temporary, for the reload
     if (isModule && thing == enums::PackageModuleType::ModuleSync) {

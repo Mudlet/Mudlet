@@ -337,7 +337,7 @@ public:
     QPointer<QObject> mpComposer;
     QNetworkAccessManager* mpDownloader = nullptr;
     QString mServerPackage;
-    // recorded as Host::mServerGUI_Package_version only once the download installs
+    // recorded in Host::mServerGuiPackageVersions only once the download installs
     QString mServerPackageVersion;
     struct GUIPackageOffer
     {
@@ -579,6 +579,7 @@ private:
     QString parseGUIUrlFromJSON(const QJsonObject& json);
     bool parseGUIBaseUiDeclinedFromJSON(const QJsonObject& json);
     bool parseGUIUpgradeDeclinedFromJSON(const QJsonObject& json);
+    bool guiPackageNeedsNoInstall(const GUIPackageOffer& offer) const;
     void handleGUIPackageOffer(const GUIPackageOffer& offer);
     void downloadAndInstallGUIPackage(const GUIPackageOffer& offer);
     void startNextGUIPackageDownload();

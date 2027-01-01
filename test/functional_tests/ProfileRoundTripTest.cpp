@@ -147,6 +147,8 @@ private:
     inline static const QString scmExperiment = qsl("experiment.render-in-out-exits");
     inline static const QString scmRunningStopWatch = qsl("ProfileRoundTrip running");
     inline static const QString scmStoppedStopWatch = qsl("ProfileRoundTrip stopped");
+    inline static const QString scmServedUi = qsl("ProfileRoundTripUi");
+    inline static const QString scmServedMapper = qsl("ProfileRoundTripMapper");
     static constexpr qint64 scmStopWatchMilliSeconds = 90'061'001;
 
     // An address of the target profile's own, so that keeping it can be told
@@ -589,6 +591,10 @@ private slots:
         mpSource->mEditorThemeDark = MudletApp::scmEditorThemeNameLight;
         mpSource->mEditorThemeFileDark = MudletApp::scmEditorThemeFileLight;
 
+        // The last has a version but is not installed, as in a copy of a profile's settings
+        mpSource->mInstalledPackages << scmServedUi << scmServedMapper;
+        mpSource->mServerGuiPackageVersions = {{scmServedUi, qsl("3")}, {scmServedMapper, qsl("1")}, {qsl("ProfileRoundTripGone"), qsl("2")}};
+
         const int runningWatch = mpSource->createStopWatch(scmRunningStopWatch).first;
         const int stoppedWatch = mpSource->createStopWatch(scmStoppedStopWatch).first;
         QVERIFY(runningWatch > 0 && stoppedWatch > 0);
@@ -663,6 +669,12 @@ private slots:
             QVERIFY2(legacyXml.count(stored) == 1, qPrintable(qsl("the export does not hold %1 exactly once").arg(attribute)));
             legacyXml.replace(stored, qsl("%1=\"%2\"").arg(attribute, legacy));
         }
+
+        // Mudlet 5.1.2 and older saved one package a game offered, with any dots of its file name
+        const QRegularExpression servedPackages(qsl(R"((?:\s*<serverPackageName>[^<]*</serverPackageName>\s*<serverPackageVersion>[^<]*</serverPackageVersion>)+)"));
+        legacyXml.replace(servedPackages, qsl("<serverPackageName>Profile.RoundTrip.Ui</serverPackageName><serverPackageVersion>3</serverPackageVersion>"));
+        QCOMPARE(legacyXml.count(qsl("<serverPackageName>")), 1);
+        QVERIFY(legacyXml.contains(qsl("<serverPackageName>Profile.RoundTrip.Ui<")));
 
         QTemporaryDir legacyDir;
         QVERIFY(legacyDir.isValid());
@@ -906,6 +918,13 @@ private slots:
         QVERIFY(!mpLegacyTarget->getLargeAreaExitArrows());
         // A style this version does not know falls back to the default one
         QCOMPARE(mpLegacyTarget->mapStyle(), qsl("tiles"));
+    }
+
+    // A game may offer several packages, each at a version of its own
+    void test_theVersionsOfPackagesAGameOfferedRoundTrip_13486()
+    {
+        QCOMPARE(mpTarget->mServerGuiPackageVersions, (QMap<QString, QString>{{scmServedUi, qsl("3")}, {scmServedMapper, qsl("1")}}));
+        QCOMPARE(mpLegacyTarget->mServerGuiPackageVersions, (QMap<QString, QString>{{scmServedUi, qsl("3")}}));
     }
 
     void test_commandLineHistorySaveSizeOnImport_data()

@@ -1557,9 +1557,63 @@ describe("Tests the Client.GUI package offer", function()
     assert.same({other}, offerServedGui(other, minimalGuiPackage, "2").guis)
 
     local result = offerServedGui(switched, minimalGuiPackage, "3")
-    assert.is_truthy(shownSince(result.mark, "Upgrading the GUI to new version '3'"), displayedSince(result.mark))
+    assert.is_truthy(shownSince(result.mark, "Upgrading the GUI to new version '3' from version '1'"), displayedSince(result.mark))
     assert.same({switched}, result.guis, displayedSince(result.mark))
     assert.is_true(table.contains(getPackages(), other), "upgrading one interface uninstalled another")
+  end)
+
+  -- each package has a version of its own, so offering both again at every login
+  -- must not take one for an outdated copy of the other (#13486)
+  it("leaves two installed Client.GUI packages alone when both are offered at the same versions again", function()
+    local interface, mapper = "mudlet-spec-pairedgui", "mudlet-spec-pairedmapper"
+    finally(cleanUpServedGuis)
+    assert.same({interface}, offerServedGui(interface, minimalGuiPackage, "3").guis)
+    local result = offerServedGui(mapper, minimalGuiPackage, "1")
+    assert.same({mapper}, result.guis)
+    waitForSaveToPass()
+
+    local mark = offerGui('{"version": "3", "url": "' .. offerUrl(interface) .. '"}', interface)
+    offerGui('{"version": "1", "url": "' .. offerUrl(mapper) .. '"}', mapper)
+    assert.is_falsy(shownSince(mark, "Upgrading the GUI"), displayedSince(mark))
+    assert.is_falsy(shownSince(mark, "Downloading and installing package"), displayedSince(mark))
+
+    -- uninstalling one forgets its version and keeps the other's
+    assert.is_true(uninstallPackage(mapper))
+    waitForSaveToPass()
+    assert.is_true(installPackage(result.downloaded))
+    waitForSaveToPass()
+    mark = offerGui('{"version": "3", "url": "' .. offerUrl(interface) .. '"}', interface)
+    assert.is_falsy(shownSince(mark, "Upgrading the GUI"), displayedSince(mark))
+    mark = offerGui('{"version": "1", "url": "' .. offerUrl(mapper) .. '"}', mapper)
+    assert.is_truthy(shownSince(mark, "Upgrading the GUI to new version '1' from version '-1'"), displayedSince(mark))
+  end)
+
+  -- the game's second offer waits behind the held back install, by which time
+  -- there is nothing left to do for it
+  it("installs a Client.GUI package once when it is offered again while a save holds back its install", function()
+    local name = "mudlet-spec-repeatedgui"
+    finally(cleanUpServedGuis)
+    local heldBack
+    local result = offerServedGui(name, minimalGuiPackage, "1", function()
+      assert.is_true(saveProfile())
+      for _ = 1, 500 do
+        if lfs.attributes(getMudletHomeDir() .. "/" .. name .. ".xml") then
+          break
+        end
+        pumpEvents(1)
+      end
+      heldBack = lfs.attributes(getMudletHomeDir() .. "/" .. name .. ".xml") ~= nil and not table.contains(getPackages(), name)
+      feedTelnet('<T_IAC><T_SB><O_GMCP>Client.GUI {"version": "1", "url": "' .. offerUrl(name) .. '"}<T_IAC><T_SE>')
+    end)
+    waitForSaveToPass()
+    pumpEvents(100)
+    if not heldBack then
+      pending("the profile save ended before the download did, so it held back no install")
+      return
+    end
+    assert.is_falsy(shownSince(result.mark, "Upgrading the GUI"), displayedSince(result.mark))
+    assert.same({name}, result.guis, displayedSince(result.mark))
+    assert.is_true(table.contains(getPackages(), name), displayedSince(result.mark))
   end)
 
   -- while a profile save runs installPackage() only queues the install, so
