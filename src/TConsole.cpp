@@ -1254,14 +1254,8 @@ void TConsole::closeEvent(QCloseEvent* event)
 
     if (mType & (SubConsole | Buffer)) {
         if (mudlet::self()->isGoingDown() || mpHost->isClosingDown()) {
-            auto pC = mpHost->mainConsoleView()->deregisterSubConsole(mConsoleName);
-            if (pC) {
-                // As it happens pC will be identical to 'this' it is just that
-                // we will have removed it from the main TConsole's
-                // mSubConsoleMap:
-                mUpperPane->close();
-                mLowerPane->close();
-            }
+            // Don't close the panes: WA_DeleteOnClose would let a processEvents() delete them before this console, which still uses them
+            mpHost->mainConsoleView()->deregisterSubConsole(mConsoleName);
 
             event->accept();
             return;
@@ -1274,15 +1268,8 @@ void TConsole::closeEvent(QCloseEvent* event)
 
     if (mType == UserWindow) {
         if (mudlet::self()->isGoingDown() || mpHost->isClosingDown()) {
-            auto pC = mpHost->mainConsoleView()->deregisterSubConsole(mConsoleName);
+            mpHost->mainConsoleView()->deregisterSubConsole(mConsoleName);
             auto pD = mpHost->mainConsoleView()->deregisterDockWidget(mConsoleName);
-            if (pC) {
-                // As it happens pC will be identical to 'this' it is just that
-                // we will have removed it from the main TConsole's
-                // mSubConsoleMap:
-                mUpperPane->close();
-                mLowerPane->close();
-            }
             if (pD) {
                 pD->setAttribute(Qt::WA_DeleteOnClose);
                 pD->deleteLater();
