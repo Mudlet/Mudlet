@@ -41,6 +41,7 @@
 #include <QPushButton>
 #include <QScrollBar>
 #include <QSettings>
+#include <QStyleHints>
 #include <QTemporaryDir>
 #include <QTextEdit>
 #include <QTimer>
@@ -1052,6 +1053,14 @@ private slots:
 
     void test_tabFollowsTheWindowTopToBottom()
     {
+        // With "Keyboard navigation" off, macOS has Tab stop at text fields and lists only, and Qt
+        // then skips every button, checkbox and drop-down here
+        QStyleHints* pHints = QGuiApplication::styleHints();
+        const Qt::TabFocusBehavior platformBehavior = pHints->tabFocusBehavior();
+        pHints->setTabFocusBehavior(Qt::TabFocusAllControls);
+        const auto restoreBehavior = qScopeGuard([pHints, platformBehavior]() {
+            pHints->setTabFocusBehavior(platformBehavior);
+        });
         openExporter();
         QVERIFY(activateExporter());
         // None of these take Tab on an empty form: the package enables the clear button and Export and
