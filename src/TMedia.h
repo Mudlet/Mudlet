@@ -402,6 +402,9 @@ public:
     void unmuteMedia(const TMediaData::MediaProtocol mediaProtocol);
     void printClosedCaption(const TMediaData& mediaData, const QString& action) const;
     void stopAllMediaPlayers();
+    // For when the connection ends, as the game can no longer stop what it left playing without end. Its
+    // files that end by themselves play out, so a goodbye chime is still heard; scripts' media is left alone.
+    void stopEndlessGameMedia();
     // Changes the volume, pan or direction of media already playing or paused, gliding there. Not
     // captioned: the play was, and an update only changes how that sound is heard.
     void updateMedia(TMediaData& mediaData, std::optional<int> volume, std::optional<int> pan, const QString& direction, int glideMilliseconds);
@@ -509,6 +512,7 @@ private:
     void claimPlayerFor(const std::shared_ptr<TMediaPlayer>& player, TMediaData& mediaData, const QUrl& mediaSource);
     void endDisplacedPlayback(const std::shared_ptr<TMediaPlayer>& player);
     void releaseMediaSourceAfterEvents(const std::shared_ptr<TMediaPlayer>& player, const TMediaData& endedData, const PlaybackEnd endedBy);
+    void stopPlayer(const std::shared_ptr<TMediaPlayer>& player);
     void handlePlayerPlaybackStateChanged(QMediaPlayerPlaybackState playbackState, const std::shared_ptr<TMediaPlayer>& player);
     bool setupVideo(const std::shared_ptr<TMediaPlayer>& player);
     static QString mediaTypeToString(int mediaType);

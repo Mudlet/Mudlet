@@ -1767,15 +1767,16 @@ void cTelnet::finishDisconnection()
         }
     }
 
+    // A handler that reconnects clears this for its own attempt, but the end being reported was still the user's
+    const bool calledOff = mDontReconnect;
     if (mpHost && mpHost->mpMedia) {
         mpHost->mpMedia->resetListenerFacing();
+        mpHost->mpMedia->stopEndlessGameMedia();
     }
     emit signal_disconnected(mpHost);
 
     // Double-check Host is still valid before raising event
     if (mpHost && !mpHost->isClosingDown()) {
-        // A handler that reconnects clears this for its own attempt, but the end being reported was still the user's
-        const bool calledOff = mDontReconnect;
         event.mArgumentList.append(qsl("sysDisconnectionEvent"));
         event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
         mpHost->raiseEvent(event);
