@@ -1599,10 +1599,11 @@ end
 --- Generic color echo and insert function (allowing hecho, decho, cecho, hinsertText, dinsertText and cinsertText).
 ---
 --- @param style Hex, Decimal or Color
---- @param func name of the function to write with: echo, insertText, echoLink, insertLink, echoPopup or insertPopup
+--- @param func name of the function to write with: echo, silentEcho, insertText, echoLink, insertLink, echoPopup or insertPopup
 --- @param win windowName optional
 --- @param str text with embedded color information
 --- @return true, or nil and an error message if the window does not exist or a label is asked for anything but echo
+--- With silentEcho, accepts exactly one string or number and writes to the main console without a screen reader announcement.
 ---
 --- @see cecho
 --- @see decho
@@ -1611,15 +1612,26 @@ end
 --- @see dinsertText
 --- @see hinsertText
 function xEcho(style, func, ...)
-  local publicName = style:sub(1, 1):lower() .. func
+  local silent = func == "silentEcho"
+  local prefix = style:sub(1, 1):lower()
+  local publicName = silent and ("silent" .. prefix:upper() .. "echo") or (prefix .. func)
   local arg1, arg2 = ...
+  if silent then
+    local argumentCount = select("#", ...)
+    if argumentCount ~= 1 then
+      error(publicName .. ': exactly one argument expected, got ' .. argumentCount .. '!')
+    end
+    if type(arg1) == 'number' then
+      arg1 = tostring(arg1)
+    end
+  end
   if type(arg1) ~= 'string' then
     error(publicName .. ': bad argument #1, string expected, got '..type(arg1)..'!)')
   end
 
   local win, str, cmd, hint, fmt
   local windowLeftOut = false
-  local plain = func == "echo" or func == "insertText"
+  local plain = func == "echo" or func == "insertText" or silent
   if not plain and string.find(func, "Link") then
     local args = { ... }
     local n = #args
@@ -1714,7 +1726,11 @@ function xEcho(style, func, ...)
         resetFormat(win)
       else
         if plain then
-          _G[func](win, v)
+          if silent then
+            silentEcho(v)
+          else
+            _G[func](win, v)
+          end
           if func == 'insertText' then
             moveCursor(win, getColumnNumber(win) + utf16Length(v), getLineNumber(win))
           end
@@ -1779,6 +1795,15 @@ function decho(...)
   return xEcho("Decimal", "echo", ...)
 end
 
+--- Echo decimal-coloured text to the main console without a screen reader announcement, keeping the text in the buffer.
+--- @param text string or number to display; accepts exactly one argument, converting numbers to strings
+--- @return true
+--- @see decho
+--- @see silentEcho
+function silentDecho(...)
+  return xEcho("Decimal", "silentEcho", ...)
+end
+
 
 
 --- Echo string with embedded color name information.
@@ -1792,6 +1817,15 @@ end
 --- @see cinsertText
 function cecho(...)
   return xEcho("Color", "echo", ...)
+end
+
+--- Echo text with named colours to the main console without a screen reader announcement, keeping the text in the buffer.
+--- @param text string or number to display; accepts exactly one argument, converting numbers to strings
+--- @return true
+--- @see cecho
+--- @see silentEcho
+function silentCecho(...)
+  return xEcho("Color", "silentEcho", ...)
 end
 
 
